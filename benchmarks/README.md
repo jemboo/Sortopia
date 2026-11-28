@@ -855,4 +855,189 @@ These are the commands used with the two frozen harnesses already built. The run
   -Fixtures artifacts/msrs-inputs-20261127/fixtures
 ```
 
-`MeasureLargeMsrsPools.fs` accepts width, input count, workers, members per pool, generations, stored stages, mode (`measure` or `resume`), a fresh destination directory, and the fixture directory. Resume mode additionally accepts the source run directory and loads generation `generations - 1`. The runner fixes three generations and 128 stored stages, alternates trial order, stops on any mismatch, and then runs all three restart paths per workload. `VerifyLargeMsrsPools.ps1` expects the complete two-trial, six-workload matrix.
+`MeasureLargeMsrsPools.fs` accepts width, input count, workers, members per pool, generations, stored stages, mode (`measure` or `resume`), a fresh destination directory, and the fixture directory. Resume mode additionally accepts the source run directory and loads generation `generations - 1`. The runner fixes three generations and 128 stored stages, alternates trial order, stops on any mismatch, and then runs all three restart paths per workload. By default, `VerifyLargeMsrsPools.ps1` expects the complete two-trial, six-workload matrix; explicit width, population, build, and repetition parameters also support focused comparisons.
+
+## Retained-parent evaluation reuse at 32 channels (2026-11-28)
+
+### Investigating the reported slowdown
+
+The preceding two-trial comparison measured 384.51 seconds for the pre-V1 baseline versus 550.74 seconds for the compact V1/MSRS build, an observed 43.2% slowdown. This investigation preserves both of those exact frozen harnesses and adds a third build containing only the retained-parent reuse change described below. It does not attribute the earlier timing gap to V1 merely because the gap appeared after that change.
+
+Two separate sampled-thread-time/GC traces resume the same 32-channel, 1,024-member workload from generation two. The baseline trace took 135.51 seconds and the compact trace 113.23 seconds. These profiled runs do not reproduce the direction of the earlier gap and are excluded from benchmark medians. Both profiles are dominated by the parallel bit-vector evaluation loop; materialization and serialization are small contributors. All 36 method bodies in `CeBlockOpsBitv512`, including its generated closures, have identical IL after resolving metadata tokens between the two frozen builds. This establishes equality of the managed method bodies, not equality of JIT-generated machine code or runtime scheduling.
+
+Recorded GC/GC-preparation suspension time was 0.188 seconds for the baseline and 0.183 seconds for the compact build. Other runtime suspensions, including sampling overhead, are kept separate. Neither trace lost events. These profiles do not identify GC pauses as the cause of the earlier slowdown, and their instrumented wall times are not a replacement for unprofiled trials.
+
+### Removing repeated evaluations
+
+`StandardSgd` previously reevaluated all retained parents whenever cutoff adjustment was enabled. In this workload, every retained parent's materialized sorter ID remains unchanged: the 10% padding still includes the same network even where the raw cutoff decreases. Inspection of the six saved pool states before the three evolved generations finds **6,144 of 6,144 retained-parent evaluations redundant**. Initial and child evaluations account for another 8,192 evaluations. Reusing the parents therefore removes 42.9% of full test-set evaluations without changing which models are generated or selected.
+
+The new private helper materializes the parent at the requested cutoff and compares its sorter ID with the saved evaluation's ID. That identity includes the model, fixed prefix, and ordered suffix. Only an exact match with a full-test-set evaluation reuses the scalar evaluation; every changed sequence or named-subset evaluation goes through the existing bounded evaluator. No checkpoint fields, persistent cache, new scheduling policy, hard memory limit, or detailed V2 evaluations are introduced. The existing 128-model evaluation batches, selection, duplicate handling, tie-breaking, and mutation cursors remain in place.
+
+### Controlled benchmark design
+
+The main comparison uses three fresh processes per build: `baseline` is the pre-V1 build, `compact` is the unchanged V1/MSRS build from the preceding experiment, and `reuse` adds only the exact-network parent reuse. Trial order rotates baseline/compact/reuse, compact/reuse/baseline, then reuse/baseline/compact. Runs are sequential, with no other benchmark, build, test, or profiler launched for this task alongside them.
+
+Every run uses two 1,024-member MSRS pools, the same 4,194,307 saved filtered inputs at 32 channels, 128 stored stages, generation zero plus three evolved generations, 25 workers, an 80% CPU cap, server GC, and no hard memory cap. Generation-zero seed contents remain rooted. Timing includes loading, evolution, and four actual checkpoint/summary saves; hashing and selected-member detail reconstruction are outside it. Six additional fresh-process checks cover each build's native resume and resume from each preceding build, including the new build loading both pre-change V1 and legacy V2 checkpoints. Their measurements are separate from primary medians.
+
+### Measured runtime and peak RAM
+
+All nine primary runs completed successfully. The following values are medians of three trials; RAM columns are medians of the individual processes' native peak counters.
+
+| Build | Runtime, seconds | CPU seconds | Peak resident MiB | Peak committed MiB | Allocated GiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pre-V1 baseline | 528.46 | 12,566.94 | 710.1 | 823.9 | 17.79 |
+| Unchanged compact V1 | 490.66 | 11,554.06 | 513.0 | 607.8 | 17.70 |
+| Compact V1 with parent reuse | 282.29 | 6,651.22 | 484.7 | 534.9 | 14.36 |
+
+Parent reuse reduces median wall time **42.5% versus the unchanged compact build**, and 46.6% versus the pre-V1 baseline. Every reuse trial is faster than every control trial. Its median resident peak is another 5.5% below the compact build and 31.7% below the pre-V1 baseline. Median committed memory also falls. Individual committed peaks overlap between the two V1 builds, so this is not a claim that every run improves every memory counter.
+
+| Build | Runtime range, seconds | Resident range, MiB | Committed range, MiB | Allocated range, GiB |
+| --- | ---: | ---: | ---: | ---: |
+| Pre-V1 baseline | 405.74–538.27 | 703.8–718.8 | 786.7–906.4 | 14.36–20.37 |
+| Unchanged compact V1 | 469.15–497.44 | 496.9–522.3 | 584.5–619.1 | 12.36–18.46 |
+| Compact V1 with parent reuse | 207.72–303.45 | 468.7–496.2 | 529.5–604.2 | 14.08–24.07 |
+
+The original 43.2% slowdown is **not stable under repetition**: the same unchanged compact build is now 7.2% faster in median than the same baseline, and the relative direction differs between rounds. The precise system/runtime cause of that historical timing variation has not been isolated. Identical evaluator IL and small recorded GC pauses do not establish a JIT, clock, or scheduling explanation. Redundant parent evaluation is independently verified avoidable work present in both controls, rather than proof of what caused the earlier build-to-build gap.
+
+Allocation traffic remains variable: one reuse trial allocates 24.07 GiB despite its low resident peak. The median falls, but this change does not guarantee lower allocation traffic on every run. Compact checkpoint size remains exactly **36,823,996 bytes** across the four saved generations, versus 60,815,763 bytes for the pre-V1 baseline. No new checkpoint format or data loss is involved in parent reuse.
+
+These results cover this fixed filtered input set and three evolved generations. They do not establish an exhaustive 32-channel test, a maximum supported pool size, or performance for longer runs or overlapping jobs. An earlier exploratory candidate was superseded by the full-test-set reuse guard; all its timings, and all profiled and smoke timings, are excluded from these tables. Final measurements are under `artifacts/msrs-slowdown-20261128/final/paired`.
+
+### Results and snapshot verification
+
+All nine primary runs preserve the input identity, ordered population contents, every normalized checkpoint field, pool sizes, summary bytes, and sampled reconstructed comparator-use details. The final audit rehashed 97 data files: 72 primary files, 24 resume files, and the original packed input fixture. **Complete V1 checkpoint and summary files are byte-identical between the unchanged compact build and parent reuse.** A separate provenance audit also matches every primary run against the corresponding historical benchmark files and state. The pre-V1 baseline still uses its original V2 checkpoint format; its normalized state and summaries match the V1 builds.
+
+The final Release solution build completed with zero warnings or errors. All 97 evaluation tests and 250 FileDb tests passed. Added scalar/SIMD coverage checks unchanged, shortened, and extended parent networks, fixed prefixes, partial SIMD blocks, and named subsets whose evaluations differ from the full test set. Another 108 snapshot/summary checks across 18 MSCE/MSRS/MSUF4 replay scenarios cover both mutation variants, selection and duplicate policies, immutable earlier snapshots, and worker-count changes. All 108 actual replay checkpoint files and the complete replay manifest match the previous compact build byte-for-byte.
+
+A separate smoke matrix at 24 and 64 channels used two 16-member pools with the same large fixtures. Its six primary runs and twelve fresh-process resume checks all passed, including exact compact/reuse file equality. Those single-trial, smaller-population timings are excluded from the performance tables.
+
+### Checkpoint-resume verification
+
+All six fresh-process 32-channel restart paths passed. Each loads generation two and continues to generation three; every saved checkpoint and summary matches uninterrupted execution in the resuming build byte-for-byte. This includes parent reuse loading both an unchanged V1 checkpoint and a legacy V2 checkpoint. Selected reconstructed comparator-use details also agree. Native and legacy resumes are additionally exercised inside each of the 18 replay scenarios above.
+
+These are individual restart measurements, not repeated-trial medians, and are excluded from the primary comparison. Restart memory is not uniformly lower: loading old V2 checkpoints requires their larger detailed evaluations before conversion.
+
+| Resuming build ← checkpoint source | Seconds | Peak resident MiB | Peak committed MiB |
+| --- | ---: | ---: | ---: |
+| Baseline ← baseline V2 | 69.39 | 640.9 | 749.4 |
+| Compact ← compact V1 | 73.11 | 513.5 | 517.4 |
+| Compact ← baseline V2 | 73.46 | 570.4 | 608.1 |
+| Reuse ← reuse V1 | 38.62 | 521.1 | 526.1 |
+| Reuse ← baseline V2 | 38.29 | 569.6 | 628.4 |
+| Reuse ← compact V1 | 35.47 | 471.6 | 531.2 |
+
+### Artifacts and reproduction
+
+`artifacts/msrs-slowdown-20261128/final` contains the three frozen harnesses, pre-run manifests, production/source copies, replay outputs, `reuse-vs-compact.json`, `reuse-vs-baseline.json`, `compact-vs-baseline.json`, `final-verification.json`, `smoke-verification.json`, and `provenance-verification.json`. The audit verified all 86 files in each frozen harness, both historical control harnesses, and all 82 current CLI files against the measured candidate. The production CLI contains the final change; original `C:/GuiSpace` data was not modified. `paired` contains all nine primary and six resume measurements, logs, and actual saved files, with a completed `status.json`.
+
+The parent artifact directory contains the diagnostic traces and summaries, normalized evaluator IL comparison, `reusable-evaluations.json`, and final build/test logs. Its exploratory `paired` directory is explicitly marked cancelled and excluded. Only `final/paired` supplies the new performance tables.
+
+The runner requires a fresh output directory. The following commands reproduce the matrix using the frozen harnesses; change `-Output` and the corresponding input paths for another run. The analyzer's build selectors retain the old two-build defaults when omitted.
+
+```powershell
+./benchmarks/BenchmarkLargeMsrsPools.ps1 `
+  -BuildRoot artifacts/msrs-slowdown-20261128/final `
+  -Fixtures artifacts/msrs-inputs-20261127/fixtures `
+  -Output artifacts/msrs-slowdown-20261128/final/paired `
+  -Widths 32 -Populations 1024 -Builds baseline,compact,reuse -Repetitions 3
+
+./benchmarks/AnalyzeLargeMsrsPools.ps1 `
+  -Measurements artifacts/msrs-slowdown-20261128/final/paired/measurements.json `
+  -Output artifacts/msrs-slowdown-20261128/final/reuse-vs-compact.json `
+  -BaselineBuild compact -CandidateBuild reuse
+
+./benchmarks/VerifyLargeMsrsPools.ps1 `
+  -BuildRoot artifacts/msrs-slowdown-20261128/final `
+  -Runs artifacts/msrs-slowdown-20261128/final/paired `
+  -Fixtures artifacts/msrs-inputs-20261127/fixtures `
+  -Widths 32 -Populations 1024 -Builds baseline,compact,reuse -Repetitions 3 `
+  -IdenticalFileBuilds compact,reuse
+```
+
+## Full MSRS parent-reuse matrix (2026-11-28)
+
+This follow-up compares the unchanged compact V1 build (`compact`) with the same V1 build plus retained-parent evaluation reuse (`reuse`) at 24, 32, and 64 channels, using both 1,024- and 2,048-member pools. Both harnesses are exact copies of the frozen binaries from the focused investigation above. Production code is unchanged for this benchmark. The baseline in this section is **the pre-reuse V1 build**, not the earlier pre-V1 build.
+
+### Workloads and measurement
+
+Each fresh process contains two pools of the stated member count, 128 stored MSRS stages, generation zero plus three evolved generations, one child per parent, the same deterministic seeds and selection settings, 25 workers, server GC, an 80% CPU limit, and no hard memory cap. Two trials per build alternate order: compact/reuse, then reuse/compact. All benchmark processes run sequentially, without a build, test, or profiler launched for this task alongside them.
+
+The saved filtered input fixtures are unchanged: 531,441 rows at 24 channels and 4,194,307 rows at both 32 and 64 channels. The larger-width fixtures are fixed large subsets, not exhaustive test sets; they exercise every channel and include a partial final SIMD block. Preflight verifies their actual file hashes and identities, both frozen harnesses, the measured production source, and all 82 current CLI files against the previously validated candidate.
+
+Runtime and native peak counters include loading inputs, generating models, evolution, and saving four actual checkpoint/summary pairs. Generation-zero contents remain rooted, matching previous experiments. Hashing and selected-member comparator-detail reconstruction occur after those counters are captured. Results are compared after every process. Separate fresh-process resume checks load generation two and continue through generation three for three paths per workload: compact from compact, reuse from reuse, and reuse from pre-change compact V1 checkpoints. Resume measurements are excluded from primary medians.
+
+### Runtime and peak RAM
+
+All 24 primary runs completed and passed the runner's identity checks. Values below are medians of two trials per build (the midpoint of the two measurements). Arrows run from unchanged compact V1 to V1 with parent reuse. Member counts are per pool; each process contains two pools. RAM columns are medians of the individual runs' native peak counters.
+
+| Channels | Members/pool | Runtime, seconds | Runtime reduction | Peak resident MiB | Peak committed MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 24 | 1,024 | 26.86 → 17.96 | 33.1% | 378.4 → 361.1 | 462.4 → 385.4 |
+| 24 | 2,048 | 54.65 → 36.64 | 33.0% | 605.4 → 687.6 | 654.9 → 769.9 |
+| 32 | 1,024 | 231.95 → 136.33 | 41.2% | 458.1 → 479.2 | 510.8 → 584.8 |
+| 32 | 2,048 | 471.23 → 257.66 | 45.3% | 685.8 → 710.9 | 914.9 → 834.2 |
+| 64 | 1,024 | 469.80 → 265.15 | 43.6% | 801.3 → 716.2 | 824.9 → 752.4 |
+| 64 | 2,048 | 1,802.35 → 1,229.35 | 31.8% | 1,521.2 → 1,491.1 | 1,534.8 → 1,618.8 |
+
+Both revised-build trials are faster than their corresponding control trial for every workload. Whole-job RAM does **not** improve uniformly: median resident peak increases 13.6% at 24 channels / 2,048 members, 4.6% at 32 / 1,024, and 3.7% at 32 / 2,048. The largest workload's resident median falls only 2.0%, while its committed median rises 5.5%. Its revised-build maximum is **1.87 GiB resident and 2.02 GiB committed**, higher than either control trial's peak. The earlier focused 32-channel memory improvement should therefore not be generalized to every population or execution.
+
+| Channels | Members/pool | Compact runtime range, seconds | Reuse runtime range, seconds | Compact resident range, MiB | Reuse resident range, MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 24 | 1,024 | 26.02–27.70 | 17.72–18.20 | 371.8–385.0 | 343.3–378.9 |
+| 24 | 2,048 | 52.90–56.41 | 36.51–36.77 | 600.1–610.8 | 619.0–756.1 |
+| 32 | 1,024 | 230.71–233.19 | 132.22–140.43 | 454.3–462.0 | 471.9–486.4 |
+| 32 | 2,048 | 460.79–481.66 | 257.63–257.68 | 666.9–704.6 | 681.5–740.3 |
+| 64 | 1,024 | 459.32–480.29 | 263.76–266.55 | 770.8–831.8 | 706.2–726.2 |
+| 64 | 2,048 | 1,393.95–2,210.75 | 1,000.08–1,458.62 | 1,318.0–1,724.5 | 1,067.7–1,914.6 |
+
+The largest case has substantial within-build variation, and its cross-build runtime ranges overlap. Even generation zero, before parent reuse executes, takes 198.2 versus 350.5 seconds in the two revised-build trials; control initialization takes 230.0 versus 390.2 seconds. These two-trial medians describe this experiment, not a precise general speedup or RAM capacity bound. A read-only attempt to sample Windows processor-frequency counters found the counter object unavailable (`processor-context.json`); no clock or scheduling explanation is established. Committed-memory ranges, CPU time, and allocation traffic are retained in `summary.json` and the individual measurements. Allocation medians also rise in three workloads, so this is not a uniform allocation reduction.
+
+The comparison uses fresh control measurements throughout. Earlier pre-V1 and compact benchmark timings are not mixed into these medians. These runs cover the fixed saved inputs, two pools, and three evolved generations; they do not predict exhaustive 32/64-channel testing, longer evolution, larger input sets, or overlapping jobs.
+
+### Parent-evaluation reuse
+
+After all measured processes exited, `InspectReuseMatrix.fsx` loaded the saved generation-zero, generation-one, and generation-two checkpoints and repeated the production guard: materialize each retained parent with the current padded cutoff, compare its sorter ID with the saved evaluation, and require the default test-subset identity. That default covers the entire supplied filtered fixture, not the exhaustive channel universe. All parents are eligible for retention in these benchmark settings, so inspecting every member covers every retained-parent evaluation.
+
+All 36 pool-generation states permit reuse for every parent. At each channel count, the 1,024-member workload reuses all 6,144 retained-parent evaluations, reducing total network evaluations from 14,336 to 8,192. The 2,048-member workload reuses all 12,288, reducing the total from 28,672 to 16,384. This removes **42.9% of network evaluations in every workload**, including initial evaluation in the denominator. These counts exclude the post-timing detail audits.
+
+The smaller observed speedup at 64 channels / 2,048 members is therefore **not caused by changed cutoffs forcing parent reevaluation**. This count does not predict an exact wall-time improvement: loading, model generation and mutation, materialization, selection, and serialization still run, and the measurements show substantial runtime variation. No specific system/runtime cause is established. The inspection and its per-pool evidence are saved in `reuse-eligibility.json`; no additional production change was made.
+
+### Results and snapshot verification
+
+All 24 primary runs preserve the ordered population contents, IDs, mutation state, scalar evaluations, generation state, requested pool sizes, input identity, summary bytes, and sampled reconstructed comparator-use detail. **Complete V1 checkpoint and summary files are byte-identical between compact and reuse, and between repetitions.** The final audit rehashed 267 data files: 192 primary files, 72 resume files, and all three packed input fixtures. The four-checkpoint byte totals are unchanged in every workload.
+
+A separate provenance audit matches every new primary run against the historical V1 saved-file manifests and the normalized V1 and V2 checkpoint state, input identities, population histories, and sampled detail. It also verifies all 86 files in each frozen harness against the preceding investigation, all 82 current CLI files against the measured candidate, the candidate evaluation DLL, and the copied SGD/test and benchmark sources. These are fresh benchmark and artifact checks; the preceding investigation's Release build and unit tests were not rerun for this documentation-only follow-up.
+
+### Checkpoint-resume verification
+
+All **18 fresh-process restart checks** passed: six workloads, each with compact loading compact V1, reuse loading reuse V1, and reuse loading pre-change compact V1. Each loads generation two and continues through generation three. The resumed trajectories and sampled reconstructed comparator-use details agree across restart paths; every resumed checkpoint and summary file matches the corresponding uninterrupted execution byte-for-byte.
+
+This matrix tests current and pre-change **V1** checkpoint resume. Legacy V2 resume was exercised in the preceding focused investigation and is not repeated here; the historical normalized-state comparison above is a separate check.
+
+Restart measurements are individual trials, stored in `paired/resumes.json`, and excluded from primary medians. Restart RAM is also mixed. For the largest workload, compact's restart takes 670.13 seconds with a 1,296.6 MiB resident peak; reuse takes 348.72 seconds from its own checkpoint and 355.97 seconds from the pre-change checkpoint, with resident peaks of 1,358.3 and 1,508.8 MiB respectively. Their committed peaks are 1,439.1, 1,455.1, and 1,773.6 MiB in the same order.
+
+### Artifacts and reproduction
+
+`artifacts/msrs-reuse-matrix-20261128` holds the two frozen harnesses, their file manifests, the copied production and benchmark sources, `preflight.json`, `summary.json`, `final-verification.json`, `provenance-verification.json`, and `reuse-eligibility.json`, together with the audit and inspection scripts. Its `paired` directory contains all 24 primary and 18 resume measurements, logs, actual saved MessagePack files, and a completed `status.json`. Original `C:/GuiSpace` data is untouched. No production changes or rebuilds were made for this matrix; it uses the exact Release binaries validated in the preceding investigation.
+
+The runner requires a fresh output directory. Change `-Output` and the corresponding analysis/verification paths to repeat these commands:
+
+```powershell
+./benchmarks/BenchmarkLargeMsrsPools.ps1 `
+  -BuildRoot artifacts/msrs-reuse-matrix-20261128 `
+  -Fixtures artifacts/msrs-inputs-20261127/fixtures `
+  -Output artifacts/msrs-reuse-matrix-20261128/paired `
+  -Widths 24,32,64 -Populations 1024,2048 -Builds compact,reuse -Repetitions 2
+
+./benchmarks/AnalyzeLargeMsrsPools.ps1 `
+  -Measurements artifacts/msrs-reuse-matrix-20261128/paired/measurements.json `
+  -Output artifacts/msrs-reuse-matrix-20261128/summary.json `
+  -BaselineBuild compact -CandidateBuild reuse
+
+./benchmarks/VerifyLargeMsrsPools.ps1 `
+  -BuildRoot artifacts/msrs-reuse-matrix-20261128 `
+  -Runs artifacts/msrs-reuse-matrix-20261128/paired `
+  -Fixtures artifacts/msrs-inputs-20261127/fixtures `
+  -Widths 24,32,64 -Populations 1024,2048 -Builds compact,reuse -Repetitions 2 `
+  -IdenticalFileBuilds compact,reuse
+```

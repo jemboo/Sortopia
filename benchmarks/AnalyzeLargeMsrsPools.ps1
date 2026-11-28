@@ -1,4 +1,5 @@
-param([Parameter(Mandatory)][string]$Measurements, [Parameter(Mandatory)][string]$Output)
+param([Parameter(Mandatory)][string]$Measurements, [Parameter(Mandatory)][string]$Output,
+      [string]$BaselineBuild = 'baseline', [string]$CandidateBuild = 'optimized')
 $ErrorActionPreference = 'Stop'
 $rows = @(Get-Content -LiteralPath $Measurements -Raw | ConvertFrom-Json)
 function Median($values) {
@@ -12,8 +13,8 @@ function Range($values, $scale=1) {
 }
 $summary = foreach ($width in @($rows.Width | Sort-Object -Unique)) {
     foreach ($population in @($rows.MembersPerPool | Sort-Object -Unique)) {
-        $before = @($rows | Where-Object { $_.Width -eq $width -and $_.MembersPerPool -eq $population -and $_.Build -eq 'baseline' })
-        $after = @($rows | Where-Object { $_.Width -eq $width -and $_.MembersPerPool -eq $population -and $_.Build -eq 'optimized' })
+        $before = @($rows | Where-Object { $_.Width -eq $width -and $_.MembersPerPool -eq $population -and $_.Build -eq $BaselineBuild })
+        $after = @($rows | Where-Object { $_.Width -eq $width -and $_.MembersPerPool -eq $population -and $_.Build -eq $CandidateBuild })
         if ($before.Count -eq 0 -or $before.Count -ne $after.Count) { throw "Incomplete case: $width/$population" }
         $baselineSeconds = Median $before.Seconds
         $candidateSeconds = Median $after.Seconds

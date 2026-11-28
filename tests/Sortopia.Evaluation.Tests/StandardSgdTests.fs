@@ -364,6 +364,46 @@ module StandardSgdTests =
     [<Theory>]
     [<InlineData(false)>]
     [<InlineData(true)>]
+    let ``retained parent reuse matches reevaluation for unchanged shortened and extended cutoffs`` simd =
+        let options = ParallelOptions(MaxDegreeOfParallelism = 2)
+        for pfx in [|[||]; prefix|] do
+            let binary = match inputs pfx with sortableTests.Bools value -> value | _ -> failwith "Bools expected."
+            let rows = Array.init 1031 (fun index -> binary.SortableBinaryArrays[index % 16])
+            let binary = sortableBinaryTests.create binary.Id binary.ChannelCount rows
+            let tests = if simd then SortableBitv512Tests.fromBoolArrays binary.Id binary.ChannelCount rows |> sortableTests.Bitv512 else sortableTests.Bools binary
+            let network = Array.concat [|prefix; suffix; prefix; suffix|]
+            let model = (models pfx network).SorterModels[0]
+            let evaluate tests (limit: int) =
+                SorterSetEval.makeSorterModelEvalsWithOptions options [|model|] (Some (UMX.tag limit)) tests sorterEvalType.V1 (UMX.tag false)
+                |> Array.exactlyOne
+            // Changed sequences must be reevaluated, including an unsorted
+            // extension and removal of a used comparator.
+            for oldLimit, rawLimit in [0,0; 1,1; 1,8; 8,1; 8,8; 8,5; 5,8] do
+                for partial in [false; true] do
+                    let saved =
+                        if partial then
+                            // This subset is already sorted even where the full set is not.
+                            let subset = sortableBinaryTests.create binary.Id binary.ChannelCount [|rows[0]|] |> sortableTests.Bools
+                            evaluate subset oldLimit |> SorterEval.withSortableTestsSubsetId (UMX.tag "previous-subset")
+                        else evaluate tests oldLimit
+                    let parent : sorterPoolMember =
+                        { Id = UMX.tag (guid "reuse-parent"); Model = model; Evaluation = saved
+                          MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None }
+                    let snapshot = { Generation = 1; TestsId = SortableTests.getId tests
+                                     Pools = [|{ Id = UMX.tag (guid "reuse-pool"); RawCeLength = rawLimit; Members = [|parent|] }|] }
+                    let configuration = { settings with Generations = 2; SortersPerPool = 1; RetainedParentsPerPool = 1
+                                                        AdjustCeLengthFrequency = 1; DistinctSorterHashes = true
+                                                        SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount }
+                    let expected = evaluate tests (int (float rawLimit * 1.1))
+                    let actual = StandardSgd.resumeObserved ignore options configuration mutator snapshot tests
+                    let retained = Assert.Single(actual.Pools[0].Members)
+                    Assert.Equal(parent.Id, retained.Id)
+                    Assert.Equal(expected, retained.Evaluation)
+                    Assert.Equal(saved, snapshot.Pools[0].Members[0].Evaluation)
+
+    [<Theory>]
+    [<InlineData(false)>]
+    [<InlineData(true)>]
     let ``compact model evaluations preserve all detailed metrics at each cutoff`` simd =
         let small = match inputs prefix with sortableTests.Bools value -> value | _ -> failwith "Bools expected."
         let rows = Array.init 1031 (fun index -> small.SortableBinaryArrays[index % 16])

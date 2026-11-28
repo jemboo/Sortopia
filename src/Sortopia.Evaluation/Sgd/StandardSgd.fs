@@ -106,9 +106,12 @@ module StandardSgd =
     // of population size. Keep all candidate results for the existing selection rules.
     let private evaluationBatchSize = 128
 
+    let private evaluationLimit rawCeLength =
+        min (float Int32.MaxValue) (float rawCeLength * 1.1) |> int |> UMX.tag<ceLength> |> Some
+
     let private evaluate (options: ParallelOptions) tests rawCeLength (models: sorterModel array) =
         options.CancellationToken.ThrowIfCancellationRequested()
-        let padded = min (float Int32.MaxValue) (float rawCeLength * 1.1) |> int |> UMX.tag<ceLength> |> Some
+        let padded = evaluationLimit rawCeLength
         let evaluateBatch batch =
             SorterSetEval.makeSorterModelEvalsWithOptions options batch padded tests sorterEvalType.V1 (UMX.tag false)
         if models.Length <= evaluationBatchSize then evaluateBatch models
@@ -120,6 +123,28 @@ module StandardSgd =
                 let evaluated = Array.sub models offset count |> evaluateBatch
                 Array.blit evaluated 0 results offset count
             results
+
+    let private reevaluateRetained (options: ParallelOptions) tests rawCeLength (members: sorterPoolMember array) =
+        let results = Array.copy members
+        let pending = ResizeArray<int>()
+        for index = 0 to members.Length - 1 do
+            options.CancellationToken.ThrowIfCancellationRequested()
+            let memberValue = members[index]
+            let materialized = SorterModel.makeSorter memberValue.Model (evaluationLimit rawCeLength)
+            let saved = memberValue.Evaluation
+            // The materialized ID includes the model, prefix and ordered suffix.
+            // A changed cutoff may still produce exactly the same network.
+            // Reevaluate any changed sequence or named test-subset evaluation.
+            if materialized.SorterId <> SorterEval.getSorterId saved
+               || SorterEval.getSortableTestsSubsetId saved <> SortableTestsSubsetId.Default then
+                pending.Add index
+        if pending.Count > 0 then
+            let evaluations = pending |> Seq.map (fun index -> members[index].Model) |> Seq.toArray
+                              |> evaluate options tests rawCeLength
+            for index = 0 to pending.Count - 1 do
+                let slot = pending[index]
+                results[slot] <- { members[slot] with Evaluation = evaluations[index] }
+        results
 
     let private initialConfiguration settings =
         identity [box (InitialPoolSelection.toString settings.InitialPoolSelection); box settings.PoolCount; box settings.SortersPerPool
@@ -223,8 +248,7 @@ module StandardSgd =
                                        |> Array.map (fun m -> { m with MutationIndex = m.MutationIndex + settings.ChildrenPerParent })
                 let retained =
                     if adjust then
-                        let evaluations = retained |> Array.map _.Model |> evaluate options evaluationTests pool.RawCeLength
-                        Array.map2 (fun memberValue evaluation -> { memberValue with Evaluation = evaluation }) retained evaluations
+                        reevaluateRetained options evaluationTests pool.RawCeLength retained
                     else retained
                 { pool with Members = Array.append retained childMembers }
                 |> (if adjust then adjustCeLength settings.SortedFraction else id)

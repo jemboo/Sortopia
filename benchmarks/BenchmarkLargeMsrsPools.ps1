@@ -5,7 +5,8 @@ param(
     [int[]]$Widths = @(24,32,64),
     [int[]]$Populations = @(1024,2048),
     [int]$Repetitions = 2,
-    [int]$Workers = 25
+    [int]$Workers = 25,
+    [string[]]$Builds = @('baseline','optimized')
 )
 $ErrorActionPreference = 'Stop'
 $BuildRoot = (Resolve-Path -LiteralPath $BuildRoot).Path
@@ -82,8 +83,10 @@ foreach ($width in $Widths) {
         $expected = $null
         $filesByBuild = @{}
         for ($round=1; $round -le $Repetitions; $round++) {
-            $builds = if ($round % 2) { @('baseline','optimized') } else { @('optimized','baseline') }
-            foreach ($build in $builds) {
+            $trialOrder = if ($Builds.Count -eq 2) {
+                if ($round % 2) { @($Builds[0],$Builds[1]) } else { @($Builds[1],$Builds[0]) }
+            } else { @(for ($index=0; $index -lt $Builds.Count; $index++) { $Builds[($index+$round-1) % $Builds.Count] }) }
+            foreach ($build in $trialOrder) {
                 $row = RunCase $width $population $round $build 'measure' '' "cc-$width-pool-$population-round-$round-$build"
                 $identity = Identity $row
                 if ($null -eq $expected) { $expected = $identity }
@@ -97,11 +100,15 @@ foreach ($width in $Widths) {
         }
     }
 }
-# Resume all six workloads in fresh processes, independently of primary timings.
+# Resume each build's native checkpoints and checkpoints from preceding builds.
 foreach ($width in $Widths) {
     foreach ($population in $Populations) {
         $baselineResume = $null
-        foreach ($pair in @(@('baseline','baseline'),@('optimized','optimized'),@('optimized','baseline'))) {
+        $pairs = @(for ($index=0; $index -lt $Builds.Count; $index++) {
+            ,@($Builds[$index],$Builds[$index])
+            for ($source=0; $source -lt $index; $source++) { ,@($Builds[$index],$Builds[$source]) }
+        })
+        foreach ($pair in $pairs) {
             $build,$sourceBuild = $pair
             $anchor = $rows | Where-Object { $_.Width -eq $width -and $_.MembersPerPool -eq $population -and $_.Round -eq 1 -and $_.Build -eq $sourceBuild }
             $row = RunCase $width $population 1 $build 'resume' $anchor.Directory "cc-$width-pool-$population-resume-$build-from-$sourceBuild"
@@ -112,10 +119,9 @@ foreach ($width in $Widths) {
                 $expectedFile = $anchor.Files | Where-Object Path -eq $file.Path
                 if ((Json $file) -cne (Json $expectedFile)) { throw 'Resumed summary file differs.' }
             }
-            if ($build -eq $sourceBuild) {
-                foreach ($file in $row.Files) {
-                    if ((Json $file) -cne (Json ($anchor.Files | Where-Object Path -eq $file.Path))) { throw 'Native resume checkpoint bytes differ.' }
-                }
+            $sameBuild = $rows | Where-Object { $_.Width -eq $width -and $_.MembersPerPool -eq $population -and $_.Round -eq 1 -and $_.Build -eq $build }
+            foreach ($file in $row.Files) {
+                if ((Json $file) -cne (Json ($sameBuild.Files | Where-Object Path -eq $file.Path))) { throw 'Resumed checkpoint bytes differ from the uninterrupted build.' }
             }
             if ($null -eq $baselineResume) { $baselineResume = Identity $row }
             elseif ((Identity $row) -cne $baselineResume) { throw 'V2-to-V1 resumed trajectory or reconstructed detail differs.' }
