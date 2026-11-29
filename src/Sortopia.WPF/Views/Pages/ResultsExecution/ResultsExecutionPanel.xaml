@@ -34,21 +34,22 @@
    <TextBlock Text="Run filter" Margin="0,10,0,4" Foreground="{StaticResource Workspace.TextSecondary}" />
    <ComboBox x:Name="RunFilterInput" ItemsSource="{Binding Runs}" SelectedItem="{Binding SelectedRun}" DisplayMemberPath="Label" IsEnabled="{Binding CanChooseRun}" AutomationProperties.Name="Filter parameter files by run" />
    <WrapPanel Margin="0,10,0,0">
-    <StackPanel Margin="0,0,16,0">
+    <StackPanel Margin="0,0,16,8">
+     <Label Content="Parallel file operations" Target="{Binding ElementName=ParallelFilesInput}" Padding="0" Foreground="{StaticResource Workspace.TextPrimary}" />
+     <TextBox x:Name="ParallelFilesInput" Text="{Binding ParallelFiles, UpdateSourceTrigger=PropertyChanged}" Width="130" HorizontalAlignment="Left"
+              AutomationProperties.Name="Maximum parallel files" ToolTip="Maximum number of parameter files to execute at once. Enter Auto or a positive whole number." />
+    </StackPanel>
+    <StackPanel Margin="0,0,16,8">
      <TextBlock Text="CPU limit (%)" />
      <TextBox x:Name="CpuLimitInput" Text="{Binding CpuPercent, UpdateSourceTrigger=PropertyChanged}" Width="95" AutomationProperties.Name="CPU limit percent" />
     </StackPanel>
-    <StackPanel Margin="0,0,16,0">
+    <StackPanel Margin="0,0,16,8">
      <TextBlock Text="Memory target" />
      <TextBox x:Name="MemoryLimitInput" Text="{Binding MemoryLimit, UpdateSourceTrigger=PropertyChanged}" Width="150" AutomationProperties.Name="Soft memory target" ToolTip="Limits concurrency; a file running alone can exceed this target." />
     </StackPanel>
-    <StackPanel Margin="0,0,16,0">
+    <StackPanel Margin="0,0,16,8">
      <TextBlock Text="Hard memory cap (optional)" />
      <TextBox x:Name="HardMemoryLimitInput" Text="{Binding HardMemoryLimit, UpdateSourceTrigger=PropertyChanged}" Width="180" AutomationProperties.Name="Optional hard memory cap" ToolTip="Blank means no cap. Allocations can fail at an explicit cap." />
-    </StackPanel>
-    <StackPanel>
-     <TextBlock Text="Parallel files" />
-     <TextBox x:Name="ParallelFilesInput" Text="{Binding ParallelFiles, UpdateSourceTrigger=PropertyChanged}" Width="100" AutomationProperties.Name="Maximum parallel files" />
     </StackPanel>
    </WrapPanel>
    <TextBlock Text="{Binding LaunchLimitsError}" Style="{StaticResource InlineError}" TextWrapping="Wrap" />

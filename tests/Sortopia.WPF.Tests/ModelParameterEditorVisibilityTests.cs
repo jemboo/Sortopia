@@ -109,6 +109,48 @@ public sealed class ModelParameterEditorVisibilityTests
     }
 
     [Fact]
+    public void Boolean_parameters_with_explicit_choices_show_only_one_selector()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() => {
+            try {
+                var module = new WorkspaceTreeNode(WorkspaceEntityKind.Module, "Sgd", family: hierarchyKind.Branch);
+                module.Editor!.ResultsFunctionName = Sortopia.Functions.ResultsFunctionNames.standardMsuf4SimpleSgd;
+                module.Editor.AddRequiredResultsDefaultsCommand.Execute(null);
+                var tracking = module.Editor.ResultsParameterDefaults.Single(row => row.Key == "TrackGenealogy").Value;
+                var selection = module.Editor.ResultsParameterDefaults.Single(row => row.Key == "InitialPoolSelection").Value;
+                var view = new Sortopia.WPF.Views.Pages.Workspace.WorkspaceParameterValueEditor();
+                var booleanInput = (ComboBox)view.FindName("BooleanValueInput");
+                var choiceInput = (ComboBox)view.FindName("ChoiceValueInput");
+                void Show(WorkspaceTypedValue value)
+                {
+                    view.DataContext = value;
+                    view.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                    view.Measure(new Size(240, double.PositiveInfinity));
+                    view.Arrange(new Rect(0, 0, 240, view.DesiredSize.Height)); view.UpdateLayout();
+                }
+                Show(tracking);
+                Assert.Equal(Visibility.Visible, booleanInput.Visibility);
+                Assert.Equal(Visibility.Collapsed, choiceInput.Visibility);
+                booleanInput.SetCurrentValue(ComboBox.SelectedItemProperty, false);
+                Assert.Equal("False", tracking.Text); Assert.Empty(tracking.Error);
+                Show(selection);
+                Assert.Equal(Visibility.Collapsed, booleanInput.Visibility);
+                Assert.Equal(Visibility.Visible, choiceInput.Visibility);
+                choiceInput.SetCurrentValue(ComboBox.SelectedItemProperty, "Best");
+                Assert.Equal("Best", selection.Text); Assert.Empty(selection.Error);
+                Show(tracking);
+                Assert.Equal(Visibility.Visible, booleanInput.Visibility);
+                Assert.Equal(Visibility.Collapsed, choiceInput.Visibility);
+                Assert.Equal(false, booleanInput.SelectedItem);
+            } catch (Exception error) { failure = error; }
+            finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); }
+        });
+        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
+        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    [Fact]
     public void Wpf_default_lists_update_when_the_function_family_changes()
     {
         Exception? failure = null;

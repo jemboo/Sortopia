@@ -126,6 +126,43 @@ public sealed class SnapshotMembersTests : IDisposable
     }
 
     [Fact]
+    public async Task Pool_plot_counts_members_and_keeps_table_and_plot_selection_in_sync()
+    {
+        var fixture = Create();
+        using var model = new SnapshotMembersViewModel(fixture.Folder, fixture.Paths[4]);
+        await model.LoadAsync();
+        foreach (var pool in model.Pools)
+        {
+            model.SelectedPool = pool;
+            Assert.Equal(pool.Pool.Members.Length, model.MemberPlot.Counts.Values.Sum());
+            foreach (var group in model.Members.GroupBy(row => new Point(row.CeCount, row.StageCount)))
+                Assert.Equal(group.LongCount(), model.MemberPlot.Counts[group.Key]);
+            var member = model.Members.Last();
+            model.SelectedMember = member;
+            var point = new Point(member.CeCount, member.StageCount);
+            Assert.Equal(point, model.SelectedMemberPosition);
+            Assert.Contains($"{model.MemberPlot.Counts[point]} member(s)", model.MemberPlotSelection);
+            model.SelectedTab = 1;
+            model.SelectMemberPointCommand.Execute(point);
+            Assert.Equal(0, model.SelectedTab); Assert.Same(member, model.SelectedMember);
+
+            var first = model.Members[0];
+            var firstPoint = new Point(first.CeCount, first.StageCount);
+            model.SelectMemberPointCommand.Execute(firstPoint);
+            await model.PendingPreview;
+            Assert.Equal(firstPoint, model.SelectedMemberPosition);
+            Assert.Contains(model.SelectedMember!.Id.ToString(), model.PreviewDetails);
+            Assert.NotNull(model.Network);
+            var selected = model.SelectedMember;
+            model.SelectMemberPointCommand.Execute(new Point(-1, -1));
+            Assert.Same(selected, model.SelectedMember);
+        }
+        model.SelectedPool = null; await model.PendingPreview;
+        Assert.Empty(model.MemberPlot.Counts); Assert.Null(model.SelectedMemberPosition);
+        Assert.False(model.SelectMemberPointCommand.CanExecute(null));
+    }
+
+    [Fact]
     public async Task Initial_legacy_missing_and_damaged_snapshots_have_clear_states()
     {
         var fixture = Create();
@@ -148,6 +185,7 @@ public sealed class SnapshotMembersTests : IDisposable
         var current = File.ReadAllBytes(fixture.Paths[4]); current[^1] ^= 1; File.WriteAllBytes(fixture.Paths[4], current);
         await model.LoadAsync();
         Assert.NotEmpty(model.Error); Assert.False(model.HasSnapshot); Assert.Empty(model.Members); Assert.Null(model.Network);
+        Assert.Empty(model.MemberPlot.Counts); Assert.Null(model.SelectedMemberPosition);
     }
 
     [Fact]
@@ -163,6 +201,7 @@ public sealed class SnapshotMembersTests : IDisposable
         Assert.Empty(model.Error);
         pending = model.LoadAncestorsAsync(); model.Dispose(); await pending; await model.PendingPreview;
         Assert.Empty(model.Lineage); Assert.Empty(model.Members); Assert.Null(model.Network);
+        Assert.Empty(model.MemberPlot.Counts); Assert.False(model.SelectMemberPointCommand.CanExecute(null));
     }
 
     private sealed class BindingErrors : TraceListener
@@ -192,7 +231,14 @@ public sealed class SnapshotMembersTests : IDisposable
                     Assert.Same(model.AncestorsCommand, ((Button)view.FindName("ViewAncestorsButton")).Command);
                     var ancestors = (DataGrid)view.FindName("AncestorsGrid");
                     Assert.Equal(model.Lineage.Count, ancestors.Items.Count);
-                    Assert.True(ancestors.ActualWidth > 300); Assert.True(ancestors.ActualHeight > 150);
+                    var tabs = (TabControl)view.FindName("MemberTabs");
+                    var plot = (EvolutionPlot)view.FindName("MembersPlot");
+                    Assert.Equal((width - 12) / 2.0, tabs.ActualWidth, 1);
+                    Assert.InRange(ancestors.ActualWidth, 150, width / 2.0); Assert.True(ancestors.ActualHeight > 150);
+                    Assert.True(plot.TransformToAncestor(view).Transform(new Point()).X >= tabs.ActualWidth + 12);
+                    Assert.InRange(plot.ActualWidth, 200, width / 2.0);
+                    Assert.Same(model.MemberPlot, plot.Visits); Assert.Equal(model.SelectedMemberPosition, plot.SelectedPosition);
+                    Assert.Same(model.SelectMemberPointCommand, plot.SelectPointCommand);
                     Assert.Same(model.Network, ((NetworkDiagram)view.FindName("AncestorNetwork")).StaticNetwork);
                     if (Environment.GetEnvironmentVariable("SORTOPIA_ANCESTRY_SCREENSHOT") is { Length: > 0 } output)
                     {

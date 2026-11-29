@@ -107,6 +107,12 @@
             <Setter Property="Foreground" Value="{DynamicResource Workspace.TextSecondary}" />
             <Setter Property="TextWrapping" Value="Wrap" /><Setter Property="FontSize" Value="12" /><Setter Property="Margin" Value="0,4,0,6" />
         </Style>
+        <Style x:Key="ParameterHint" TargetType="TextBlock" BasedOn="{StaticResource Help}">
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="8,0" />
+        </Style>
         <DataTemplate x:Key="ListOverrideHeader">
             <StackPanel Margin="0,10,0,4">
                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
@@ -271,63 +277,96 @@
             </Border>
         </DataTemplate>
         <DataTemplate x:Key="ParameterSpan">
-            <Border BorderBrush="{DynamicResource Workspace.Stroke}" BorderThickness="1" CornerRadius="5" Padding="10" Margin="0,0,0,10">
+            <Border BorderBrush="{DynamicResource Workspace.StrokeSubtle}" BorderThickness="0,0,0,1" Padding="0,4" Margin="0,0,0,4">
                 <StackPanel>
-                    <DockPanel>
-                        <Button x:Name="DiscardRetainedParameterButton" DockPanel.Dock="Right" Content="Discard retained values" Command="{Binding RemoveCommand}" Margin="6,0,0,4"
+                    <DockPanel Margin="0,0,0,4">
+                        <Button x:Name="DiscardRetainedParameterButton" DockPanel.Dock="Right" Content="Discard retained values" Command="{Binding RemoveCommand}" Margin="6,0,0,0"
                                 Visibility="{Binding IsRepair, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="Discard retained parameter" />
-                        <TextBlock x:Name="ParameterKeyLabel" Text="{Binding Key}" Foreground="{DynamicResource Workspace.TextPrimary}" FontWeight="SemiBold" />
+                        <Button x:Name="AddParameterValueButton" DockPanel.Dock="Right" Content="Add value" Command="{Binding AddValueCommand}" />
+                        <TextBlock x:Name="ParameterKeyLabel" DockPanel.Dock="Left" Text="{Binding Key}" Foreground="{DynamicResource Workspace.TextPrimary}" FontWeight="SemiBold" VerticalAlignment="Center" ToolTip="{Binding DefaultHint}" />
+                        <TextBlock Text="{Binding ValueHint}" Style="{StaticResource ParameterHint}" ToolTip="{Binding ValueHint}" />
                     </DockPanel>
-                    <TextBlock Text="{Binding TypeLabel}" Style="{StaticResource Help}" />
-                    <TextBlock Text="{Binding DefaultHint}" Style="{StaticResource Help}" />
-                    <TextBlock Text="Values" Foreground="{DynamicResource Workspace.TextPrimary}" Margin="0,10,0,4" />
-                    <TextBlock Text="{Binding ValueHint}" Style="{StaticResource Help}" />
-                    <ItemsControl x:Name="ParameterValues" ItemsSource="{Binding Values}">
+                    <ItemsControl x:Name="ParameterValues" ItemsSource="{Binding Values}" ToolTip="{Binding TypeLabel}">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate><DataTemplate>
-                            <DockPanel Margin="0,0,0,6">
-                                <Button DockPanel.Dock="Right" Content="×" Command="{Binding RemoveCommand}" Margin="6,0,0,0" MinWidth="32" ToolTip="Remove value" AutomationProperties.Name="Remove parameter value" />
-                                <local:WorkspaceParameterValueEditor x:Name="ParameterValueEditor" />
-                            </DockPanel>
+                            <Border MaxWidth="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                                <Border.Style><Style TargetType="Border">
+                                    <Setter Property="Width" Value="200" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsLibraryId}" Value="True"><Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding IsWeights}" Value="True"><Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}" /></DataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions><Condition Binding="{Binding IsMultiline}" Value="True" /><Condition Binding="{Binding IsTextEditor}" Value="True" /></MultiDataTrigger.Conditions>
+                                            <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style></Border.Style>
+                                <DockPanel Margin="0,0,8,4">
+                                    <Button DockPanel.Dock="Right" Content="×" Command="{Binding RemoveCommand}" Margin="4,0,0,0" MinWidth="28" VerticalAlignment="Top" ToolTip="Remove value" AutomationProperties.Name="Remove parameter value" />
+                                    <local:WorkspaceParameterValueEditor x:Name="ParameterValueEditor" />
+                                </DockPanel>
+                            </Border>
                         </DataTemplate></ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Button x:Name="AddParameterValueButton" Content="Add value" Command="{Binding AddValueCommand}" HorizontalAlignment="Left" />
-                    <TextBlock Text="{Binding Error}" Style="{StaticResource InlineError}" Margin="0,6,0,0" />
+                    <TextBlock Text="{Binding Error}" Style="{StaticResource InlineError}" Margin="0,4,0,0" />
                 </StackPanel>
             </Border>
         </DataTemplate>
         <DataTemplate x:Key="ParameterBinding">
-            <Border BorderBrush="{DynamicResource Workspace.Stroke}" BorderThickness="1" CornerRadius="5" Padding="10" Margin="0,0,0,10">
-                <StackPanel>
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="Remove" Command="{Binding RemoveCommand}" Margin="6,0,0,4" AutomationProperties.Name="Remove parameter default" />
-                        <Label Content="Parameter key" Target="{Binding ElementName=DefaultKeyInput}" Foreground="{DynamicResource Workspace.TextPrimary}" Padding="0,4,0,4" />
-                    </DockPanel>
-                    <ComboBox x:Name="DefaultKeyInput" IsEditable="True" IsReadOnly="True" IsTextSearchEnabled="True" ItemsSource="{Binding KeyChoices}" MaxDropDownHeight="260"
+            <Border BorderBrush="{DynamicResource Workspace.StrokeSubtle}" BorderThickness="0,0,0,1" Padding="0,4" Margin="0,0,0,4">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="3*" MaxWidth="240" /><ColumnDefinition Width="2*" MaxWidth="200" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                    <ComboBox x:Name="DefaultKeyInput" IsEditable="True" IsReadOnly="True" IsTextSearchEnabled="True" ItemsSource="{Binding KeyChoices}" MaxDropDownHeight="260" Margin="0,0,8,0" VerticalAlignment="Top"
                               Text="{Binding Key, Mode=OneWay}" SelectedItem="{Binding SelectedKey, Mode=TwoWay}" AutomationProperties.Name="Default parameter key"
-                              ToolTip="Choose one of the selected function’s required parameter keys." />
-                    <Label Content="Value type" Target="{Binding ElementName=DefaultTypeInput}" Foreground="{DynamicResource Workspace.TextPrimary}" Padding="0,10,0,4" />
-                    <ComboBox x:Name="DefaultTypeInput" ItemsSource="{x:Static vm:WorkspaceParameterBinding.ValueTypes}" DisplayMemberPath="Label" SelectedValuePath="Type"
-                              SelectedValue="{Binding ValueType, Mode=TwoWay}" IsEnabled="{Binding IsCustomKey}" AutomationProperties.Name="Default parameter type" />
-                    <TextBlock Text="{Binding TypeHint}" Style="{StaticResource Help}" />
-                    <TextBlock Text="Default value" Margin="0,4,0,4" />
-                    <local:WorkspaceParameterValueEditor x:Name="DefaultValueEditor" DataContext="{Binding Value}" />
-                    <TextBlock Text="{Binding Value.Hint}" Style="{StaticResource Help}" />
-                    <local:WorkspaceValueSource x:Name="LocalParameterValueSource" DataContext="{Binding Source}" />
-                    <TextBlock Text="{Binding KeyError}" Style="{StaticResource InlineError}" />
-                </StackPanel>
+                              ToolTip="{Binding Key}" />
+                    <local:WorkspaceParameterValueEditor x:Name="DefaultValueEditor" Grid.Column="1" DataContext="{Binding Value}" VerticalAlignment="Top" />
+                    <TextBlock x:Name="DefaultValueHint" Grid.Column="2" Style="{StaticResource ParameterHint}" ToolTip="{Binding Value.Hint}">
+                        <Run Text="{Binding Value.TypeLabel, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Value.Hint, Mode=OneWay}" />
+                    </TextBlock>
+                    <Button Grid.Column="3" Content="Remove" Command="{Binding RemoveCommand}" VerticalAlignment="Top" AutomationProperties.Name="Remove parameter default" />
+                    <local:WorkspaceValueSource x:Name="LocalParameterValueSource" Grid.Row="2" Grid.ColumnSpan="4" DataContext="{Binding Source}" />
+                    <DockPanel Grid.Row="3" Grid.ColumnSpan="4" Margin="0,4,0,0" Visibility="{Binding IsCustomKey, Converter={StaticResource VisibleWhen}}">
+                        <Label Content="Value type" Target="{Binding ElementName=DefaultTypeInput}" Foreground="{DynamicResource Workspace.TextPrimary}" VerticalAlignment="Center" Padding="0,0,8,0" />
+                        <ComboBox x:Name="DefaultTypeInput" ItemsSource="{x:Static vm:WorkspaceParameterBinding.ValueTypes}" DisplayMemberPath="Label" SelectedValuePath="Type"
+                                  SelectedValue="{Binding ValueType, Mode=TwoWay}" IsEnabled="{Binding IsCustomKey}" AutomationProperties.Name="Default parameter type" ToolTip="{Binding TypeHint}" HorizontalAlignment="Left" />
+                    </DockPanel>
+                    <TextBlock Grid.Row="4" Grid.ColumnSpan="4" Text="{Binding KeyError}" Style="{StaticResource InlineError}" />
+                </Grid>
             </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Value.IsLibraryId}" Value="True">
+                    <Setter TargetName="DefaultValueEditor" Property="Grid.Row" Value="1" /><Setter TargetName="DefaultValueEditor" Property="Grid.Column" Value="0" /><Setter TargetName="DefaultValueEditor" Property="Grid.ColumnSpan" Value="4" /><Setter TargetName="DefaultValueEditor" Property="Margin" Value="0,4,0,0" />
+                    <Setter TargetName="DefaultValueHint" Property="Grid.Column" Value="1" /><Setter TargetName="DefaultValueHint" Property="Grid.ColumnSpan" Value="2" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Value.IsWeights}" Value="True">
+                    <Setter TargetName="DefaultValueEditor" Property="Grid.Row" Value="1" /><Setter TargetName="DefaultValueEditor" Property="Grid.Column" Value="0" /><Setter TargetName="DefaultValueEditor" Property="Grid.ColumnSpan" Value="4" /><Setter TargetName="DefaultValueEditor" Property="Margin" Value="0,4,0,0" />
+                    <Setter TargetName="DefaultValueHint" Property="Grid.Column" Value="1" /><Setter TargetName="DefaultValueHint" Property="Grid.ColumnSpan" Value="2" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions><Condition Binding="{Binding Value.IsMultiline}" Value="True" /><Condition Binding="{Binding Value.IsTextEditor}" Value="True" /></MultiDataTrigger.Conditions>
+                    <Setter TargetName="DefaultValueEditor" Property="Grid.Row" Value="1" /><Setter TargetName="DefaultValueEditor" Property="Grid.Column" Value="0" /><Setter TargetName="DefaultValueEditor" Property="Grid.ColumnSpan" Value="4" /><Setter TargetName="DefaultValueEditor" Property="Margin" Value="0,4,0,0" />
+                    <Setter TargetName="DefaultValueHint" Property="Grid.Column" Value="1" /><Setter TargetName="DefaultValueHint" Property="Grid.ColumnSpan" Value="2" />
+                </MultiDataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
         <DataTemplate x:Key="InheritedParameterDefault">
-            <Border BorderBrush="{DynamicResource Workspace.StrokeSubtle}" BorderThickness="0,0,0,1" Padding="0,6,0,10" Margin="0,0,0,4">
+            <Border BorderBrush="{DynamicResource Workspace.StrokeSubtle}" BorderThickness="0,0,0,1" Padding="0,4" Margin="0,0,0,4">
                 <StackPanel>
-                    <TextBlock Text="{Binding Key}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding TypeLabel}" Style="{StaticResource Help}" />
-                    <TextBox Text="{Binding Value, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="100" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Inherited parameter default" />
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="2*" /><ColumnDefinition Width="2*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Key}" Foreground="{DynamicResource Workspace.TextPrimary}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="{Binding Key}" />
+                        <TextBox Grid.Column="1" Text="{Binding Value, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="100" VerticalScrollBarVisibility="Auto" ToolTip="{Binding TypeLabel}" AutomationProperties.Name="Inherited parameter default" />
+                        <WrapPanel Grid.Column="2" Margin="8,0,0,0">
+                            <Button x:Name="OverrideParameterButton" Content="Override" Command="{Binding OverrideCommand}" ToolTip="Override this parameter here"
+                                    Visibility="{Binding CanOverride, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="{Binding Key, StringFormat=Override {0} here}" />
+                            <Button Content="Exclude" Command="{Binding ExcludeCommand}" ToolTip="Exclude this default here" AutomationProperties.Name="{Binding Key, StringFormat=Exclude {0} default here}" Visibility="{Binding CanExclude, Converter={StaticResource VisibleWhen}}" Margin="4,0,0,0" />
+                        </WrapPanel>
+                    </Grid>
                     <local:WorkspaceValueSource x:Name="ParameterValueSource" DataContext="{Binding Source}" />
-                    <TextBlock Text="{Binding Usage}" Style="{StaticResource Help}" />
-                    <Button x:Name="OverrideParameterButton" Content="Override here" Command="{Binding OverrideCommand}" HorizontalAlignment="Left"
-                            Visibility="{Binding CanOverride, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="{Binding Key, StringFormat=Override {0} here}" />
-                    <Button Content="Exclude default here" Command="{Binding ExcludeCommand}" HorizontalAlignment="Left" Visibility="{Binding CanExclude, Converter={StaticResource VisibleWhen}}" Margin="0,4,0,4" />
+                    <TextBlock Text="{Binding Usage}" Margin="0" ToolTip="{Binding Usage}">
+                        <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource ParameterHint}"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers></Style></TextBlock.Style>
+                    </TextBlock>
                 </StackPanel>
             </Border>
         </DataTemplate>

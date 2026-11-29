@@ -51,7 +51,7 @@ public sealed partial class WorkspaceConfigurationViewModel
         var defaults = setup ? EffectiveSetupDefaults : EffectiveOutputDefaults;
         var spans = IsRun ? ParameterSpans(setup).ToArray() : [];
         var issues = PhaseIssues(setup);
-        return (FunctionGridRequirements(setup) ?? []).Select(key =>
+        return (FunctionGridRequirements(setup) ?? []).OrderBy(key => key.Name, StringComparer.OrdinalIgnoreCase).Select(key =>
         {
             var bindings = defaults.Where(row => row.keyName == key.Name).ToArray();
             var matches = spans.Where(row => row.Key == key.Name).ToArray();

@@ -485,8 +485,8 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     public IEnumerable<WorkspaceParameterBinding> LocalResultsParameterDefaults => ActiveLocalDefaults(false);
     public IEnumerable<WorkspaceParameterBinding> LocalSetupParameterDefaults => ActiveLocalDefaults(true);
     private WorkspaceParameterBinding[] editableResultsDefaults = [], editableSetupDefaults = [];
-    public IEnumerable<WorkspaceParameterBinding> EditableResultsParameterDefaults => StableRows(LocalResultsParameterDefaults.Where(row => !excludedResultsDefaults.Contains(row.Key)), ref editableResultsDefaults);
-    public IEnumerable<WorkspaceParameterBinding> EditableSetupParameterDefaults => StableRows(LocalSetupParameterDefaults.Where(row => !excludedSetupDefaults.Contains(row.Key)), ref editableSetupDefaults);
+    public IEnumerable<WorkspaceParameterBinding> EditableResultsParameterDefaults => StableRows(LocalResultsParameterDefaults.Where(row => !excludedResultsDefaults.Contains(row.Key)).OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref editableResultsDefaults);
+    public IEnumerable<WorkspaceParameterBinding> EditableSetupParameterDefaults => StableRows(LocalSetupParameterDefaults.Where(row => !excludedSetupDefaults.Contains(row.Key)).OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref editableSetupDefaults);
     private static parameterBindingDto[] MergeDefaults(parameterBindingDto[] inherited, IEnumerable<WorkspaceParameterBinding> rows)
     {
         var local = rows.Select(row => row.ToDto()).ToArray();
@@ -543,7 +543,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     {
         var defaults = setup ? EffectiveSetupDefaults : EffectiveOutputDefaults;
         var spans = setup ? SetupParameters : ResultsParameters;
-        foreach (var value in defaults)
+        foreach (var value in defaults.OrderBy(value => value.keyName, StringComparer.OrdinalIgnoreCase))
         {
             var source = ParameterSource(value.keyName, setup);
             if (CanEditDefaults && ReferenceEquals(source, this)) continue;
@@ -581,11 +581,11 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     private WorkspaceParameterSpan[] declaredResultsSpans = [], declaredSetupSpans = [], repairResultsSpans = [], repairSetupSpans = [];
     public IEnumerable<WorkspaceParameterSpan> DeclaredResultsParameters => StableRows(DeclaredParameters(false), ref declaredResultsSpans);
     public IEnumerable<WorkspaceParameterSpan> DeclaredSetupParameters => StableRows(DeclaredParameters(true), ref declaredSetupSpans);
-    public IEnumerable<WorkspaceParameterSpan> RepairResultsParameters => StableRows(ResultsParameters.Where(row => row.IsRepair), ref repairResultsSpans);
-    public IEnumerable<WorkspaceParameterSpan> RepairSetupParameters => StableRows(SetupParameters.Where(row => row.IsRepair), ref repairSetupSpans);
+    public IEnumerable<WorkspaceParameterSpan> RepairResultsParameters => StableRows(ResultsParameters.Where(row => row.IsRepair).OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref repairResultsSpans);
+    public IEnumerable<WorkspaceParameterSpan> RepairSetupParameters => StableRows(SetupParameters.Where(row => row.IsRepair).OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref repairSetupSpans);
     public bool HasResultsParameterRepairs => RepairResultsParameters.Any();
     public bool HasSetupParameterRepairs => RepairSetupParameters.Any();
-    private IEnumerable<WorkspaceParameterSpan> DeclaredParameters(bool setup) => ParameterSpans(setup).Where(row => !row.IsRepair);
+    private IEnumerable<WorkspaceParameterSpan> DeclaredParameters(bool setup) => ParameterSpans(setup).Where(row => !row.IsRepair).OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase);
     private bool IsRepairSpan(ObservableCollection<WorkspaceParameterSpan> rows, WorkspaceParameterSpan span) =>
         !QueryKeys(ReferenceEquals(rows, SetupParameters)).Contains(span.Key, StringComparer.Ordinal)
         || !ReferenceEquals(rows.FirstOrDefault(row => row.Key == span.Key), span);

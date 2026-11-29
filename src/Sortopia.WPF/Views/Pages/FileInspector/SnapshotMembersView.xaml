@@ -11,7 +11,7 @@
     <Setter Property="CanUserAddRows" Value="False" /><Setter Property="CanUserDeleteRows" Value="False" />
     <Setter Property="SelectionMode" Value="Single" /><Setter Property="SelectionUnit" Value="FullRow" />
     <Setter Property="EnableRowVirtualization" Value="True" /><Setter Property="EnableColumnVirtualization" Value="True" />
-    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" /><Setter Property="Height" Value="190" />
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
     <Setter Property="RowStyle"><Setter.Value><Style TargetType="DataGridRow"><Setter Property="ToolTip" Value="{Binding Id}" /></Style></Setter.Value></Setter>
    </Style>
   </ResourceDictionary>
@@ -28,7 +28,9 @@
   <StackPanel Visibility="{Binding HasSnapshot, Converter={StaticResource VisibleWhen}}">
    <ComboBox x:Name="PoolSelector" ItemsSource="{Binding Pools}" SelectedItem="{Binding SelectedPool}" DisplayMemberPath="Label"
              AutomationProperties.Name="Snapshot pool" Margin="0,8,0,8" />
-   <TabControl SelectedIndex="{Binding SelectedTab}" Background="Transparent" Foreground="{StaticResource Workspace.TextPrimary}">
+   <Grid x:Name="MemberOverview" Height="280">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+   <TabControl x:Name="MemberTabs" SelectedIndex="{Binding SelectedTab}" Background="Transparent" Foreground="{StaticResource Workspace.TextPrimary}">
     <TabItem Header="Members">
      <DataGrid x:Name="MembersGrid" Style="{StaticResource MemberGrid}" ItemsSource="{Binding Members}" SelectedItem="{Binding SelectedMember}"
                AutomationProperties.Name="Snapshot pool members">
@@ -56,6 +58,18 @@
      </DataGrid>
     </TabItem>
    </TabControl>
+    <Grid Grid.Column="2">
+     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+     <TextBlock Text="Pool members" FontWeight="SemiBold" Margin="0,0,0,6" />
+     <Border Grid.Row="1" Background="{StaticResource Workspace.SurfaceRaised}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="4">
+      <controls:EvolutionPlot x:Name="MembersPlot" Visits="{Binding MemberPlot}" SelectedPosition="{Binding SelectedMemberPosition}"
+                              SelectPointCommand="{Binding SelectMemberPointCommand}" ShowCurrent="False"
+                              EmptyMessage="This pool has no members."
+                              AutomationProperties.Name="Snapshot pool members, CE count horizontally and stage count vertically" />
+     </Border>
+     <TextBlock Grid.Row="2" Text="{Binding MemberPlotSelection}" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0" />
+    </Grid>
+   </Grid>
    <TextBlock Text="{Binding AncestryStatus}" Margin="0,6,0,10" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
    <DockPanel Margin="0,0,0,4">
     <Slider DockPanel.Dock="Right" Minimum="0.25" Maximum="1.5" Value="{Binding Zoom}" Width="110" AutomationProperties.Name="Network zoom" ToolTip="Network zoom" />

@@ -55,7 +55,7 @@ public sealed partial class WorkspaceConfigurationViewModel
                 rows.Add(source with { IsSourceHeading = true });
                 var output = outputs.Single(row => row.dataType.kind == source.SourceKind && row.dataType.value == source.SourceText);
                 // Shared keys appear under every source that requires them, with the same edit target.
-                foreach (var key in SourceContractFor(output).RequiredParameters)
+                foreach (var key in SourceContractFor(output).RequiredParameters.OrderBy(key => key.Name, StringComparer.OrdinalIgnoreCase))
                     if (values.TryGetValue(key.Name, out var parameter)) rows.Add(parameter with { RequiredBy = source.Name });
             }
             return rows.ToArray();

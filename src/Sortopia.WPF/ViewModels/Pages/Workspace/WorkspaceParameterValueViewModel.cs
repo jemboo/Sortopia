@@ -30,7 +30,7 @@ public sealed class WorkspaceTypedValue : WorkspaceFormItem
     public parameterValueType ValueType => valueType();
     public bool IsBoolean => ValueType == parameterValueType.Boolean;
     public string[] Choices => WorkspaceParameterRules.Choices(support?.Invoke(), key?.Invoke(), ValueType);
-    public bool HasChoices => Choices.Length > 0;
+    public bool HasChoices => !IsBoolean && Choices.Length > 0;
     public bool IsLibraryId => ValueType is parameterValueType.SorterLibId or parameterValueType.PrefixLibId or parameterValueType.MergeLibId;
     public WorkspaceLibraryIdValue LibraryId { get; }
     public bool IsWeights => ValueType is parameterValueType.OpsWeights or parameterValueType.Seed6Weights or parameterValueType.UnfoldingWeights;

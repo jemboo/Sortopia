@@ -1,4 +1,5 @@
 using Microsoft.FSharp.Core;
+using System.Windows;
 using Sortopia.Evaluation;
 using Sortopia.Evaluation.Sgd;
 using Sortopia.FileDb;
@@ -50,10 +51,17 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
     private NetworkDefinition? network;
     private int selectedTab;
     private double zoom = 0.75;
-    private RelayCommand? loadCommand, ancestorsCommand, cancelCommand;
+    private RelayCommand? loadCommand, ancestorsCommand, cancelCommand, selectMemberPointCommand;
     public RelayCommand LoadCommand => loadCommand ??= new(async () => await LoadAsync(), () => !disposed && loadRequest is null);
     public RelayCommand AncestorsCommand => ancestorsCommand ??= new(async () => await LoadAncestorsAsync(), () => CanViewAncestors);
     public RelayCommand CancelCommand => cancelCommand ??= new(Cancel, () => IsBusy);
+    public RelayCommand SelectMemberPointCommand => selectMemberPointCommand ??= new(value =>
+    {
+        if (value is not Point point || !MemberPlot.Counts.ContainsKey(point)) return;
+        SelectedTab = 0;
+        if (SelectedMemberPosition != point)
+            SelectedMember = Members.First(row => MemberPosition(row) == point);
+    }, () => !disposed && Members.Count > 0);
 
     public string Title { get => title; private set => SetProperty(ref title, value); }
     public string Status { get => status; private set => SetProperty(ref status, value); }
@@ -80,7 +88,23 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
     }
     public double Zoom { get => zoom; set => SetProperty(ref zoom, Math.Clamp(value, 0.25, 1.5)); }
     public IReadOnlyList<SnapshotPoolChoice> Pools { get => pools; private set => SetProperty(ref pools, value); }
-    public IReadOnlyList<SnapshotMemberRow> Members { get => members; private set => SetProperty(ref members, value); }
+    public IReadOnlyList<SnapshotMemberRow> Members
+    {
+        get => members;
+        private set
+        {
+            if (!SetProperty(ref members, value)) return;
+            MemberPlot = EvolutionVisits.FromCounts(value.Select(row => new KeyValuePair<Point, long>(MemberPosition(row), 1)));
+            OnPropertyChanged(nameof(MemberPlot)); OnPropertyChanged(nameof(MemberPlotSelection));
+            selectMemberPointCommand?.RaiseCanExecuteChanged();
+        }
+    }
+    public EvolutionVisits MemberPlot { get; private set; } = EvolutionVisits.Empty;
+    private static Point MemberPosition(SnapshotMemberRow row) => new(row.CeCount, row.StageCount);
+    public Point? SelectedMemberPosition => SelectedMember is { } row ? MemberPosition(row) : null;
+    public string MemberPlotSelection => SelectedMemberPosition is { } point
+        ? $"{point.X:N0} CEs · {point.Y:N0} stages · {MemberPlot.Counts.GetValueOrDefault(point):N0} member(s) at this position"
+        : "Select a member or a plotted position to view its network.";
     public IReadOnlyList<SnapshotAncestorRow> Lineage { get => lineage; private set => SetProperty(ref lineage, value); }
     internal Task PendingPreview { get; private set; } = Task.CompletedTask;
 
@@ -105,6 +129,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
         {
             if (value is not null && !Members.Contains(value)) return;
             if (!SetProperty(ref selectedMember, value)) return;
+            OnPropertyChanged(nameof(SelectedMemberPosition)); OnPropertyChanged(nameof(MemberPlotSelection));
             ClearLineage();
             Error = "";
             AncestryStatus = SelectedPool?.Pool.Genealogy is not { } g ? "This snapshot has no recorded genealogy. Tracking was disabled or the snapshot predates tracking. Its members can still be viewed."
@@ -234,5 +259,6 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
     {
         disposed = true; Cancel(); snapshot = null; selectedPool = null; selectedMember = null;
         selectedAncestor = null; pools = []; members = []; lineage = []; network = null;
+        MemberPlot = EvolutionVisits.Empty; selectMemberPointCommand?.RaiseCanExecuteChanged();
     }
 }
