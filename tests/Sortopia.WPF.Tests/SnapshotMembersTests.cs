@@ -145,12 +145,14 @@ public sealed class SnapshotMembersTests : IDisposable
             model.SelectedTab = 1;
             model.SelectMemberPointCommand.Execute(point);
             Assert.Equal(0, model.SelectedTab); Assert.Same(member, model.SelectedMember);
+            Assert.Equal(model.Members.Where(row => new Point(row.CeCount, row.StageCount) == point), model.VisibleMembers);
 
             var first = model.Members[0];
             var firstPoint = new Point(first.CeCount, first.StageCount);
             model.SelectMemberPointCommand.Execute(firstPoint);
             await model.PendingPreview;
             Assert.Equal(firstPoint, model.SelectedMemberPosition);
+            Assert.Equal(model.Members.Where(row => new Point(row.CeCount, row.StageCount) == firstPoint), model.VisibleMembers);
             Assert.Contains(model.SelectedMember!.Id.ToString(), model.PreviewDetails);
             Assert.NotNull(model.Network);
             var selected = model.SelectedMember;
@@ -160,6 +162,37 @@ public sealed class SnapshotMembersTests : IDisposable
         model.SelectedPool = null; await model.PendingPreview;
         Assert.Empty(model.MemberPlot.Counts); Assert.Null(model.SelectedMemberPosition);
         Assert.False(model.SelectMemberPointCommand.CanExecute(null));
+        Assert.Empty(model.VisibleMembers); Assert.False(model.HasMemberFilter);
+    }
+
+    [Fact]
+    public async Task Plot_filter_includes_every_matching_member_and_resets_without_changing_the_pool_plot()
+    {
+        var fixture = Create();
+        using var model = new SnapshotMembersViewModel(fixture.Folder, fixture.Paths[4]);
+        await model.LoadAsync();
+        var plot = model.MemberPlot;
+        var matching = model.Members.GroupBy(row => new Point(row.CeCount, row.StageCount)).OrderByDescending(group => group.Count()).First();
+        Assert.True(matching.Count() > 1); Assert.True(matching.Count() < model.Members.Count);
+        model.SelectMemberPointCommand.Execute(matching.Key);
+        Assert.True(model.HasMemberFilter); Assert.Equal(matching, model.VisibleMembers);
+        Assert.Same(plot, model.MemberPlot);
+        var member = matching.Last();
+        model.SelectedMember = member; await model.LoadAncestorsAsync();
+        var lineage = model.Lineage;
+        model.SelectMemberPointCommand.Execute(matching.Key);
+        Assert.Same(member, model.SelectedMember); Assert.Same(lineage, model.Lineage);
+        model.ShowAllMembersCommand.Execute(null);
+        Assert.False(model.HasMemberFilter); Assert.Equal(model.Members, model.VisibleMembers);
+        Assert.Same(member, model.SelectedMember); Assert.Same(lineage, model.Lineage); Assert.Same(plot, model.MemberPlot);
+        Assert.False(model.ShowAllMembersCommand.CanExecute(null));
+        model.SelectMemberPointCommand.Execute(matching.Key);
+        model.SelectedPool = model.Pools[1];
+        Assert.False(model.HasMemberFilter); Assert.Equal(model.Members, model.VisibleMembers);
+        model.SelectMemberPointCommand.Execute(model.MemberPlot.Counts.Keys.First());
+        await model.LoadAsync(); await model.PendingPreview;
+        Assert.False(model.HasMemberFilter); Assert.Equal(model.Members, model.VisibleMembers);
+        Assert.Contains(model.SelectedMember!, model.VisibleMembers);
     }
 
     [Fact]
@@ -186,6 +219,7 @@ public sealed class SnapshotMembersTests : IDisposable
         await model.LoadAsync();
         Assert.NotEmpty(model.Error); Assert.False(model.HasSnapshot); Assert.Empty(model.Members); Assert.Null(model.Network);
         Assert.Empty(model.MemberPlot.Counts); Assert.Null(model.SelectedMemberPosition);
+        Assert.Empty(model.VisibleMembers); Assert.False(model.HasMemberFilter);
     }
 
     [Fact]
@@ -202,6 +236,7 @@ public sealed class SnapshotMembersTests : IDisposable
         pending = model.LoadAncestorsAsync(); model.Dispose(); await pending; await model.PendingPreview;
         Assert.Empty(model.Lineage); Assert.Empty(model.Members); Assert.Null(model.Network);
         Assert.Empty(model.MemberPlot.Counts); Assert.False(model.SelectMemberPointCommand.CanExecute(null));
+        Assert.Empty(model.VisibleMembers); Assert.False(model.ShowAllMembersCommand.CanExecute(null));
     }
 
     private sealed class BindingErrors : TraceListener
@@ -248,6 +283,26 @@ public sealed class SnapshotMembersTests : IDisposable
                         using var file = File.Create(Path.ChangeExtension(output, $"{width}.png")); encoder.Save(file);
                     }
                 }
+                var membersGrid = (DataGrid)view.FindName("MembersGrid");
+                var membersPlot = (EvolutionPlot)view.FindName("MembersPlot");
+                var group = model.Members.GroupBy(row => new Point(row.CeCount, row.StageCount)).OrderByDescending(rows => rows.Count()).First();
+                membersPlot.SelectPointCommand!.Execute(group.Key);
+                view.Measure(new Size(480, 900)); view.Arrange(new Rect(0, 0, 480, 900)); view.UpdateLayout();
+                Assert.Equal(group, membersGrid.Items.Cast<SnapshotMemberRow>());
+                Assert.Same(model.SelectedMember, membersGrid.SelectedItem);
+                membersGrid.SelectedItem = group.Last();
+                Assert.Same(group.Last(), model.SelectedMember);
+                if (Environment.GetEnvironmentVariable("SORTOPIA_ANCESTRY_SCREENSHOT") is { Length: > 0 } filteredOutput)
+                {
+                    var bitmap = new RenderTargetBitmap(480, 900, 96, 96, PixelFormats.Pbgra32); bitmap.Render(view);
+                    var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                    using var file = File.Create(Path.ChangeExtension(filteredOutput, "filtered.png")); encoder.Save(file);
+                }
+                var showAll = (Button)view.FindName("ShowAllMembersButton");
+                Assert.Same(model.ShowAllMembersCommand, showAll.Command);
+                showAll.Command.Execute(null); view.UpdateLayout();
+                Assert.Equal(model.Members, membersGrid.Items.Cast<SnapshotMemberRow>());
+                Assert.Same(group.Last(), membersGrid.SelectedItem);
                 Assert.Empty(errors.Messages);
                 view.DataContext = null;
             }

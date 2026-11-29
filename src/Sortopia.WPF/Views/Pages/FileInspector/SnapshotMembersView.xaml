@@ -32,7 +32,13 @@
     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
    <TabControl x:Name="MemberTabs" SelectedIndex="{Binding SelectedTab}" Background="Transparent" Foreground="{StaticResource Workspace.TextPrimary}">
     <TabItem Header="Members">
-     <DataGrid x:Name="MembersGrid" Style="{StaticResource MemberGrid}" ItemsSource="{Binding Members}" SelectedItem="{Binding SelectedMember}"
+     <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+      <DockPanel Margin="0,0,0,4" Visibility="{Binding HasMemberFilter, Converter={StaticResource VisibleWhen}}">
+       <Button x:Name="ShowAllMembersButton" DockPanel.Dock="Right" Content="Show all" Command="{Binding ShowAllMembersCommand}" Margin="8,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Show all pool members" />
+       <TextBlock Text="{Binding MemberFilterSummary}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
+      </DockPanel>
+     <DataGrid x:Name="MembersGrid" Grid.Row="1" Style="{StaticResource MemberGrid}" ItemsSource="{Binding VisibleMembers}" SelectedItem="{Binding SelectedMember}"
                AutomationProperties.Name="Snapshot pool members">
       <DataGrid.Columns>
        <DataGridTextColumn Header="#" Binding="{Binding Number}" Width="40" />
@@ -44,6 +50,7 @@
        <DataGridTextColumn Header="Next mutation" Binding="{Binding MutationIndex}" Width="105" />
       </DataGrid.Columns>
      </DataGrid>
+     </Grid>
     </TabItem>
     <TabItem Header="Ancestors">
      <DataGrid x:Name="AncestorsGrid" Style="{StaticResource MemberGrid}" ItemsSource="{Binding Lineage}" SelectedItem="{Binding SelectedAncestor}"

@@ -45,13 +45,15 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
     private bool disposed;
     private IReadOnlyList<SnapshotPoolChoice> pools = [];
     private IReadOnlyList<SnapshotMemberRow> members = [];
+    private Point? memberPositionFilter;
+    private bool refreshingVisibleMembers;
     private IReadOnlyList<SnapshotAncestorRow> lineage = [];
     private string title = "Snapshot members", status = "Load this snapshot to select a pool member and inspect its ancestry.", error = "";
     private string ancestryStatus = "Select a member, then choose View ancestors.", previewTitle = "", previewDetails = "", previewStatus = "";
     private NetworkDefinition? network;
     private int selectedTab;
     private double zoom = 0.75;
-    private RelayCommand? loadCommand, ancestorsCommand, cancelCommand, selectMemberPointCommand;
+    private RelayCommand? loadCommand, ancestorsCommand, cancelCommand, selectMemberPointCommand, showAllMembersCommand;
     public RelayCommand LoadCommand => loadCommand ??= new(async () => await LoadAsync(), () => !disposed && loadRequest is null);
     public RelayCommand AncestorsCommand => ancestorsCommand ??= new(async () => await LoadAncestorsAsync(), () => CanViewAncestors);
     public RelayCommand CancelCommand => cancelCommand ??= new(Cancel, () => IsBusy);
@@ -59,9 +61,9 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
     {
         if (value is not Point point || !MemberPlot.Counts.ContainsKey(point)) return;
         SelectedTab = 0;
-        if (SelectedMemberPosition != point)
-            SelectedMember = Members.First(row => MemberPosition(row) == point);
+        FilterMembers(point);
     }, () => !disposed && Members.Count > 0);
+    public RelayCommand ShowAllMembersCommand => showAllMembersCommand ??= new(() => FilterMembers(null), () => !disposed && HasMemberFilter);
 
     public string Title { get => title; private set => SetProperty(ref title, value); }
     public string Status { get => status; private set => SetProperty(ref status, value); }
@@ -96,15 +98,38 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
             if (!SetProperty(ref members, value)) return;
             MemberPlot = EvolutionVisits.FromCounts(value.Select(row => new KeyValuePair<Point, long>(MemberPosition(row), 1)));
             OnPropertyChanged(nameof(MemberPlot)); OnPropertyChanged(nameof(MemberPlotSelection));
+            FilterMembers(null);
             selectMemberPointCommand?.RaiseCanExecuteChanged();
         }
+    }
+    public IReadOnlyList<SnapshotMemberRow> VisibleMembers { get; private set; } = [];
+    public bool HasMemberFilter => memberPositionFilter is not null;
+    public string MemberFilterSummary => memberPositionFilter is { } point
+        ? $"{VisibleMembers.Count:N0} of {Members.Count:N0} members · {point.X:N0} CEs, {point.Y:N0} stages" : "";
+    private void FilterMembers(Point? position)
+    {
+        memberPositionFilter = position;
+        var selection = SelectedMember;
+        var visible = position is { } point ? Members.Where(row => MemberPosition(row) == point).ToArray() : Members;
+        if (!VisibleMembers.SequenceEqual(visible))
+        {
+            // Replacing ItemsSource briefly clears WPF's selection. Preserve a member
+            // that is still visible, including its loaded ancestry and network preview.
+            refreshingVisibleMembers = true;
+            try { VisibleMembers = visible; OnPropertyChanged(nameof(VisibleMembers)); }
+            finally { refreshingVisibleMembers = false; }
+        }
+        SelectedMember = selection is not null && VisibleMembers.Contains(selection) ? selection : VisibleMembers.FirstOrDefault();
+        OnPropertyChanged(nameof(SelectedMember));
+        OnPropertyChanged(nameof(HasMemberFilter)); OnPropertyChanged(nameof(MemberFilterSummary));
+        showAllMembersCommand?.RaiseCanExecuteChanged();
     }
     public EvolutionVisits MemberPlot { get; private set; } = EvolutionVisits.Empty;
     private static Point MemberPosition(SnapshotMemberRow row) => new(row.CeCount, row.StageCount);
     public Point? SelectedMemberPosition => SelectedMember is { } row ? MemberPosition(row) : null;
     public string MemberPlotSelection => SelectedMemberPosition is { } point
         ? $"{point.X:N0} CEs · {point.Y:N0} stages · {MemberPlot.Counts.GetValueOrDefault(point):N0} member(s) at this position"
-        : "Select a member or a plotted position to view its network.";
+        : "Select a plotted position to filter members, or a member to view its network.";
     public IReadOnlyList<SnapshotAncestorRow> Lineage { get => lineage; private set => SetProperty(ref lineage, value); }
     internal Task PendingPreview { get; private set; } = Task.CompletedTask;
 
@@ -118,7 +143,6 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
             SelectedMember = null;
             Members = value?.Pool.Members.Select((m, i) => new SnapshotMemberRow(i + 1, m)).ToArray() ?? [];
             SelectedTab = 0;
-            SelectedMember = Members.FirstOrDefault();
             NotifyCommands();
         }
     }
@@ -127,7 +151,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
         get => selectedMember;
         set
         {
-            if (value is not null && !Members.Contains(value)) return;
+            if (refreshingVisibleMembers || value is not null && !VisibleMembers.Contains(value)) return;
             if (!SetProperty(ref selectedMember, value)) return;
             OnPropertyChanged(nameof(SelectedMemberPosition)); OnPropertyChanged(nameof(MemberPlotSelection));
             ClearLineage();
@@ -259,6 +283,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
     {
         disposed = true; Cancel(); snapshot = null; selectedPool = null; selectedMember = null;
         selectedAncestor = null; pools = []; members = []; lineage = []; network = null;
+        VisibleMembers = []; memberPositionFilter = null; showAllMembersCommand?.RaiseCanExecuteChanged();
         MemberPlot = EvolutionVisits.Empty; selectMemberPointCommand?.RaiseCanExecuteChanged();
     }
 }
