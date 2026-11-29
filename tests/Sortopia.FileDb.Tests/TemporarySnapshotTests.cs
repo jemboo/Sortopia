@@ -13,13 +13,15 @@ namespace Sortopia.FileDb.Tests;
 public sealed partial class PreparedExecutionTests
 {
     [Theory]
-    [InlineData("Random", "Constant(1)", false, true)]
-    [InlineData("Best", "Constant(3)", false, true)]
-    [InlineData("Random", "Constant(1)", true, true)]
-    [InlineData("Best", "Constant(3)", true, true)]
-    [InlineData("Random", "Constant(1)", false, false)]
-    [InlineData("Best", "Constant(3)", true, false)]
-    public void Temporary_snapshots_replace_resume_and_preserve_all_report_bytes(string selection, string summarySchedule, bool msrs, bool trackGenealogy)
+    [InlineData("Random", "Constant(1)", false, true, false)]
+    [InlineData("Best", "Constant(3)", false, true, false)]
+    [InlineData("Random", "Constant(1)", true, true, false)]
+    [InlineData("Best", "Constant(3)", true, true, false)]
+    [InlineData("Random", "Constant(1)", false, false, false)]
+    [InlineData("Best", "Constant(3)", true, false, false)]
+    [InlineData("Random", "Constant(1)", false, true, true)]
+    [InlineData("Best", "Constant(3)", true, true, true)]
+    public void Temporary_snapshots_replace_resume_and_preserve_all_report_bytes(string selection, string summarySchedule, bool msrs, bool trackGenealogy, bool chunked)
     {
         var (world, consumer) = SgdWorkspace(sgd: new(5, 2, FSharpOption<int>.Some(2)), reporting: new("Constant(5)", summarySchedule),
             resultsSpans: [new() { keyName = "InitialPoolSelection", values = [selection] },
@@ -53,6 +55,17 @@ public sealed partial class PreparedExecutionTests
         });
         Assert.True(report.Status == runExecutionStatus.Cancelled, report.Error);
         Assert.Equal(new[] { 0, 2, 4 }, observed);
+        if (chunked)
+        {
+            var envelope = MessagePackSetup.deserialize<temporarySnapshotEnvelope>(File.ReadAllBytes(tempPath));
+            var payload = MessagePackSetup.deserialize<temporarySnapshotPayload>(envelope.Payload);
+            var snapshot = DataCodec.encodeWithChunkSize(31, DataCodec.decode("SorterPoolSet", payload.SnapshotLength, payload.Snapshot));
+            var summaries = payload.Summaries is null ? null : DataCodec.encodeWithChunkSize(31,
+                DataCodec.decode("SorterPoolSummarySet", payload.SummariesLength, payload.Summaries.Value));
+            using var stream = File.Create(tempPath);
+            TemporarySnapshots.write(stream, envelope.Id, envelope.Generation, snapshot.Item1, snapshot.Item2,
+                summaries is null ? null! : FSharpOption<storedPayload>.Some(summaries.Item1), summaries?.Item2 ?? 0, Token);
+        }
         File.WriteAllText(tempPath + ".unfinished.tmp", "unpublished write");
         Assert.Equal(4, RunOutputFiles.completedGeneration(folder, item, Token).Value);
         var neverKeep = FuncConvert.FromFunc<storedDataReference, FSharpList<storedDataReference>, bool>((_, _) => false);

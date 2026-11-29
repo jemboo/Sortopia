@@ -50,18 +50,14 @@ type SortopiaFileDb(projectFolder: string, projectId: Guid<projectId>) =
         let path = filePath reference
         use stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)
         if stream.Length > int64 DataCodec.maxBytes then invalidOp $"Stored data is too large: {path}"
-        let bytes = Array.zeroCreate<byte> (int stream.Length)
-        stream.ReadExactly(bytes)
-        let dto = MessagePackSetup.deserialize<dataEnvelopeDto> bytes
-        if isNull (box dto) || dto.Version <> 1 || dto.Compression <> "messagepack-lz4-array/1" then
-            invalidOp $"Unsupported stored-data schema or compression: {path}"
+        let dto, payload = DataEnvelope.read stream token
         if dto.ProjectId <> UMX.untag reference.ProjectId || dto.Id <> UMX.untag reference.Id
            || dto.QueryId <> UMX.untag reference.QueryId || RunExecutionPhase.fromIsSetup dto.IsSetup <> reference.Phase
            || dto.Kind <> SortopiaDataType.kindName reference.DataType || dto.Label <> SortopiaDataType.text reference.DataType then
             invalidOp $"Stored data identity does not match its reference: {path}"
         if isNull dto.QueryBytes || isNull dto.IdentityBytes || isNull dto.Payload || isNull dto.Checksum then
             invalidOp $"Incomplete stored data: {path}"
-        if dto.RawLength < 0 || dto.RawLength > DataCodec.maxRawBytes then invalidOp "Invalid uncompressed data length."
+        if dto.RawLength < 0L || dto.RawLength > DataCodec.maxRawBytes then invalidOp "Invalid uncompressed data length."
         if DataKey.hashQueryId dto.QueryBytes <> reference.QueryId || DataKey.hashId dto.IdentityBytes <> reference.Id
            || dto.IdentityBytes.Length < dto.QueryBytes.Length
            || not (dto.IdentityBytes.AsSpan().StartsWith(dto.QueryBytes.AsSpan())) then
@@ -72,12 +68,12 @@ type SortopiaFileDb(projectFolder: string, projectId: Guid<projectId>) =
         expectedIdentity |> Option.iter (fun identity ->
             if identity <> dto.IdentityBytes then
                 invalidOp $"Stored data key collision: {path}")
-        if SHA256.HashData dto.Payload <> dto.Checksum then invalidOp $"Stored data checksum failed: {path}"
+        if ChunkedStorage.hash (DataCodec.payloadChunks payload) <> dto.Checksum then invalidOp $"Stored data checksum failed: {path}"
         token.ThrowIfCancellationRequested()
-        dto
+        dto, payload
     let read reference expectedQuery expectedIdentity token =
-        let dto = readEnvelope reference expectedQuery expectedIdentity token
-        { Reference = reference; Value = DataCodec.decode dto.Kind dto.RawLength dto.Payload }
+        let dto, payload = readEnvelope reference expectedQuery expectedIdentity token
+        { Reference = reference; Value = DataCodec.decodeStored dto.Kind dto.RawLength payload }
     let tryReadExisting reference (token: CancellationToken) read =
         token.ThrowIfCancellationRequested()
         // Outputs that have not been generated are ordinary cache misses. Avoid
@@ -109,19 +105,18 @@ type SortopiaFileDb(projectFolder: string, projectId: Guid<projectId>) =
         let payload, rawLength = DataCodec.encode value
         let reference = key.Reference
         let dto = {
-            Version = 1; ProjectId = UMX.untag projectId; Id = UMX.untag key.Id; QueryId = UMX.untag key.QueryId
+            Version = (match payload with Legacy _ -> 1 | Chunked _ -> 2); ProjectId = UMX.untag projectId; Id = UMX.untag key.Id; QueryId = UMX.untag key.QueryId
             IsSetup = RunExecutionPhase.toIsSetup reference.Phase; Kind = SortopiaDataType.kindName reference.DataType; Label = SortopiaDataType.text reference.DataType
-            QueryBytes = key.QueryBytes; IdentityBytes = key.IdentityBytes; Compression = "messagepack-lz4-array/1"
-            RawLength = rawLength; Checksum = SHA256.HashData payload; Payload = payload }
-        let bytes = MessagePackSetup.serialize dto
-        if bytes.Length > DataCodec.maxBytes then invalidOp "The stored data exceeds the 256 MiB file limit."
+            QueryBytes = key.QueryBytes; IdentityBytes = key.IdentityBytes; Compression = DataCodec.compression payload
+            RawLength = rawLength; Checksum = ChunkedStorage.hash (DataCodec.payloadChunks payload)
+            Payload = (match payload with Legacy bytes -> bytes | Chunked _ -> [||]) }
         let destination = filePath reference
         Directory.CreateDirectory(Path.GetDirectoryName destination) |> ignore
         let temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp"
         try
             do
                 use stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None)
-                stream.Write bytes
+                DataEnvelope.write stream dto payload token
                 stream.Flush(true)
             token.ThrowIfCancellationRequested()
             File.Move(temporary, destination, false)

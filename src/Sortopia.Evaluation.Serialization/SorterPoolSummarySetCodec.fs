@@ -1,6 +1,7 @@
 namespace Sortopia.Evaluation.Serialization
 
 open System
+open System.Buffers
 open MessagePack
 open MessagePack.Formatters
 open MessagePack.Resolvers
@@ -38,4 +39,11 @@ module SorterPoolSummarySetCodec =
 
     let decode (bytes: byte array) =
         MessagePackSerializer.Deserialize<sorterPoolSummarySet>(ReadOnlyMemory<byte>(bytes), options)
+        |> SorterPoolSummarySet.validate
+
+    let encodeTo (writer: IBufferWriter<byte>) value =
+        MessagePackSerializer.Serialize(writer, SorterPoolSummarySet.validate value, options)
+
+    let decodeSequence (bytes: ReadOnlySequence<byte>) =
+        MessagePackSerializer.Deserialize<sorterPoolSummarySet>(&bytes, options)
         |> SorterPoolSummarySet.validate

@@ -4,6 +4,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="DataKey.fs" />
+    <Compile Include="ChunkedStorage.fs" />
     <Compile Include="DataCodec.fs" />
     <Compile Include="DataEnvelope.fs" />
     <Compile Include="SortopiaFileDb.fs" />

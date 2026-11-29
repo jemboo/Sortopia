@@ -272,7 +272,7 @@ The `Sortopia.Reporting` typed report model keeps integers, unsigned integers, f
 
 Export revalidates results against their exact planned keys and checks setup query references. Missing/corrupt files, incompatible invocations, and duplicate result selections fail the whole export. CSVs are fully staged before publication. Replacing existing report files uses a publication lock and rolls back on failure, such as a CSV held open in Excel. Unrelated files remain untouched. Evaluation payloads are processed one file at a time, and detail rows are streamed.
 
-Stored setup/results data allows up to 1 GiB uncompressed per payload, supporting larger model sets such as 10,000 MSUF4 models at 895 suffix stages. The compressed file limit remains 256 MiB. Payload bounds and checksums are validated on read; the storage format and cache identities are unchanged.
+Stored setup/results data and temporary snapshots allow up to 32 GiB uncompressed per payload and 8 GiB per stored file. Lengths use 64-bit accounting. Large payloads use independently compressed chunks in a version-2 MessagePack wrapper, avoiding a single multi-gigabyte byte array. Existing files remain readable, small files retain their original format, and cache identities are unchanged. Older application versions cannot read the new chunked files. Payload bounds and checksums are validated on read. Loading still builds the full domain object and requires sufficient available memory.
 
 ```text
 sortopia export-sorter-eval --parameters-folder <project>/runParameters --run <run-id>
@@ -330,7 +330,7 @@ Source lookup uses the source project's fixed results database, function/version
 
 Setup writers coordinate through a project-local file lock and check again after acquiring it, so concurrent setup creators invoke a shared factory once. Results writers generate independent outputs without that lock. The empty `.write.lock` file is coordination infrastructure, not a status marker; the active lock is its open file handle. Files are flushed to a temporary sibling and published without overwriting existing data. Readers ignore incomplete temporary files. Source lookup scans headers within the relevant data-type directory without an additional index. Corruption is reported instead of silently regenerating data. Failure, cancellation or a process crash retains already published outputs, which subsequent output checks and retries discover directly. Existing historical receipt files are ignored and left in place; new work never depends on them.
 
-The initial codecs read whole objects and limit both files and uncompressed payloads to 256 MiB. This store is intended for a local workspace filesystem. Moving an existing project preserves its IDs and data. Importing a copy assigns new project IDs, so copied historical data retains its original identity and is not reused by the new project; executing the copy creates data in its new scope.
+The codecs limit stored files to 8 GiB and uncompressed payloads to 32 GiB, using chunked storage for large objects. This store is intended for a local workspace filesystem. Moving an existing project preserves its IDs and data. Importing a copy assigns new project IDs, so copied historical data retains its original identity and is not reused by the new project; executing the copy creates data in its new scope.
 
 Model-generation setup and results names append `.simple`, `.simple-r`, or `.simple-s` to the algorithm names below.
 

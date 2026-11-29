@@ -24,9 +24,19 @@ type temporarySnapshotEnvelope = {
 [<CLIMutable>]
 type temporarySnapshotPayload = {
     Snapshot: byte array
-    SnapshotLength: int
+    SnapshotLength: int64
     Summaries: byte array option
-    SummariesLength: int
+    SummariesLength: int64
+}
+
+[<CLIMutable>]
+type chunkedSnapshotPayload = {
+    Snapshot: byte array array
+    SnapshotChunked: bool
+    SnapshotLength: int64
+    Summaries: byte array array option
+    SummariesChunked: bool
+    SummariesLength: int64
 }
 
 /// One atomically replaced, resumable snapshot per invocation and summary schedule.
@@ -48,6 +58,24 @@ module TemporarySnapshots =
 
     let private openRead file = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read ||| FileShare.Delete)
 
+    let internal write stream id generation (snapshot, snapshotLength) (summaries, summariesLength) token =
+        let isChunked = function Chunked _ -> true | Legacy _ -> false
+        let chunked = isChunked snapshot || summaries |> Option.exists isChunked
+        let payload =
+            if chunked then
+                ChunkedStorage.serialize DataCodec.maxBytes {
+                    Snapshot = DataCodec.payloadChunks snapshot; SnapshotChunked = isChunked snapshot; SnapshotLength = snapshotLength
+                    Summaries = summaries |> Option.map DataCodec.payloadChunks; SummariesChunked = summaries |> Option.exists isChunked
+                    SummariesLength = summariesLength }
+            else
+                let legacy = function Legacy bytes -> bytes | _ -> invalidOp "Expected a legacy payload."
+                [| MessagePackSetup.serialize { Snapshot = legacy snapshot; SnapshotLength = snapshotLength; Summaries = summaries |> Option.map legacy; SummariesLength = summariesLength } |]
+        let envelope = { Version = (if chunked then 2 else 1); Id = id; Generation = generation
+                         Checksum = ChunkedStorage.hash payload; Payload = (if chunked then [||] else payload[0]) }
+        if chunked then
+            ChunkedStorage.wrap (MessagePackSetup.serialize envelope) payload |> fun wrapper -> ChunkedStorage.write stream wrapper token
+        else ChunkedStorage.write stream envelope token
+
     /// Progress reads only a small header from an atomic file, never the population payload.
     let tryGeneration folder id (token: CancellationToken) =
         token.ThrowIfCancellationRequested()
@@ -55,15 +83,18 @@ module TemporarySnapshots =
             use stream = openRead (path folder id)
             let bytes = Array.zeroCreate<byte> (int (min 512L stream.Length))
             stream.ReadExactly bytes
-            let mutable reader = MessagePackReader(ReadOnlyMemory<byte>(bytes))
-            if reader.ReadArrayHeader() <> 5 || reader.ReadInt32() <> 1 then invalidOp "Invalid temporary snapshot header."
+            let chunked = bytes.Length > 0 && bytes[0] = 0x94uy
+            let headerBytes = if chunked then ChunkedStorage.readHeader bytes stream.Length |> fst else bytes
+            let mutable reader = MessagePackReader(ReadOnlyMemory<byte>(headerBytes))
+            if reader.ReadArrayHeader() <> 5 || reader.ReadInt32() <> (if chunked then 2 else 1) then invalidOp "Invalid temporary snapshot header."
             if MessagePackSerializer.Deserialize<Guid>(&reader, MessagePackSetup.options) <> id then invalidOp "Temporary snapshot identity mismatch."
             let generation = reader.ReadInt32()
             let checksum = reader.ReadBytes().Value.ToArray()
             let mutable length, headerLength = 0u, 0
-            if MessagePackPrimitives.TryReadBinHeader(ReadOnlySpan<byte>(bytes, int reader.Consumed, bytes.Length - int reader.Consumed), &length, &headerLength) <> MessagePackPrimitives.DecodeResult.Success
+            if MessagePackPrimitives.TryReadBinHeader(ReadOnlySpan<byte>(headerBytes, int reader.Consumed, headerBytes.Length - int reader.Consumed), &length, &headerLength) <> MessagePackPrimitives.DecodeResult.Success
                || generation < 0 || checksum.Length <> 32 || stream.Length > int64 DataCodec.maxBytes
-               || int64 length + reader.Consumed + int64 headerLength <> stream.Length then
+               || (chunked && length <> 0u)
+               || int64 length + reader.Consumed + int64 headerLength <> (if chunked then int64 headerBytes.Length else stream.Length) then
                 invalidOp "Invalid temporary snapshot size or generation."
             Some generation
         with :? FileNotFoundException | :? DirectoryNotFoundException -> None
@@ -73,23 +104,42 @@ module TemporarySnapshots =
         try
             use stream = openRead (path folder id)
             if stream.Length > int64 DataCodec.maxBytes then invalidOp "Temporary snapshot is too large."
-            let bytes = Array.zeroCreate<byte> (int stream.Length)
-            stream.ReadExactly bytes
-            let envelope = MessagePackSetup.deserialize<temporarySnapshotEnvelope> bytes
-            if envelope.Version <> 1 || envelope.Id <> id || envelope.Generation < 0 || isNull envelope.Payload
-               || isNull envelope.Checksum || SHA256.HashData envelope.Payload <> envelope.Checksum then
+            let bytes = ChunkedStorage.read stream token
+            let chunked = bytes.Length > 0 && bytes[0][0] = 0x94uy
+            let envelope, chunks =
+                if chunked then
+                    let wrapper = ChunkedStorage.unwrap bytes
+                    ChunkedStorage.deserialize<temporarySnapshotEnvelope> [| wrapper.Header |], wrapper.Chunks
+                else
+                    let envelope = ChunkedStorage.deserialize<temporarySnapshotEnvelope> bytes
+                    envelope, [| envelope.Payload |]
+            if envelope.Version <> (if chunked then 2 else 1) || envelope.Id <> id || envelope.Generation < 0 || isNull envelope.Payload
+               || (chunked && envelope.Payload.Length <> 0)
+               || isNull envelope.Checksum || ChunkedStorage.hash chunks <> envelope.Checksum then
                 invalidOp "Temporary snapshot identity or checksum is invalid."
-            let payload = MessagePackSetup.deserialize<temporarySnapshotPayload> envelope.Payload
+            let snapshotPayload, snapshotLength, summaryPayload, summaryLength =
+                if chunked then
+                    let payload = ChunkedStorage.deserialize<chunkedSnapshotPayload> chunks
+                    let restore chunked (chunks: byte array array) =
+                        if isNull chunks || chunks |> Array.exists isNull then invalidOp "Missing temporary snapshot payload."
+                        if chunked then Chunked chunks else
+                        if chunks.Length <> 1 then invalidOp "Invalid temporary snapshot payload."
+                        Legacy chunks[0]
+                    restore payload.SnapshotChunked payload.Snapshot, payload.SnapshotLength,
+                    payload.Summaries |> Option.map (restore payload.SummariesChunked), payload.SummariesLength
+                else
+                    let payload = MessagePackSetup.deserialize<temporarySnapshotPayload> envelope.Payload
+                    Legacy payload.Snapshot, payload.SnapshotLength, payload.Summaries |> Option.map Legacy, payload.SummariesLength
             let snapshot =
-                match DataCodec.decode "SorterPoolSet" payload.SnapshotLength payload.Snapshot with
+                match DataCodec.decodeStored "SorterPoolSet" snapshotLength snapshotPayload with
                 | sortopiaStorageData.SorterPoolSet snapshot -> snapshot
                 | _ -> invalidOp "Expected a temporary pool snapshot."
             EvolutionSampling.checkSnapshot parameters envelope.Generation snapshot
             let rows =
-                match payload.Summaries with
+                match summaryPayload with
                 | None -> [||]
                 | Some bytes ->
-                    match DataCodec.decode "SorterPoolSummarySet" payload.SummariesLength bytes with
+                    match DataCodec.decodeStored "SorterPoolSummarySet" summaryLength bytes with
                     | sortopiaStorageData.SorterPoolSummarySet summary when summary.TestsId = UMX.untag snapshot.TestsId -> summary.Rows
                     | _ -> invalidOp "Temporary summaries do not match their snapshot."
             let expected = plan.Summaries |> Array.filter (fun (generations, _) -> Array.last generations > snapshot.Generation)
@@ -124,19 +174,16 @@ module TemporarySnapshots =
                 EvolutionSampling.checkSnapshot parameters value.Snapshot.Generation value.Snapshot
                 let snapshot, snapshotLength = DataCodec.encode (sortopiaStorageData.SorterPoolSet value.Snapshot)
                 let summaries, summariesLength =
-                    if value.PendingSummaries.Length = 0 then None, 0 else
+                    if value.PendingSummaries.Length = 0 then None, 0L else
                     let bytes, size = DataCodec.encode (sortopiaStorageData.SorterPoolSummarySet { TestsId = UMX.untag value.Snapshot.TestsId; Rows = value.PendingSummaries })
                     Some bytes, size
-                let payload = MessagePackSetup.serialize { Snapshot = snapshot; SnapshotLength = snapshotLength; Summaries = summaries; SummariesLength = summariesLength }
-                let bytes = MessagePackSetup.serialize { Version = 1; Id = id; Generation = value.Snapshot.Generation; Checksum = SHA256.HashData payload; Payload = payload }
-                if bytes.Length > DataCodec.maxBytes then invalidOp "Temporary snapshot exceeds the storage size limit."
                 withWriter (fun () ->
                     if tryGeneration folder id token |> Option.forall (fun generation -> generation <= value.Snapshot.Generation) then
                         let staging = destination + "." + Guid.NewGuid().ToString("N") + ".tmp"
                         try
                             do
                                 use stream = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None)
-                                stream.Write bytes
+                                write stream id value.Snapshot.Generation (snapshot, snapshotLength) (summaries, summariesLength) token
                                 stream.Flush(true)
                             token.ThrowIfCancellationRequested()
                             File.Move(staging, destination, true)
