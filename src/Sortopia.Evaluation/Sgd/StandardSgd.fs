@@ -35,6 +35,7 @@ type standardSgdSettings = {
     PrioritizeNewMutants: bool
     DistinctSorterHashes: bool
     SelectionMeasure: sorterEvalMeasure
+    TrackGenealogy: bool
 }
 
 /// Read-only seed models and evaluations, reusable across mutation combinations.
@@ -216,13 +217,17 @@ module StandardSgd =
             invalidArg "snapshot" "The checkpoint does not match this run's target, tests or pool settings."
         for pool in snapshot.Pools do
             match pool.Genealogy with
-            | Some genealogy when genealogy.MutatorId <> SorterModelMutator.getId mutator ->
+            | Some genealogy when settings.TrackGenealogy && genealogy.MutatorId <> SorterModelMutator.getId mutator ->
                 invalidArg "mutator" "The checkpoint genealogy requires its original mutator configuration."
             | _ -> ()
         let testsId = snapshot.TestsId
         let startGeneration = snapshot.Generation
         let evaluationTests = prepareTests options.CancellationToken tests
-        let mutable pools = (SorterPoolSet.toV1 snapshot).Pools
+        let mutable pools =
+            (SorterPoolSet.toV1 snapshot).Pools |> Array.map (fun pool ->
+                if not settings.TrackGenealogy then SorterPoolGenealogy.clear pool
+                elif pool.Genealogy.IsSome || startGeneration = settings.Generations then pool
+                else SorterPoolGenealogy.start startGeneration testsId mutator settings.MutationMod pool)
         let mutable reported = snapshot
         let report generation =
             options.CancellationToken.ThrowIfCancellationRequested()
@@ -230,16 +235,13 @@ module StandardSgd =
             observe reported
             // The saved snapshot describes the interval just completed. Only the
             // subsequent evolving state starts a new interval at this boundary.
-            if snapshotGenerations.Contains generation && generation < settings.Generations then
+            if settings.TrackGenealogy && snapshotGenerations.Contains generation && generation < settings.Generations then
                 pools <- pools |> Array.map (SorterPoolGenealogy.start generation testsId mutator settings.MutationMod)
         report startGeneration
         for generation in startGeneration .. settings.Generations - 1 do
             options.CancellationToken.ThrowIfCancellationRequested()
             let adjust = generation % settings.AdjustCeLengthFrequency = 0
             pools <- pools |> Array.map (fun pool ->
-                // Legacy checkpoints can anchor new history, but cannot invent
-                // ancestry for generations before tracking was introduced.
-                let pool = if pool.Genealogy.IsSome then pool else SorterPoolGenealogy.start generation testsId mutator settings.MutationMod pool
                 let parents = pool.Members |> Array.sortBy _.Id
                 let childMembers = Array.zeroCreate (parents.Length * settings.ChildrenPerParent)
                 for offset in 0 .. evaluationBatchSize .. childMembers.Length - 1 do
@@ -259,7 +261,7 @@ module StandardSgd =
                         childMembers[childIndex] <- {
                             Id = SorterPoolGenealogy.makeMemberId parent.Id cursor (SorterModelMutator.getId mutator)
                             Model = childModels[index]; MutationIndex = 0; MutationMod = parent.MutationMod; Birthday = generation
-                            ParentId = Some parent.Id; Evaluation = evaluations[index] }
+                            ParentId = Some parent.Id; Evaluation = evaluations[index]; History = SorterPoolHistory.empty }
                 let retained = parents |> Array.sortBy (fun m -> score settings m, m.Id) |> Array.truncate settings.RetainedParentsPerPool
                                        |> Array.map (fun m -> { m with MutationIndex = m.MutationIndex + settings.ChildrenPerParent })
                 let retained =
@@ -270,15 +272,21 @@ module StandardSgd =
                     { pool with Members = Array.append retained childMembers }
                     |> (if adjust then adjustCeLength settings.SortedFraction else id)
                     |> prune settings
-                let survivors = System.Collections.Generic.HashSet<_>(selected.Members |> Array.map _.Id)
-                let births = ResizeArray<sorterPoolBirth>()
-                for index = 0 to childMembers.Length - 1 do
-                    let child = childMembers[index]
-                    if survivors.Contains child.Id then
-                        let parent = parents[index / settings.ChildrenPerParent]
-                        births.Add { Id = child.Id; ParentId = parent.Id; Birthday = child.Birthday
-                                     BirthMutationIndex = parent.MutationIndex + index % settings.ChildrenPerParent }
-                SorterPoolGenealogy.retain (births.ToArray()) selected)
+                if settings.TrackGenealogy then
+                    let survivors = System.Collections.Generic.Dictionary<_, int>()
+                    selected.Members |> Array.iteri (fun index memberValue -> survivors.Add(memberValue.Id, index))
+                    for index = 0 to childMembers.Length - 1 do
+                        let child = childMembers[index]
+                        match survivors.TryGetValue child.Id with
+                        | true, slot ->
+                            let parent = parents[index / settings.ChildrenPerParent]
+                            // Only winners allocate a node. Use the selected member,
+                            // whose evaluation may have changed during cutoff adjustment.
+                            selected.Members[slot] <-
+                                { selected.Members[slot] with
+                                    History = SorterPoolHistory.extend (parent.MutationIndex + index % settings.ChildrenPerParent) child.Birthday parent.History }
+                        | _ -> ()
+                selected)
             report (generation + 1)
         options.CancellationToken.ThrowIfCancellationRequested()
         SorterPoolSet.validate reported
@@ -328,9 +336,9 @@ module StandardSgd =
                 | initialPoolSelection.Best -> identity [box "Sortopia.StandardSgd/best-pool/v1"; box initial.SourceId; box initial.TestsId; box initial.Configuration; box poolIndex] |> UMX.tag
             let members = seeds |> Array.map (fun (model, evaluation) -> {
                 Id = identity [box poolId; box (SorterModel.getId model)] |> UMX.tag<sorterPoolMemberId>
-                Model = model; MutationIndex = 0; MutationMod = settings.MutationMod; Birthday = 0; ParentId = None; Evaluation = evaluation })
+                Model = model; MutationIndex = 0; MutationMod = settings.MutationMod; Birthday = 0; ParentId = None; Evaluation = evaluation; History = SorterPoolHistory.empty })
             { Id = poolId; RawCeLength = initial.RawCeLength; Members = members; Genealogy = None }
-            |> SorterPoolGenealogy.start 0 (SortableTests.getId tests) mutator settings.MutationMod)
+            |> (if settings.TrackGenealogy then SorterPoolGenealogy.start 0 (SortableTests.getId tests) mutator settings.MutationMod else id))
         evolve snapshotGenerations observe options settings mutator { Generation = 0; TestsId = SortableTests.getId tests; Pools = pools } tests
 
     let runObservedPrepared observe options settings mutator initial tests =

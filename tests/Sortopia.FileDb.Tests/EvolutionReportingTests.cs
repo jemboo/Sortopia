@@ -127,8 +127,7 @@ public sealed partial class PreparedExecutionTests
         Assert.All(keys, key => Assert.DoesNotContain(store.GetPath(key.Reference), removedPaths));
         var denser = new runParameters(item.Id, item.ProjectId, item.RunId, item.Results, item.Parameters, item.SetupInputs,
             item.SetNumber, item.SetupSetNumber, item.SetupSuffixStages, item.ResultsSuffixStages, item.Reporting, FSharpOption<sgdRunConfig>.Some(new(1, SgdRun.target(item.Sgd.Value), null)));
-        Assert.All(RunOutputFiles.samples(item).Snapshots, snapshot =>
-            Assert.Contains(RunOutputFiles.samples(denser).Snapshots, other => other.Item1 == snapshot.Item1 && other.Item2.Id == snapshot.Item2.Id));
+        Assert.Empty(RunOutputFiles.keys(denser).Select(key => key.Id).Intersect(keys.Select(key => key.Id)));
         var different = new runParameters(item.Id, item.ProjectId, item.RunId, item.Results,
             item.Parameters.WithBinding(ParameterBinding.create(ParamKeys.orthoRateKey, 99.0)), item.SetupInputs,
             item.SetNumber, item.SetupSetNumber, item.SetupSuffixStages, item.ResultsSuffixStages, item.Reporting, item.Sgd);
@@ -202,10 +201,11 @@ public sealed partial class PreparedExecutionTests
         Completed(RunParameterExecution.executeFile(path, null!, Token));
         foreach (var file in bytes) Assert.Equal(file.Value, File.ReadAllBytes(file.Key));
 
-        // A surviving invocation with fewer checkpoints still owns shared outputs.
+        // A surviving invocation with the same interval owns shared outputs even
+        // when its target is extended; changing the interval changes ancestry.
         var plain = new runParameters(Guid.NewGuid(), item.ProjectId, Guid.NewGuid(), item.Results, item.Parameters,
             item.SetupInputs, item.SetNumber, item.SetupSetNumber, item.SetupSuffixStages, item.ResultsSuffixStages, null,
-            FSharpOption<sgdRunConfig>.Some(new(Math.Max(1, generations), generations == 0 ? 0 : 1, null)));
+            FSharpOption<sgdRunConfig>.Some(new(interval, count + 1, null)));
         CopyRunDefinition(folder, item.RunId, plain.RunId, plain.Sgd.Value);
         RunParameterFiles.saveWorkItem(folder, plain, Token);
         var neverKeep = FuncConvert.FromFunc<storedDataReference, FSharpList<storedDataReference>, bool>((_, _) => false);

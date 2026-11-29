@@ -15,6 +15,11 @@ public sealed class SgdInitialSelectionTests
         editor.ResultsFunctionName = ResultsFunctionNames.standardMsuf4SimpleSgd;
         Assert.Equal("SorterPoolSet", Assert.Single(editor.ResultsOutputContracts).Kind);
         editor.AddRequiredResultsDefaultsCommand.Execute(null);
+        var tracking = Assert.Single(editor.ResultsParameterDefaults, row => row.Key == "TrackGenealogy");
+        Assert.Equal(new[] { "True", "False" }, tracking.Value.Choices);
+        Assert.Equal("True", tracking.Value.Text);
+        tracking.Value.Text = "False";
+        Assert.Empty(tracking.Error);
         var selection = Assert.Single(editor.ResultsParameterDefaults, row => row.Key == "InitialPoolSelection");
         Assert.Equal(new[] { "Random", "Best" }, selection.Value.Choices);
         Assert.Equal("Random", selection.Value.Text);

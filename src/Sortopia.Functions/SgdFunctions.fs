@@ -40,6 +40,7 @@ module SgdFunctions =
           SortedFraction = required ParamKeys.sortedFractionKey parameters
           PrioritizeNewMutants = required ParamKeys.prioritizeNewMutantsKey parameters
           DistinctSorterHashes = required ParamKeys.distinctSorterHashesKey parameters
+          TrackGenealogy = required ParamKeys.trackGenealogyKey parameters
           SelectionMeasure = required ParamKeys.sorterEvalMeasureKey parameters |> SorterEvalFunctions.fromCompactString }
 
     let private loadTests (host: runHost) =
@@ -163,7 +164,7 @@ module SgdFunctions =
             "Mutate, evaluate, adjust CE limits, and select survivors."
             "Channel count comes from the tests."
             "Evolution and checkpoints retain compact V1 evaluations; fixed prefixes remain included in their metrics."
-            "Snapshots retain compact survivor genealogy back to the previous permanent snapshot; ancestor models can be replayed with the original mutator."
+            "TrackGenealogy (default true) retains compact survivor genealogy back to the previous permanent snapshot; ancestor models can be replayed with the original mutator. Set false to skip ancestry tracking."
             "SnapshotInterval and SnapshotCount are run properties: the target is their product, with generation zero saved separately."
             "SnapshotInterval is fixed after parameter generation; increase SnapshotCount to continue from the latest complete checkpoint."
             "Temp snapshot controls the interval of replaceable resume checkpoints, including pending pool summaries; its default is 10 generations."
@@ -171,7 +172,7 @@ module SgdFunctions =
 
     // Persisted contract versions participate in output identities.
     let standardMsuf4Simple =
-        definition Msuf4 "8" SgdParameterContract.requiredParameters SgdParameterContract.support
+        definition Msuf4 "9" SgdParameterContract.requiredParameters SgdParameterContract.support
 
     let standardMsrsSimple =
-        definition Msrs "2" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
+        definition Msrs "3" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport

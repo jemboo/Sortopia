@@ -16,11 +16,12 @@ type sorterPoolAncestor = {
     MutationMod: int
     Birthday: int
     ParentId: Guid<sorterPoolMemberId> option
+    BirthMutationIndex: int option
 }
 
 module SorterPoolGenealogy =
     let makeMemberId (parentId: Guid<sorterPoolMemberId>) (cursor: int) (mutatorId: Guid<sorterModelMutatorId>) : Guid<sorterPoolMemberId> =
-        GuidUtils.guidFromObjs [box parentId; box cursor; box mutatorId] |> UMX.tag
+        SorterPoolHistory.makeMemberId parentId cursor mutatorId
 
     // Bind an interval to the exact earlier population, including mutation cursors.
     // Model IDs are the same deterministic identities used by mutation itself.
@@ -40,34 +41,48 @@ module SorterPoolGenealogy =
                 yield box (m.ParentId |> Option.map UMX.untag |> Option.defaultValue Guid.Empty)
         } |> GuidUtils.guidFromObjs
 
-    /// Called only after a permanent snapshot has been observed/saved.
+    /// Drop recorded history when continuing with tracking disabled. Saved inputs remain immutable.
+    let clear (pool: sorterPool) =
+        if pool.Genealogy.IsNone then pool
+        else { pool with Genealogy = None
+                         Members = pool.Members |> Array.map (fun m -> { m with History = SorterPoolHistory.empty }) }
+
+    /// Anchor new tracking, or rebase after a permanent snapshot has been observed/saved.
     let start generation testsId mutator mutationMod (pool: sorterPool) =
         let genealogy =
             { Version = 1; BaseGeneration = generation; BaseFingerprint = fingerprint generation testsId pool
-              MutatorId = SorterModelMutator.getId mutator; MutationMod = mutationMod
-              Roots = pool.Members |> Array.map _.Id |> Array.sort; Births = [||] }
-        { pool with Genealogy = Some genealogy }
+              MutatorId = SorterModelMutator.getId mutator; MutationMod = mutationMod }
+        { pool with Genealogy = Some genealogy
+                    Members = pool.Members |> Array.map (fun m -> { m with History = SorterPoolHistory.root m.Id }) }
 
-    /// Losing offspring never enter the history. Shared ancestors are visited once.
-    let retain (newBirths: sorterPoolBirth array) (pool: sorterPool) =
-        let genealogy = pool.Genealogy |> Option.defaultWith (fun () -> invalidOp "Missing genealogy anchor.")
-        let births = Dictionary<Guid<sorterPoolMemberId>, sorterPoolBirth>(genealogy.Births.Length + newBirths.Length)
-        for birth in genealogy.Births do births.Add(birth.Id, birth)
-        for birth in newBirths do births.Add(birth.Id, birth)
-        let needed = HashSet<Guid<sorterPoolMemberId>>()
-        for survivor in pool.Members do
-            let mutable cursor = survivor.Id
-            let mutable visiting = true
-            while visiting && needed.Add cursor do
-                match births.TryGetValue cursor with
-                | true, birth -> cursor <- birth.ParentId
-                | _ -> visiting <- false
-        let retained =
-            { genealogy with
-                Roots = genealogy.Roots |> Array.filter needed.Contains
-                Births = Array.append (genealogy.Births |> Array.filter (fun birth -> needed.Contains birth.Id))
-                                     (newBirths |> Array.filter (fun birth -> needed.Contains birth.Id)) }
-        { pool with Genealogy = Some retained }
+    /// Rebuild shared tails from the existing flat snapshot table, then discard
+    /// that table and its index. Reject duplicate, cyclic, and unreachable entries.
+    let restore (roots: Guid<sorterPoolMemberId> array) (births: sorterPoolBirth array) (pool: sorterPool) =
+        let invalid () = invalidArg "value" "Invalid or incomplete survivor genealogy."
+        let histories = Dictionary<Guid<sorterPoolMemberId>, sorterPoolHistory>()
+        for root in roots do
+            if %root = Guid.Empty || not (histories.TryAdd(root, SorterPoolHistory.root root)) then invalid ()
+        for birth in births do
+            if %birth.Id = Guid.Empty || histories.ContainsKey birth.Id then invalid ()
+            match histories.TryGetValue birth.ParentId with
+            | false, _ -> invalid ()
+            | true, history -> histories.Add(birth.Id, SorterPoolHistory.extend birth.BirthMutationIndex birth.Birthday history)
+        let members = pool.Members |> Array.map (fun m ->
+            match histories.TryGetValue m.Id with
+            | false, _ -> invalid ()
+            | true, history -> { m with History = history })
+        let needed = HashSet<sorterPoolMutationStep list>(HashIdentity.Reference)
+        let neededRoots = HashSet<Guid<sorterPoolMemberId>>()
+        for memberValue in members do
+            neededRoots.Add memberValue.History.RootId |> ignore
+            let mutable cursor = memberValue.History.Steps
+            while not (List.isEmpty cursor) && needed.Add cursor do cursor <- cursor.Tail
+        if needed.Count <> births.Length || neededRoots.Count <> roots.Length then invalid ()
+        // Validate stored intermediate identities too, not just surviving leaves.
+        let genealogy = pool.Genealogy |> Option.defaultWith invalid
+        for birth in births do
+            if birth.Id <> makeMemberId birth.ParentId birth.BirthMutationIndex genealogy.MutatorId then invalid ()
+        { pool with Members = members }
 
     /// Replays only the requested lineage, oldest first, including the snapshot
     /// root and the selected survivor. The original run's mutator is required.
@@ -86,32 +101,24 @@ module SorterPoolGenealogy =
             invalidArg "mutator" "Use the original genealogy mutator configuration."
         let survivor = pool.Members |> Array.tryFind (fun m -> m.Id = memberId)
                        |> Option.defaultWith (fun () -> invalidArg "memberId" "Unknown surviving member.")
-        let births = Dictionary<Guid<sorterPoolMemberId>, sorterPoolBirth>()
-        for birth in genealogy.Births do births.Add(birth.Id, birth)
-        let path = ResizeArray<sorterPoolBirth>()
-        let mutable cursor = memberId
-        let mutable visiting = true
-        while visiting do
+        let path = ResizeArray<sorterPoolMutationStep>()
+        for step in survivor.History.Steps do
             token.ThrowIfCancellationRequested()
-            match births.TryGetValue cursor with
-            | true, birth -> path.Add birth; cursor <- birth.ParentId
-            | _ -> visiting <- false
-        let root = basePool.Members |> Array.tryFind (fun m -> m.Id = cursor)
+            path.Add step
+        let root = basePool.Members |> Array.tryFind (fun m -> m.Id = survivor.History.RootId)
                    |> Option.defaultWith (fun () -> invalidArg "previous" "An ancestor is missing from the earlier snapshot.")
         if root.MutationMod <> genealogy.MutationMod then invalidArg "previous" "The mutation mod differs from the genealogy."
         let lineage = ResizeArray<sorterPoolAncestor>()
         let mutable parent : sorterPoolAncestor =
-            { Id = root.Id; Model = root.Model; MutationMod = root.MutationMod; Birthday = root.Birthday; ParentId = root.ParentId }
+            { Id = root.Id; Model = root.Model; MutationMod = root.MutationMod; Birthday = root.Birthday; ParentId = root.ParentId; BirthMutationIndex = None }
         lineage.Add parent
         for index = path.Count - 1 downto 0 do
             token.ThrowIfCancellationRequested()
             let birth = path[index]
-            if birth.Id <> makeMemberId birth.ParentId birth.BirthMutationIndex genealogy.MutatorId then
-                invalidArg "current" "A genealogy birth has an inconsistent identity."
             let model = SorterModelMutator.makeMutantSorterModelFromIndexAndMod mutator parent.Model
                             (UMX.tag birth.BirthMutationIndex) (UMX.tag genealogy.MutationMod)
-            parent <- { Id = birth.Id; Model = model; MutationMod = genealogy.MutationMod
-                        Birthday = birth.Birthday; ParentId = Some birth.ParentId }
+            parent <- { Id = makeMemberId parent.Id birth.BirthMutationIndex genealogy.MutatorId; Model = model; MutationMod = genealogy.MutationMod
+                        Birthday = birth.Birthday; ParentId = Some parent.Id; BirthMutationIndex = Some birth.BirthMutationIndex }
             lineage.Add parent
         if SorterModel.getId parent.Model <> SorterModel.getId survivor.Model then
             invalidArg "current" "Replayed lineage does not match the surviving model."

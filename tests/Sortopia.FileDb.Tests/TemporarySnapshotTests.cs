@@ -13,14 +13,17 @@ namespace Sortopia.FileDb.Tests;
 public sealed partial class PreparedExecutionTests
 {
     [Theory]
-    [InlineData("Random", "Constant(1)", false)]
-    [InlineData("Best", "Constant(3)", false)]
-    [InlineData("Random", "Constant(1)", true)]
-    [InlineData("Best", "Constant(3)", true)]
-    public void Temporary_snapshots_replace_resume_and_preserve_all_report_bytes(string selection, string summarySchedule, bool msrs)
+    [InlineData("Random", "Constant(1)", false, true)]
+    [InlineData("Best", "Constant(3)", false, true)]
+    [InlineData("Random", "Constant(1)", true, true)]
+    [InlineData("Best", "Constant(3)", true, true)]
+    [InlineData("Random", "Constant(1)", false, false)]
+    [InlineData("Best", "Constant(3)", true, false)]
+    public void Temporary_snapshots_replace_resume_and_preserve_all_report_bytes(string selection, string summarySchedule, bool msrs, bool trackGenealogy)
     {
         var (world, consumer) = SgdWorkspace(sgd: new(5, 2, FSharpOption<int>.Some(2)), reporting: new("Constant(5)", summarySchedule),
-            resultsSpans: [new() { keyName = "InitialPoolSelection", values = [selection] }], msrs: msrs);
+            resultsSpans: [new() { keyName = "InitialPoolSelection", values = [selection] },
+                new() { keyName = "TrackGenealogy", values = [trackGenealogy ? "true" : "false"] }], msrs: msrs);
         Completed(Prepare(world, consumer).Execution);
         var folder = Isolate(Path.Combine(Root, new WorkspaceDocumentIndex(world).FindProject(consumer.Definition.id).RelativeFolder));
         var path = Assert.Single(Directory.GetFiles(Path.Combine(folder, "runParameters"), "*.msgpack"));
@@ -69,8 +72,9 @@ public sealed partial class PreparedExecutionTests
         {
             var saved = RunOutputFiles.loadSnapshot(folder, item, generation, Token);
             Assert.All(saved.Pools, pool => {
+                if (!trackGenealogy) { Assert.Null(pool.Genealogy); Assert.All(pool.Members, member => Assert.Empty(member.History.Steps)); return; }
                 Assert.Equal(Math.Max(0, generation - 5), pool.Genealogy.Value.BaseGeneration);
-                Assert.All(pool.Genealogy.Value.Births, birth =>
+                Assert.All(Sortopia.Evaluation.Sgd.SorterPoolHistory.flatten(pool).Item2, birth =>
                     Assert.InRange(birth.Birthday, Math.Max(0, generation - 5), generation - 1));
             });
         }

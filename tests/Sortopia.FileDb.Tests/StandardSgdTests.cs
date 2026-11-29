@@ -4,6 +4,7 @@ using Sortopia.Core;
 using Sortopia.Core.Serialization;
 using Sortopia.Evaluation;
 using Sortopia.Evaluation.Sgd;
+using Sortopia.Evaluation.Serialization;
 using Sortopia.FileDb;
 using Sortopia.Functions;
 using Sortopia.Models.Sorting;
@@ -26,6 +27,7 @@ public sealed partial class PreparedExecutionTests
         Bind("SelectedSorterCountPerPool", "2"), Bind("SorterChildCount", "1"), Bind("MutationMod", "0"),
         Bind("AdjustCeLengthFrequency", "2"), Bind("SortedFraction", "0.99", parameterValueType.Floating),
         Bind("PrioritizeNewMutants", "true", parameterValueType.Boolean), Bind("DistinctSorterHashes", "true", parameterValueType.Boolean),
+        Bind("TrackGenealogy", "true", parameterValueType.Boolean),
         Bind("SorterEvalMeasure", SorterEvalMeasure.toCompactString(SorterEvalMeasure.stageBiasedFilterUnsorted), parameterValueType.Text),
         Bind("RngType", "LCG", parameterValueType.Text), Bind("MutatorVariantKey", "V2", parameterValueType.Text),
         Bind("SeedModificationRate", "0.020", parameterValueType.Floating), Bind("ModificationRate", "0.035", parameterValueType.Floating),
@@ -131,6 +133,40 @@ public sealed partial class PreparedExecutionTests
         Assert.False(Assert.Single(Assert.Single(regenerated.Results).StoredOutputs, output => output.Reference.Id == finalId).Reused);
         Assert.Equal(RunOutputFiles.keys(item).Length, DataFiles(folder, "results").Length);
         Assert.Equal(poolsBytes, File.ReadAllBytes(store.GetPath(poolsOutput.Reference)));
+    }
+
+    [Fact]
+    public void Tracking_sweep_keeps_outputs_separate_and_preserves_population_contents()
+    {
+        var (world, consumer) = SgdWorkspace(resultsSpans: [new() { keyName = "TrackGenealogy", values = ["true", "false"] }]);
+        Completed(Prepare(world, consumer).Execution);
+        var folder = Isolate(Path.Combine(Root, new WorkspaceDocumentIndex(world).FindProject(consumer.Definition.id).RelativeFolder));
+        var parameters = Path.Combine(folder, "runParameters");
+        var items = RunParameterFiles.listWorkItems(parameters, Token);
+        Assert.Equal(2, items.Length);
+        var keys = items.SelectMany(RunOutputFiles.keys).Select(key => key.Id).ToArray();
+        Assert.Equal(keys.Length, keys.Distinct().Count());
+        Assert.Equal(2, items.Select(item => RunOutputFiles.temporarySnapshotPath(folder, item)).Distinct().Count());
+        Completed(RunParameterExecution.executeFolder(parameters, null!, null!, Token));
+        var tracked = items.Single(item => bool.Parse(item.Parameters.TryFindText("TrackGenealogy").Value));
+        var disabled = items.Single(item => !bool.Parse(item.Parameters.TryFindText("TrackGenealogy").Value));
+        foreach (var generation in new[] { 0, 3 })
+        {
+            var on = SorterPoolSetDto.fromDomain(RunOutputFiles.loadSnapshot(folder, tracked, generation, Token));
+            var off = SorterPoolSetDto.fromDomain(RunOutputFiles.loadSnapshot(folder, disabled, generation, Token));
+            Assert.Equal(3, off.Version);
+            foreach (var pool in off.Pools) Assert.Null(pool.Genealogy);
+            foreach (var pool in on.Pools) Assert.NotNull(pool.Genealogy);
+            var normalized = new sorterPoolSetDto(on.Version, on.Generation, on.TestsId,
+                on.Pools.Select(pool => new sorterPoolDto(pool.Id, pool.RawCeLength, pool.Members, null)).ToArray());
+            Assert.Equal(MessagePackSetup.serialize(normalized), MessagePackSetup.serialize(off));
+        }
+        // The same generation at a different interval has a different ancestry anchor.
+        var alternate = new runParameters(tracked.Id, tracked.ProjectId, tracked.RunId, tracked.Results, tracked.Parameters,
+            tracked.SetupInputs, tracked.SetNumber, tracked.SetupSetNumber, tracked.SetupSuffixStages, tracked.ResultsSuffixStages,
+            tracked.Reporting, FSharpOption<sgdRunConfig>.Some(new(1, 3, null)));
+        Assert.Empty(RunOutputFiles.keys(tracked).Select(key => key.Id).Intersect(RunOutputFiles.keys(alternate).Select(key => key.Id)));
+        Assert.NotEqual(RunOutputFiles.temporarySnapshotPath(folder, tracked), RunOutputFiles.temporarySnapshotPath(folder, alternate));
     }
 
     [Fact]

@@ -107,7 +107,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
             if (!SetProperty(ref selectedMember, value)) return;
             ClearLineage();
             Error = "";
-            AncestryStatus = SelectedPool?.Pool.Genealogy is not { } g ? "This older snapshot has no recorded genealogy. Its members can still be viewed."
+            AncestryStatus = SelectedPool?.Pool.Genealogy is not { } g ? "This snapshot has no recorded genealogy. Tracking was disabled or the snapshot predates tracking. Its members can still be viewed."
                 : g.Value.BaseGeneration == snapshot?.Generation ? "Initial snapshot: there are no earlier ancestors to reconstruct."
                 : $"View this member’s ancestors back to generation {g.Value.BaseGeneration:N0}.";
             PendingPreview = ShowModelAsync(value?.Member.Model, "Selected member", value?.Id, value?.Member.ParentId?.Value, value?.Member.MutationMod);
@@ -160,10 +160,9 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
         {
             var ancestors = await Task.Run(() => FileInspection.loadPoolLineage(path, current, pool.Index, member.Id, request.Token), request.Token);
             if (request.IsCancellationRequested || disposed || !ReferenceEquals(SelectedMember, member)) return;
-            var births = pool.Pool.Genealogy!.Value.Births.ToDictionary(b => b.Id);
             Lineage = ancestors.Select((ancestor, i) => new SnapshotAncestorRow(i + 1, ancestor,
                 ancestors.Length == 1 ? "Present in both snapshots" : i == 0 ? "Previous snapshot" : i == ancestors.Length - 1 ? "Selected survivor" : "Ancestor",
-                births.TryGetValue(ancestor.Id, out var birth) ? birth.BirthMutationIndex : null)).ToArray();
+                ancestor.BirthMutationIndex?.Value)).ToArray();
             AncestryStatus = ancestors.Length == 1
                 ? $"This member was already present in generation {pool.Pool.Genealogy.Value.BaseGeneration:N0}; there are no new ancestors in this interval."
                 : $"{ancestors.Length - 1:N0} ancestors · generation {pool.Pool.Genealogy.Value.BaseGeneration:N0} → {current.Generation:N0}. Oldest first; select a row to view its model.";

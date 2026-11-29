@@ -1,5 +1,489 @@
 # Evaluation performance
 
+## Optimized genealogy with temporary checkpoints every 100 generations
+
+Retested on 2026-11-29 using the unchanged optimized Release assemblies from the
+serialization comparison below. Every workload now runs **1,000 generations**,
+with temporary recovery checkpoints scheduled every **100** generations. The saved
+interval sweep is **50, 100, 200, 500, 1,000**, with tracking both off and on.
+
+For a schedule with distinct temporary and saved checkpoints, **start with a saved
+interval of 200 generations**. Among tested intervals, 100 has the lowest measured
+checkpoint/reporting cost for independent lineages, but makes every scheduled
+checkpoint permanent. At 200, that cost is only about 60 ms higher per 1,000
+generations. Whole-run variation prevents identifying a precise universal optimum;
+the recommendation balances checkpoint work and permanent snapshot count.
+
+### Optimized genealogy on/off comparison
+
+These are pooled medians at saved interval 100. There are three samples per mode
+for each workload, plus four confirmation samples per mode for independent MSRS
+at intervals 100 and 200. All **88 measured runs** are retained; none are excluded.
+The two cohorts remain separately available as well as in the combined report.
+
+| Workload | Samples per mode | Total seconds, off → on | Checkpoint/reporting ms, off → on | Cumulative allocated MB, off → on |
+| --- | ---: | ---: | ---: | ---: |
+| Branching MSRS | 3 | 4.579 → 4.632 | 182 → 192 | 3,274.6 → 3,284.5 |
+| Independent MSRS | 7 | 8.306 → 8.283 | 311 → 472 | 5,237.3 → 5,425.4 |
+| Independent MSUF4 | 3 | 8.175 → 8.402 | 315 → 462 | 6,555.0 → 6,743.5 |
+| Larger test set | 3 | 28.510 → 28.917 | 252 → 268 | 5,774.6 → 5,784.1 |
+
+The small whole-run differences are noisy, not precise estimates of tracking's
+slowdown. In particular, independent MSRS initially measured 8.117 → 8.489 seconds,
+but the confirmation measured 9.186 → 8.122. Across both cohorts its ranges are
+7.325–13.944 seconds off and 7.896–10.124 on; the pooled near-zero difference does
+**not** imply that genealogy accelerates evolution. Checkpoint cost and allocation
+show its extra work more clearly: about 162 ms and 188.1 MB of cumulative allocation
+at interval 100 for independent MSRS. Allocation is traffic over the entire run,
+not resident or peak RAM.
+
+### Optimized saved snapshot interval sweep
+
+Independent MSRS retains 128 distinct lineages. Medians below include the
+confirmation at 100 and 200; the other intervals have three samples per mode.
+Written MB includes permanent snapshots, summaries, and each temporary overwrite.
+
+| Saved interval | Total seconds, off → on | Checkpoint/reporting seconds, off → on | Written MB, tracking on | Permanent / temporary snapshot writes |
+| --- | ---: | ---: | ---: | ---: |
+| 50 | 7.954 → 8.060 | 0.537 → 0.660 | 10.15 | 21 / 0 |
+| 100 | 8.306 → 8.283 | 0.311 → 0.472 | 9.81 | 11 / 0 |
+| 200 | 7.932 → 8.574 | 0.283 → 0.531 | 14.51 | 6 / 5 |
+| 500 | 7.612 → 8.377 | 0.318 → 0.817 | 28.51 | 3 / 8 |
+| 1,000 | 7.627 → 8.807 | 0.325 → 1.244 | 51.78 | 2 / 9 |
+
+The independent confirmation preserves the checkpoint trend: tracked medians are
+0.449 seconds at 100 and 0.508 at 200, versus 0.472 and 0.531 in the initial sweep.
+The lowest whole-run median happens to be at 50, but its checkpoint cost is higher
+and the runtime variation is too large to establish a throughput optimum. At
+500/1,000, repeatedly serializing long surviving histories clearly increases
+checkpoint work and write traffic. Tracking off removes this history growth;
+its checkpoint cost is broadly flat over 100–1,000.
+
+Branching MSRS discards most branches, so its genealogy grows much more slowly:
+
+| Saved interval | Total seconds, off → on | Checkpoint/reporting seconds, tracking on | Written MB, tracking on |
+| --- | ---: | ---: | ---: |
+| 50 | 4.804 → 4.759 | 0.331 | 0.435 |
+| 100 | 4.579 → 4.632 | 0.192 | 0.272 |
+| 200 | 4.568 → 4.551 | 0.170 | 0.308 |
+| 500 | 4.675 → 4.538 | 0.177 | 0.397 |
+| 1,000 | 4.584 → 4.525 | 0.157 | 0.521 |
+
+For branching, 200–1,000 are close: the tracked total medians differ by only 26 ms,
+and their observed ranges overlap. Saving every 500 or 1,000 can be reasonable
+when reducing permanent file count matters more than inspection granularity.
+There is no evidence here for a single exact interval that optimizes all workloads.
+
+At all tested saved intervals of at least 100, exactly 11 snapshots are written
+over the run, including generation zero. Longer saved intervals replace permanent
+writes with temporary writes; they do not reduce that count. Temporary writes
+retain ancestry from the previous permanent snapshot. For the independent case,
+the final history has `128 * savedInterval` nodes: 0.410 MB of nodes at 100,
+0.819 MB at 200, 2.048 MB at 500, and 4.096 MB at 1,000 (32 bytes per node).
+These exclude member fields, models, and transient serialization buffers. Live-heap
+difference estimates were noisy, sometimes negative, so they are not used to
+claim measured peak-memory changes.
+
+Thus **100 is the measured checkpoint-cost minimum for independent lineages;
+200 is the practical starting point when the saved interval must exceed the
+100-generation recovery interval**. With tracking off, or with strongly shared
+ancestry, choose a longer interval if fewer permanent files are more valuable.
+Application defaults and existing run settings are unchanged.
+
+### Method, verification, and reproduction
+
+The fixtures use seed 42, mutation mod 17, one evaluation worker, no retained
+parents, and no distinct-hash filtering. Branching MSRS has eight channels, 32
+members, three children per parent, six stages, and 256 exhaustive test inputs.
+Independent MSRS and MSUF4 have 128 members and one child, otherwise the same size.
+The larger-test MSRS case has 16 channels, 32 members, three children, 12 stages,
+and 65,536 exhaustive inputs. Only the two MSRS eight-channel fixtures have a full
+interval sweep; the other two are interval-100 on/off controls.
+
+Each case runs in its own process on .NET 10.0.14 with server GC, four visible
+processors, `DOTNET_TieredCompilation=0`, and
+`DOTNET_GCDynamicAdaptationMode=0`. These are benchmark-only settings. All paths
+are warmed up; configuration order reverses on alternate trials. The confirmation
+uses a fresh process and four trials. No task-initiated build, test, profiler, or
+other benchmark runs concurrently. All allocation counters were valid.
+
+Timing includes evolution, validation, production `EvolutionSampler` observation,
+and completion. Actual `FileRunDatabase`/`TemporarySnapshots` writes use compression,
+checksums, atomic publication, and disk flushes. Checkpoint/reporting timing also
+includes summary sampling every generation, summary writes, and final-result
+verification; it is not an isolated serialization microbenchmark. Input/model
+preparation, seed evaluation, and the additional correctness checks are outside
+measured timing. Earlier populations are not retained in measured runs.
+
+Warmup verifies every observed population and permanent ancestry anchor for every
+configuration. Every permanent checkpoint is loaded and checked; the penultimate
+permanent checkpoint and latest temporary checkpoint, when present, resume to
+identical full final snapshot bytes. Every temporary write during warmup round-trips
+with its pending summaries. Every measured run checks the final population and exact
+temporary-write count; final snapshot hashes agree across repetitions and cohorts.
+A separate small smoke run checks non-aligned intervals (temporary 2, saved 2/3/6).
+
+All measured DLLs match the previously validated optimized build and the current
+CLI output, before and after measurement. No production code or snapshot format
+changed in this retest. The preceding Release build and 376 unit tests were not
+rerun; this task changes the benchmark harness and documentation only.
+
+Artifacts are under `artifacts/genealogy-temp100-20261129`: `runs` contains the
+72-sample sweep, `confirmation` the 16 additional samples, and `combined` the full
+88-sample measurements and summary. The original per-cohort reports, logs,
+checkpoint files, frozen DLLs, hashes, source copies, and `final-verification.json`
+are retained. Reproduce with a fresh output folder:
+
+```powershell
+./benchmarks/BenchmarkGenealogyIntervals.ps1 `
+  -AssemblyFolder artifacts/genealogy-temp100-20261129/optimized `
+  -Output artifacts/genealogy-temp100-repeat
+
+./benchmarks/BenchmarkGenealogyIntervals.ps1 `
+  -AssemblyFolder artifacts/genealogy-temp100-20261129/optimized `
+  -Output artifacts/genealogy-temp100-confirm-repeat `
+  -SavedIntervals 100,200 -Repetitions 4 `
+  -SweepCases independent-msrs -ComparisonCases ''
+```
+
+## Genealogy serialization optimization
+
+Measured on 2026-11-29 against frozen copies of the preceding configurable-tracking
+build. Only `Sortopia.Evaluation.dll` and `Sortopia.Evaluation.Serialization.dll`
+differ between the two measured builds; all other DLL hashes match. Both builds
+track survivor ancestry from the preceding **permanent saved snapshot**. Temporary
+checkpoints overwrite the recovery file without rebasing that ancestry.
+
+The optimization preserves member IDs, root/birth ordering, MessagePack fields,
+snapshot version 3, compression, and output identities. Member-ID regeneration
+uses the original 39 canonical bytes and SHA-256, with stack buffers instead of
+boxed lists, streams, and allocated byte arrays. Traversal indexes point into one
+birth buffer; sorting compares fields directly instead of allocating tuple keys;
+birth DTOs are value records with the same wire encoding. There is no persistent
+serialization cache, added history field, or retention of discarded branches.
+
+### Serialization measurements
+
+These measurements repeatedly encode an already-built final snapshot through the
+production `SorterPoolSetDto.fromDomain` and MessagePack serializer. They include
+validation, history flattening, DTO conversion, and encoding; they exclude model
+evolution, compression, and I/O. Each build has six timed samples across two fresh
+processes, with 20–1,000 encodes per sample according to history size. The table
+shows medians; MB denotes decimal MB of cumulative allocation **per encode**, not
+resident or peak RAM.
+
+| Workload | Saved interval | Births | Encoding ms, before → after | Time reduction | Allocated MB, before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Branching MSRS | 100 | 343 | 0.580 → 0.217 | 62.6% | 0.758 → 0.210 |
+| Independent MSRS | 100 | 12,800 | 27.732 → 7.440 | 73.2% | 35.613 → 6.209 |
+| Independent MSRS | 400 | 51,200 | 116.534 → 31.489 | 73.0% | 149.112 → 24.781 |
+| Independent MSUF4 | 100 | 12,800 | 28.423 → 8.248 | 71.0% | 35.735 → 6.284 |
+| Larger test set, fixed GC configuration | 100 | 302 | 0.455 → 0.184 | 59.5% | 0.715 → 0.242 |
+
+The independent-lineage cases reduce serialization allocation by 82.4–83.4%.
+Histories remain shared 32-byte nodes; the optimization changes transient work,
+not the retained genealogy representation. No claim of lower process peak RAM is
+made. Small live-heap differences were noisy, including negative before/after
+estimates as unrelated objects were collected. The 51,200-birth result's live-heap
+estimate was 1.769 MB in both builds.
+
+### Actual checkpoint writes
+
+The same fixtures and storage path described in the on/off section below are used:
+one evaluation worker, .NET 10.0.14 server GC, four visible processors, tiered
+compilation disabled, and temporary checkpoints every **10** generations. The
+target remains 400 generations for these cases. Preparation is outside timing.
+Each build has four measured runs per configuration, across two processes; the
+build order is baseline/optimized, then optimized/baseline. No task-initiated build,
+test, or profiler overlaps a measured run.
+
+Checkpoint/reporting time includes the production observer, summary sampling and
+writes, temporary and permanent checkpoint writes, and final-result verification.
+Actual compressed, checksummed files are atomically published and flushed to disk.
+
+| Workload | Saved interval | Total seconds, before → after | Total reduction | Checkpoint/reporting seconds, before → after | Cumulative allocated MB, before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Branching MSRS | 100 | 2.463 → 2.333 | 5.3% | 0.324 → 0.302 | 1,379.4 → 1,329.4 |
+| Independent MSRS | 100 | 4.524 → 3.950 | 12.7% | 1.207 → 0.706 | 3,254.0 → 2,477.4 |
+| Independent MSRS | 400 | 6.724 → 4.823 | 28.3% | 3.489 → 1.397 | 6,405.5 → 3,453.5 |
+| Independent MSUF4 | 100 | 4.970 → 4.299 | 13.5% | 1.210 → 0.644 | 3,788.6 → 3,011.4 |
+
+Checkpoint/reporting time falls 41.5%, 60.0%, and 46.8% in the three independent
+lineage configurations. Their elapsed ranges before/after are 4.455–4.659 /
+3.807–4.057 seconds, 6.518–7.101 / 4.704–4.933 seconds, and 4.731–5.161 /
+4.154–4.376 seconds. Total process CPU medians fall from 5.055 to 4.539 seconds,
+8.922 to 6.242 seconds, and 5.297 to 4.945 seconds. Branching has a much smaller
+absolute checkpoint cost; small percentage differences should not be generalized.
+
+Evolution-only elapsed medians before/after are 1.957 / 1.985 seconds (branching),
+3.332 / 3.231 (independent MSRS), and 3.627 / 3.556 (MSUF4). Member-ID generation
+also uses the fast path during evolution, but the principal measured benefit is
+checkpoint encoding. Allocations without I/O decrease by about 2–3%.
+
+Byte-for-byte compatibility means file sizes and total bytes written are unchanged.
+Independent MSRS still writes 22.08 MB across permanent and temporary files at
+interval 100, and 78.10 MB at interval 400. Temporary files are counted each time
+they are overwritten. Long intervals can therefore still increase write traffic;
+this optimization does not establish a new universally optimal interval. The
+earlier 10–400 interval sweep below predates the optimization.
+
+### Counter anomalies and the larger-test control
+
+The original longer-lived benchmark processes eventually returned nonmonotonic
+`GC.GetTotalAllocatedBytes(true)` values in the larger-test fixture, in both builds.
+That entire case/cohort is excluded from the primary aggregate, including its
+apparently valid samples. Raw samples and `ExcludedCohorts` remain in the artifacts.
+A fresh-process retry also encountered an invalid counter. The harness now rejects
+negative allocation deltas immediately and launches each workload separately.
+
+The final larger-test rerun used identical fixed server-GC settings for both builds:
+`DOTNET_GCDynamicAdaptationMode=0`, four visible processors. This setting disables
+DATAS ([Microsoft GC configuration documentation](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector#dynamic-adaptation-to-application-sizes-datas)).
+This is a benchmark-only setting; application GC settings are unchanged. Counters
+were valid in the completed rerun. The cause of the earlier counter anomaly is
+not established.
+
+Larger-test whole-run timings remained unstable: baseline disk runs ranged from
+1.855 to 3.380 seconds, optimized from 1.854 to 3.539 seconds. The same variation
+appeared without checkpoint I/O. No reliable whole-run speedup is claimed for this
+case. Its repeated fixed-snapshot serialization improvement is shown separately
+above; allocation decreases from 0.715 to 0.242 MB per encode. All correctness and
+byte-comparison checks passed, including in the discarded timing cohort.
+
+### Compatibility, tests, and reproduction
+
+All **195 distinct permanent, temporary, and summary checkpoint/report files** in
+the primary fixtures compare byte-for-byte across builds and repeated processes.
+Temporary files are checked before replacement. Every observed generation matches
+the untracked reference population; genealogy anchors are checked independently
+against the permanent interval. Temporary checkpoints round-trip with pending
+summaries and resume to identical final snapshot bytes. Permanent checkpoints also
+round-trip and resume correctly. A reference-record DTO test verifies both encoding
+and decoding compatibility with the new value-record birth DTO. Canonical member
+hashing is checked across 1,024 randomized/edge-case inputs.
+
+The Release solution build and **376 tests** passed: 116 evaluation, 255 file
+database, and 5 snapshot-inspector tests. Existing tests cover legacy snapshots,
+malformed genealogies, all model families, long chains, discarded branches,
+immutable sharing, and interrupted recovery with tracking on and off.
+
+`artifacts/genealogy-serialization-20261129` contains frozen baseline/optimized
+assemblies and their hashes, baseline sources, build/test logs, primary runs under
+`paired`, discarded/incomplete retries under `heavy-isolated`, and completed
+fixed-GC controls under `heavy-fixed-gc`. `paired/summary.json` excludes the invalid
+case/cohort and uses the fixed-GC replacement for the larger-test case. It retains
+the wide ranges; those total-runtime medians are not used in the improvement table.
+
+Use fresh output directories when reproducing. The runner rejects unrelated DLL
+differences. Its current version isolates each case in a separate process and
+records runtime GC configuration:
+
+```powershell
+./benchmarks/BenchmarkGenealogySerialization.ps1 `
+  -BuildRoot artifacts/genealogy-serialization-20261129 `
+  -Output artifacts/genealogy-serialization-repeat `
+  -Cases branching-msrs,independent-msrs,independent-uf4
+
+./benchmarks/BenchmarkGenealogySerialization.ps1 `
+  -BuildRoot artifacts/genealogy-serialization-20261129 `
+  -Output artifacts/genealogy-serialization-heavy-repeat `
+  -Cases evaluation-heavy -FixedGcHeaps
+```
+
+## Configurable genealogy: on/off performance
+
+Measured on 2026-11-29 with `GenealogyTracking.fsx`, before the serialization optimization above:
+.NET 10.0.14, server GC, four visible processors, one evaluation worker, tiered
+compilation disabled. Each configuration is warmed up, then measured three times;
+configuration order reverses on alternate trials. Builds and tests finish before
+timing starts. All results below are medians. Timings include evolution and final
+validation; source generation, test preparation, and seed evaluation are excluded.
+
+The disk mode uses the production `EvolutionSampler`, `FileRunDatabase`,
+`SortopiaFileDb`, and `TemporarySnapshots`: actual compressed/checksummed files,
+atomic publication, disk flushes, summary batches, and final-result verification.
+Permanent snapshots are 100 generations apart in this comparison; temporary
+recovery checkpoints are 10 generations apart, with summaries every generation.
+These are synthetic prepared workloads with minimal benchmark output keys, not
+whole CLI jobs including setup loading. Measured runs retain no earlier population.
+
+The branching MSRS case uses 32 members, three children per member, eight channels,
+256 exhaustive inputs, and 400 generations. The two independent-lineage cases use
+128 members, one child per member, the same channels/inputs, and 400 generations.
+All three use six stored stages. The larger-test case uses MSRS, 16 channels,
+32 members, three children, 12 stages, 65,536 exhaustive inputs, and 100 generations.
+All parents are replaced in these fixtures. Independent lineages therefore cannot
+coalesce; the branching case repeatedly discards ancestry. These cases bracket
+different genealogy shapes but do not cover every real population policy.
+
+| Workload | Tracking off, seconds | Tracking on, seconds | Elapsed change | Process CPU, off → on seconds | Allocated MB, off → on |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Branching MSRS | 2.273 | 2.410 | +6.0% | 2.281 → 2.266 | 1,350.6 → 1,379.3 |
+| Independent MSRS | 3.524 | 4.505 | +27.8% | 3.547 → 5.047 | 2,157.9 → 3,254.0 |
+| Independent MSUF4 | 3.923 | 4.687 | +19.5% | 4.094 → 5.188 | 2,690.5 → 3,788.5 |
+| Larger test set | 2.033 | 2.038 | +0.3% | 1.922 → 1.984 | 684.2 → 692.3 |
+
+Allocation is cumulative allocation traffic, **not peak or resident RAM**. The
+managed live-result estimate for independent MSRS increases from 0.131 to 0.540 MB
+at interval 100; its 12,800 live history nodes account for about 0.410 MB. Turning
+tracking off leaves the empty in-member history field but allocates no history nodes.
+
+Without disk checkpointing, elapsed medians off → on are 1.992 → 2.001 seconds
+(branching), 3.227 → 3.219 (independent MSRS), 3.613 → 3.579 (independent MSUF4),
+and 1.900 → 1.996 (larger tests). Allocation rises only 0.24%, 1.28%, 1.02%, and
+0.16%, respectively. The small runtime differences have overlapping trial ranges
+and do not establish a precise evolution-only speed penalty or speedup. Snapshot
+conversion is the main additional cost in the independent-lineage cases: their
+checkpoint observer medians increase from 0.344 to 1.209 seconds (MSRS) and 0.336
+to 1.132 seconds (MSUF4).
+
+The three-trial elapsed ranges with disk checkpoints are 2.245–2.346 versus
+2.295–2.416 seconds for branching, 3.477–3.636 versus 4.258–4.675 for independent
+MSRS, 3.886–4.668 versus 4.581–4.959 for MSUF4, and 2.007–2.086 versus
+1.937–2.051 for larger tests. Treat small percentage differences cautiously;
+the branching elapsed increase is not corroborated by its CPU medians.
+
+## Permanent snapshot interval comparison
+
+Both MSRS cases keep the target fixed at 400 generations and temporary checkpoints
+at 10. Adjusting the permanent interval also adjusts SnapshotCount. All timings
+include the same production storage path described above.
+
+| Permanent interval | Branching off, seconds | Branching on, seconds | Independent off, seconds | Independent on, seconds | Independent on, total written MB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 2.482 | 2.505 | 3.840 | 4.033 | 5.18 |
+| 20 | 2.418 | 2.419 | 3.585 | 3.983 | 7.04 |
+| 50 | 2.315 | 2.365 | 3.664 | 4.035 | 12.68 |
+| 100 | 2.273 | 2.410 | 3.524 | 4.505 | 22.08 |
+| 200 | 2.269 | 2.407 | 3.703 | 5.214 | 40.91 |
+| 400 | 2.328 | 2.447 | 3.601 | 6.907 | 78.10 |
+
+Total written bytes include temporary snapshots that are subsequently replaced or
+deleted; this is not final retained disk space. The permanent snapshot counts are
+41, 21, 9, 5, 3, and 2. Temporary checkpoint writes are 0, 20, 32, 36, 38, and 39.
+Longer intervals make those temporary snapshots repeatedly flatten longer histories.
+For independent MSRS, live-result estimates at intervals 10/20/50/100/200/400 are
+0.171/0.212/0.335/0.540/0.950/1.769 MB. Cumulative tracked allocations at intervals
+100 and 400 are 3.254 and 6.405 GB; untracked allocations stay near 2.16 GB.
+
+There is no workload-independent optimum. With tracking enabled, **50 generations
+is a reasonable starting point for similar small workloads**; try **20** when many
+independent lineages survive. The independent case's best median was 20, but 10,
+20, and 50 were within 1.4% and their timing ranges overlap. The branching case's
+best median was 50; 50–400 were within 3.5%. With tracking disabled, **100** is a
+reasonable starting point: it was fastest for independent lineages and essentially
+tied with 200 for branching. Existing application defaults and saved intervals are
+unchanged. Large evaluation workloads and different storage can have different optima.
+
+Keep the permanent interval separate from recovery policy. With temporary interval
+10, up to about ten generations since the last completed checkpoint may need replay
+after interruption, regardless of a larger permanent interval. Choose that recovery
+interval based on acceptable lost wall time and measured save cost; long generations
+may justify a smaller value. Permanent intervals also control historical inspection
+granularity and how far one ancestor-view request must replay.
+
+### Verification and reproduction
+
+Untimed checks compare ordered population/model/evaluation/cursor payloads every
+generation for the interval-100 paths. Every measured final population matches the
+untracked reference at every interval. Permanent checkpoints round-trip and resume
+to the same final population; temporary checkpoints round-trip with their pending
+summaries. Unit tests additionally cover interrupted temporary resume in both modes,
+mode changes in direct library continuation, snapshot version 3, distinct output
+identities, and the parameter editor. The Release solution build passed; evaluation
+(113), file-database (255), and workspace persistence (122) tests passed, along with
+the affected UI checks after updating their required-parameter fixture.
+
+`artifacts/genealogy-tracking-20261129` contains 108 measured runs, raw measurements,
+medians/ranges in `summary.json`, assembly hashes, and actual checkpoint files.
+The sibling `.log` records warmups and completed verification. To repeat, use a fresh
+output directory and finish other builds/tests before starting:
+
+```powershell
+dotnet build Sortopia.sln -c Release --no-restore -m:1
+./benchmarks/BenchmarkGenealogyTracking.ps1 -Output artifacts/genealogy-tracking-repeat -Repetitions 3
+```
+
+## Shared survivor histories
+
+`SharedGenealogy.fsx` runs the actual Release `StandardSgd` implementation against
+preserved assembly folders. `BenchmarkSharedGenealogy.ps1` alternates baseline and
+shared-history processes, rejects differences in unrelated Sortopia assemblies,
+and combines repeated measurements. The fixtures cover MSRS selection, short and
+long independent lineages, a larger test set, and long MSUF4 lineages. Both variants
+use the same seeds, mutation settings, one evaluation worker, and snapshot schedule.
+Tiered compilation is disabled and the process sees four processors for consistent
+GC configuration. Preparation is outside the timed region; final validation is
+included. The second mode also includes snapshot DTO conversion and MessagePack
+encoding at every permanent boundary, but excludes envelope compression and disk I/O.
+
+Every fixture compares full snapshot payload bytes across builds, loads and
+reserializes the baseline checkpoint, and compares the next generation after resume.
+Only immutable bytes are retained by these checks; measured runs retain their final
+population. Allocation is cumulative managed allocation. `RetainedResultBytes` is an
+approximate managed live-memory delta after full GC with the result kept alive; it
+includes models and is susceptible to GC/cache noise. It is not peak process RAM.
+`SharedHistoryMemory.fsx` separately measures the exact allocation of 100,000 flat
+births and shared list nodes, and the size of the per-member history struct.
+
+```powershell
+./benchmarks/BenchmarkSharedGenealogy.ps1 `
+  -Baseline artifacts/shared-history-20261129/baseline-fresh `
+  -Shared artifacts/shared-history-20261129/shared `
+  -Output artifacts/shared-history-repeat `
+  -Rounds 2 -Repetitions 3
+
+dotnet fsi --optimize+ --lib:artifacts/shared-history-20261129/shared `
+  --exec benchmarks/SharedHistoryMemory.fsx artifacts/shared-history-memory.json
+```
+
+Use a fresh output folder. Preserve or rebuild the baseline from its original
+sources, using the same compiler and dependencies as the candidate; copying stale
+test output directories can introduce unrelated performance differences. The
+2026-11-29 comparison uses a rebuilt baseline from the preserved pre-change source.
+Its primary measurements, assembly hashes, and identical snapshot fixtures are in
+`artifacts/shared-history-20261129/paired-final`; `memory.json` in the parent folder
+contains the structure allocation measurement. Initial exploratory files outside
+`paired-final` are excluded from the final comparison.
+
+### Shared-history results, 2026-11-29
+
+The structure probe measured 4,000,024 bytes for 100,000 flat birth records and
+3,200,000 bytes for 100,000 shared list nodes. The list saves 20% per birth, with
+24 additional bytes inside each surviving member. For 128 independent lineages
+and 25,600 births, retained result memory decreased from 1,167,672 to 963,832 bytes
+for MSRS. This is the result population and genealogy, not the whole process.
+
+Elapsed time in the full matrix varied substantially between rounds. Focused
+follow-ups therefore also recorded process CPU time, with six measured samples
+per variant and the same alternating order. The following medians **include
+snapshot serialization**, but exclude disk I/O. Allocations are decimal MB.
+
+| Fixture | Interval | Elapsed baseline → shared | CPU baseline → shared | Allocated baseline → shared |
+| --- | ---: | ---: | ---: | ---: |
+| MSRS, 32 members, 100 generations, 3 children | 20 | 494 → 537 ms | 516 → 484 ms | 340.70 → 339.60 MB |
+| MSRS, 128 members, 200 generations, 1 child | 20 | 1,694 → 1,737 ms | 1,688 → 1,703 ms | 1,137.55 → 1,134.99 MB |
+| MSRS, 128 members, 200 generations, 1 child | 200 | 2,014 → 1,718 ms | 2,523 → 1,703 ms | 1,686.05 → 1,161.08 MB |
+| MSUF4, 128 members, 200 generations, 1 child | 200 | 2,225 → 1,939 ms | 2,781 → 1,875 ms | 1,950.13 → 1,425.17 MB |
+
+All rows use eight channels and 256 Boolean test inputs. The long-interval cases
+save 27–31% of cumulative allocation and about 33% of process CPU time, with
+13–15% lower elapsed medians. Without snapshot serialization, their allocation
+reduction is 30–35%. Frequent snapshots regenerate ancestor IDs and sort the flat
+birth table, so short-history savings are much smaller; these runs showed small
+elapsed regressions and do not establish a universal speedup. The initial matrix's
+larger elapsed regressions were not reproduced in the focused checks, and timing
+noise remains a limitation.
+
+Raw focused results are in `artifacts/shared-history-20261129/cpu-check` and
+`short-cpu-check`, alongside their assembly manifests and byte-identical snapshot
+fixtures. Reproduce the focused runs with `-Cases 'selection,long-interval,uf4-long-interval'`
+or `-Cases 'short-interval'`. Full snapshot encoding, baseline-file loading, and
+the next resumed generation matched byte for byte for both builds. The Release
+solution build and 411 related evaluation, storage, and desktop tests passed.
+
+## Network evaluation
+
 `Evaluation.fsx` compares Boolean, Bitv512, Uint8v256 and Uint8v512 evaluation with 1, 2, 4, 8 and 16 workers. It reads the initial SGD project's copied inputs and completed pool result. It measures the 32 starting networks, the 32 final networks at their final CE cutoff, and one network against a larger test set. Run the same script against a preserved CLI build and the new Release build, sequentially on an otherwise idle machine.
 
 ```powershell

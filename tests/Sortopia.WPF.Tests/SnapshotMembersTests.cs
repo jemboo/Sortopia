@@ -46,7 +46,7 @@ public sealed class SnapshotMembersTests : IDisposable
             ? SimpleSorterModelMutator.getMsuf4ModelMutator(8, rngFactory.SmxFactory, true, 0.4, 0.4, 1, 1, 1, mutatorVariant.V1)
             : SimpleSorterModelMutator.getMsrsModelMutator(rngFactory.SmxFactory, true, 0.4, 1, 1, 1, mutatorVariant.V1));
         var settings = new standardSgdSettings(2, 3, 0, 3, 0, initialPoolSelection.Random, 4, 17, 2, 1, true, false,
-            SorterEvalMeasure.stageBiased_UnsortedCount);
+            SorterEvalMeasure.stageBiased_UnsortedCount, true);
         var observed = new List<sorterPoolSet>();
         StandardSgd.runObservedWithSnapshots(SetModule.OfSeq(new[] { 0, 2, 4 }), FuncConvert.FromAction<sorterPoolSet>(observed.Add),
             new ParallelOptions { MaxDegreeOfParallelism = 1 }, settings, mutation, source, tests);
@@ -70,7 +70,8 @@ public sealed class SnapshotMembersTests : IDisposable
                 uf4 ? SgdFunctions.standardMsuf4Simple.Version : SgdFunctions.standardMsrsSimple.Version,
                 sortopiaDataType.NewSorterPoolSet(""), ListModule.OfSeq(query.ParamMap.Keys), query, ListModule.Singleton(dependency));
             var snapshot = observed[generation];
-            if (!genealogy) snapshot = new(snapshot.Generation, snapshot.TestsId, snapshot.Pools.Select(p => new sorterPool(p.Id, p.RawCeLength, p.Members, null!)).ToArray());
+            if (!genealogy) snapshot = new(snapshot.Generation, snapshot.TestsId, snapshot.Pools.Select(p => new sorterPool(p.Id, p.RawCeLength,
+                p.Members.Select(m => new sorterPoolMember(m.Id, m.Model, m.MutationIndex, m.MutationMod, m.Birthday, m.ParentId, m.Evaluation, SorterPoolHistory.empty)).ToArray(), null!)).ToArray());
             var result = ((ISortopiaDb)store).GetOrCreate(key,
                 FuncConvert.FromFunc(() => FSharpResult<sortopiaStorageData, string>.NewOk(sortopiaStorageData.NewSorterPoolSet(snapshot))), Token);
             Assert.True(result.IsOk, result.IsError ? result.ErrorValue : "");

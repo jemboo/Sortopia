@@ -154,9 +154,13 @@ module ParamKeys =
     let stageLengthKey = ParamKey.integer "StageLength"
     let startingReplKey = ParamKey.integer "StartingRepl"
     let textReportNameKey = ParamKey.text "TextReportName"
+    let trackGenealogyKey = ParamKey.boolean "TrackGenealogy"
+    let snapshotIntervalKey = ParamKey.integer "SnapshotInterval"
 
     /// Metadata comes from the same typed keys used by execution code.
     let all = [
+        ParamKey.describe trackGenealogyKey
+        ParamKey.describe snapshotIntervalKey
         ParamKey.describe sorterSuccessFractionKey
         ParamKey.describe stageWeightsKey
         ParamKey.describe seed4WeightsKey

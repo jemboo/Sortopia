@@ -14,7 +14,8 @@ public sealed partial class PreparedExecutionTests
     [Theory]
     [InlineData("6")]
     [InlineData("7")]
-    public void Pre_genealogy_versions_are_rejected_by_the_catalog(string version)
+    [InlineData("8")]
+    public void Older_SGD_contract_versions_are_rejected_by_the_catalog(string version)
     {
         var error = Assert.Throws<InvalidOperationException>(() =>
             ResultsFunctionCatalog.requireVersion(ResultsFunctionNames.standardMsuf4SimpleSgd, version));

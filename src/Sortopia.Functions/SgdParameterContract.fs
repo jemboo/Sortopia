@@ -23,6 +23,7 @@ module internal SgdParameterContract =
         ParamKey.describe ParamKeys.sortedFractionKey
         ParamKey.describe ParamKeys.prioritizeNewMutantsKey
         ParamKey.describe ParamKeys.distinctSorterHashesKey
+        ParamKey.describe ParamKeys.trackGenealogyKey
         ParamKey.describe ParamKeys.sorterEvalMeasureKey
         // Mutation probabilities and destination weights.
         ParamKey.describe ParamKeys.rngTypeKey
@@ -60,6 +61,7 @@ module internal SgdParameterContract =
             ParameterBinding.create ParamKeys.sortedFractionKey 0.99
             ParameterBinding.create ParamKeys.prioritizeNewMutantsKey false
             ParameterBinding.create ParamKeys.distinctSorterHashesKey false
+            ParameterBinding.create ParamKeys.trackGenealogyKey true
             ParameterBinding.create ParamKeys.sorterEvalMeasureKey (SorterEvalMeasure.toCompactString SorterEvalMeasure.stageBiasedFilterUnsorted)
             ParameterBinding.create ParamKeys.mutatorVariantKey "V1"
             ParameterBinding.create ParamKeys.seedModificationRateKey 0.
@@ -70,6 +72,8 @@ module internal SgdParameterContract =
         |> ParameterDefaults.select context
 
     let private editorRules = Map.ofList [
+        ParameterRules.create ParamKeys.trackGenealogyKey ["True"; "False"]
+            "Record survivor ancestry back to the previous permanent snapshot. False skips history tracking; snapshots still support continuation and member inspection." (fun _ -> true)
         for key in [ParamKeys.sorterPoolCountKey; ParamKeys.sorterCountPerPoolKey; ParamKeys.sorterChildCountKey; ParamKeys.adjustCeLengthFrequencyKey] do
             ParameterRules.minimum key 1
         for key in [ParamKeys.selectedSorterCountPerPoolKey; ParamKeys.initialPoolSeedKey] do

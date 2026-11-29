@@ -39,7 +39,7 @@ module StandardSgdTests =
         PoolCount = 1; SortersPerPool = 4; RetainedParentsPerPool = 4; ChildrenPerParent = 1
         Generations = 3; MutationMod = 0; InitialPoolSeed = 0; AdjustCeLengthFrequency = 2; SortedFraction = 0.99
         InitialPoolSelection = initialPoolSelection.Random
-        PrioritizeNewMutants = false; DistinctSorterHashes = false
+        PrioritizeNewMutants = false; DistinctSorterHashes = false; TrackGenealogy = true
         SelectionMeasure = SorterEvalMeasure.stageBiasedFilterUnsorted }
     let private mutator =
         SimpleSorterModelMutator.getMsceModelMutator (RngFactory.create rngType.Lcg) (UMX.tag true)
@@ -138,7 +138,7 @@ module StandardSgdTests =
                 SorterSetEval.makeSorterEvals [|sorter.create (UMX.tag id) 4<channelCount> ces|]
                     (inputs [||]) version (UMX.tag false) |> Array.exactlyOne
             { Id = UMX.tag id; Model = model; Evaluation = evaluation
-              MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None }
+              MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None; History = SorterPoolHistory.empty }
         let boundaryA = memberFor "boundary-a" (Array.append [|ce.create 0 0|] network)
         let boundaryB = memberFor "boundary-b" (Array.append [|ce.create 1 1|] alternative)
         let shorter = memberFor "shorter" network
@@ -388,7 +388,7 @@ module StandardSgdTests =
                         else evaluate tests oldLimit
                     let parent : sorterPoolMember =
                         { Id = UMX.tag (guid "reuse-parent"); Model = model; Evaluation = saved
-                          MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None }
+                          MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None; History = SorterPoolHistory.empty }
                     let snapshot = { Generation = 1; TestsId = SortableTests.getId tests
                                      Pools = [|{ Id = UMX.tag (guid "reuse-pool"); RawCeLength = rawLimit; Members = [|parent|]; Genealogy = None }|] }
                     let configuration = { settings with Generations = 2; SortersPerPool = 1; RetainedParentsPerPool = 1
@@ -429,7 +429,7 @@ module StandardSgdTests =
             let expected = SorterSetEval.makeSorterModelEvalsWithOptions options [|model|] (Some (UMX.tag cutoff)) tests sorterEvalType.V2 (UMX.tag false) |> Array.exactlyOne
             let memberValue : sorterPoolMember =
                 { Id = UMX.tag (guid "detail-member"); Model = model; Evaluation = SorterEval.toV1 expected
-                  MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None }
+                  MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None; History = SorterPoolHistory.empty }
             let compact = { Generation = 0; TestsId = SortableTests.getId tests
                             Pools = [|{ Id = UMX.tag (guid "detail-pool"); RawCeLength = 0; Members = [|memberValue|]; Genealogy = None }|] }
             let dto = SorterPoolSetDto.fromDomain compact

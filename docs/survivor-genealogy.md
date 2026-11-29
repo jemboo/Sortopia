@@ -2,9 +2,65 @@
 
 Standard SGD records the ancestry needed to reconstruct surviving models from the
 previous permanent `SorterPoolSet` snapshot. Each pool has an optional `Genealogy`.
-New runs populate it, including an empty birth history at generation zero.
+With tracking enabled, new runs populate it, including an empty birth history at generation zero.
 
-Each `sorterPoolBirth` is a value record containing the child member ID, parent
+`TrackGenealogy` is a Boolean Standard SGD result parameter, available in the
+parameter-default and span editors for both MSUF4 and MSRS. Its default is `True`.
+Set it to `False` before generating a run's parameter files to skip history nodes,
+survivor-history indexing, and permanent-boundary rebasing. Members, mutations,
+selection, evaluations, summaries, and resumable snapshots are otherwise identical.
+Disabled snapshots keep the existing version-3 wire format with `Genealogy = None`;
+the snapshot inspector still shows members and explains why ancestry is unavailable.
+The in-memory member still contains its empty history field.
+
+At the library level, set `standardSgdSettings.TrackGenealogy`. Continuing a tracked
+snapshot with tracking off releases its histories from the new population without
+changing the saved input. Enabling tracking while continuing an untracked snapshot
+anchors new history at that checkpoint; earlier ancestry cannot be recovered.
+Loading a checkpoint without advancing it does not add missing ancestry.
+
+Tracking mode and permanent `SnapshotInterval` participate in saved-output and
+temporary-checkpoint identities. Different intervals must not share an ancestry
+payload at the same generation. `SnapshotCount` remains outside those identities,
+so extending a run reuses its existing checkpoints. The temporary interval remains
+a live recovery setting; changing it does not change evolution or permanent keys.
+
+The [optimized on/off and interval benchmarks](../benchmarks/README.md#optimized-genealogy-with-temporary-checkpoints-every-100-generations)
+include actual permanent and temporary checkpoint writes. With temporary recovery
+every **100 generations**, start with saved snapshots every **200 generations**
+when keeping separate recovery and permanent schedules. Saving every 100 has the
+lowest measured checkpoint cost for independent lineages, but makes every
+checkpoint permanent. At 200, checkpoint work was only about 60 ms higher over
+1,000 generations. Whole-run variation prevents claiming a precise universal
+optimum. Branching histories are much less sensitive to intervals of 200–1,000;
+independent histories incur more repeated serialization and write traffic at
+500–1,000. The older sweep with temporary interval 10 predates the serialization
+optimization and should not set the current recommendation. Choose recovery
+frequency based on acceptable lost work, and saved frequency also on historical
+inspection needs. The application defaults remain 100 saved and 10 temporary;
+this benchmark does not change existing run settings.
+
+During evolution, each `sorterPoolMember.History` contains a previous-snapshot
+`RootId` and a newest-first immutable list of `sorterPoolMutationStep` structs.
+Each step holds only `BirthMutationIndex` and `Birthday`. A surviving child adds
+one node whose tail is the parent's history. Retained parents reuse their lists.
+The root GUID and list reference form a 24-byte struct inside the member, without
+an extra history object or option wrapper. On the measured 64-bit .NET runtime,
+each list node occupies 32 bytes, compared with 40 bytes per flat birth record.
+The extra per-member fields mean very short histories can use slightly more
+memory; long histories benefit most.
+
+Temporary recovery writes preserve the preceding permanent anchor and all ancestry
+still needed by survivors. They never reset history. History is rebased only after
+a permanent snapshot is observed/saved, for subsequent evolution.
+
+Serialization regenerates deterministic member IDs from the exact original
+39-byte canonical input using stack buffers. It indexes a single birth buffer and
+sorts birth fields directly, without per-comparison tuple allocations. The birth
+DTO is also a value record, retaining the existing MessagePack fields and bytes.
+No long-lived serialization cache or additional member/history fields are used.
+
+For persistence, each `sorterPoolBirth` is a value record containing the child member ID, parent
 member ID, `BirthMutationIndex`, and `Birthday`. `BirthMutationIndex` is the cursor
 actually used to create that child. The child's own `MutationIndex` starts at zero
 and subsequently counts offspring attempted by that child; it is not its birth
@@ -12,17 +68,28 @@ cursor. The existing birthday convention is unchanged: a birth during the
 generation-g transition first appears in snapshot g+1, with `Birthday = g`.
 
 After cutoff adjustment, duplicate filtering, and survivor selection, only births
-reachable from the survivors remain. Dead parents are retained as birth records
-while they have living descendants. Shared ancestors are stored once, and extinct
-branches and unused roots disappear. No ancestor models, evaluations, RNG states,
+reachable from the survivors remain. History nodes are allocated only for winning
+children. Dead parents remain as shared mutation steps while they have living
+descendants; extinct branches become collectible without a generation-wide graph
+traversal. No ancestor models, evaluations, RNG states,
 or references to past populations are held by these records. The retained history
 is bounded by the selected population sizes across one snapshot interval, rather
 than the number of offspring evaluated or the total run length.
 
 Each interval also stores its base generation, a fingerprint of the earlier pool's
-identities and mutation state, required root IDs, mutator ID, mutation mod, and
+identities and mutation state, mutator ID, mutation mod, and
 replay version. These fields bind reconstruction to its run and base population;
 member IDs alone do not distinguish runs with different mutation mods.
+
+Snapshot schema version 3 and all DTO keys remain unchanged. Saving validates and
+flattens the reachable histories into the same sorted roots and deduplicated,
+parent-before-child birth table. IDs are regenerated from the root, original
+mutator ID, and mutation indices. Loading rebuilds shared tails and releases the
+temporary lookup table. `SorterPoolHistory.flatten` exposes one pool's flat graph;
+`SorterPoolSet.flatten` validates and flattens a complete snapshot in one pass.
+Neither representation is cached alongside the runtime histories. Traversals are
+iterative, including long chains. Holding past observations explicitly will keep
+those observations' histories alive, as with any retained snapshot.
 
 ## Reconstruction
 
@@ -99,9 +166,11 @@ anchored at the initial snapshot (or the existing anchor when resuming).
 Snapshot payload version 3 includes genealogy; version 2 remains readable with
 `Genealogy = None`. Direct library continuation from a legacy checkpoint begins
 new history at that checkpoint and cannot recover previously discarded ancestry.
-MSUF4 Standard SGD function version 8 and MSRS version 2 identify the new persisted
-output contract. Earlier function versions require a new run using the current
-definition, preventing reuse of old cached outputs without genealogy.
+MSUF4 Standard SGD function version 9 and MSRS version 3 identify the configurable
+tracking contract and interval-specific output identities (genealogy was introduced
+in versions 8 and 2). Earlier function versions require the current definition and
+regenerated parameter files; sealed projects require a new project version.
+Existing snapshot files remain readable.
 
 Replay version 1 assumes the current deterministic mutation implementations and
 the original RNG choice and mutator parameters. Changes to mutation or RNG
