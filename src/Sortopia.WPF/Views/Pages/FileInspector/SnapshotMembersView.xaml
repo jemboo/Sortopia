@@ -8,6 +8,7 @@
    <BooleanToVisibilityConverter x:Key="VisibleWhen" />
    <Style x:Key="SnapshotHeaderButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
     <Setter Property="FontSize" Value="11" /><Setter Property="Padding" Value="8,3" /><Setter Property="MinHeight" Value="26" />
+    <Style.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45" /></Trigger></Style.Triggers>
    </Style>
    <Style x:Key="MemberGrid" TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
     <Setter Property="AutoGenerateColumns" Value="False" /><Setter Property="IsReadOnly" Value="True" />
@@ -22,12 +23,13 @@
  <Grid>
   <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
   <Grid Margin="0,0,0,6">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="220" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
    <TextBlock x:Name="SnapshotTitle" Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" MaxWidth="220" VerticalAlignment="Center" Margin="0,0,12,0" />
    <TextBlock x:Name="SnapshotStatus" Grid.Column="1" Text="{Binding Status}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
    <StackPanel Grid.Column="2" Orientation="Horizontal">
     <Button x:Name="LoadMembersButton" Content="Load snapshot members" Command="{Binding LoadCommand}" Style="{StaticResource SnapshotHeaderButton}" Margin="0,0,6,0" />
     <Button x:Name="ViewAncestorsButton" Content="View ancestors" Command="{Binding AncestorsCommand}" Style="{StaticResource SnapshotHeaderButton}" />
+    <Button x:Name="ViewAllAncestorsButton" Content="View all Ancestors" Command="{Binding AllAncestorsCommand}" Style="{StaticResource SnapshotHeaderButton}" Margin="6,0,0,0" ToolTip="Reconstruct this member’s ancestors across all earlier snapshots" />
     <Button Content="Cancel" Command="{Binding CancelCommand}" Style="{StaticResource SnapshotHeaderButton}" Margin="6,0,0,0" AutomationProperties.Name="Cancel snapshot loading" Visibility="{Binding IsBusy, Converter={StaticResource VisibleWhen}}" />
    </StackPanel>
   </Grid>
@@ -58,7 +60,7 @@
      </DataGrid>
      </Grid>
     </TabItem>
-    <TabItem Header="Ancestors">
+    <TabItem Header="Ancestors" ToolTip="{Binding AncestryStatus}">
      <Grid>
       <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
       <DockPanel Margin="0,0,0,4" Visibility="{Binding HasAncestorFilter, Converter={StaticResource VisibleWhen}}">
@@ -66,7 +68,7 @@
        <TextBlock Text="{Binding AncestorFilterSummary}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
       </DockPanel>
      <DataGrid x:Name="AncestorsGrid" Grid.Row="1" Style="{StaticResource MemberGrid}" ItemsSource="{Binding VisibleAncestors}" SelectedItem="{Binding SelectedAncestor}"
-               CanUserSortColumns="False" AutomationProperties.Name="Ancestry from previous snapshot">
+               CanUserSortColumns="False" AutomationProperties.Name="Selected member ancestry">
       <DataGrid.Columns>
        <DataGridTextColumn Header="#" Binding="{Binding Number}" Width="40" />
        <DataGridTextColumn Header="Relationship" Binding="{Binding Role}" Width="170" />
@@ -87,7 +89,7 @@
                   ToolTip="Drag to resize the members or ancestors list and the plot" AutomationProperties.Name="Resize snapshot list and plot" />
     <Grid x:Name="MemberPlotPane" Grid.Column="2">
      <!-- Reserve the same caption space for both tabs so the lattice does not resize or move. -->
-     <Grid.RowDefinitions><RowDefinition Height="40" /><RowDefinition Height="*" /><RowDefinition Height="44" /></Grid.RowDefinitions>
+     <Grid.RowDefinitions><RowDefinition Height="40" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
      <Grid Margin="0,0,0,8">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
       <TextBlock Text="{Binding PlotTitle}" FontWeight="SemiBold" Margin="0,0,8,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding PlotTitle}" />
@@ -100,7 +102,7 @@
                               EmptyMessage="{Binding PlotEmptyMessage}"
                               AutomationProperties.Name="Snapshot members or ancestors, evaluated CE count horizontally and stage count vertically" />
      </Border>
-     <TextBlock Grid.Row="2" Text="{Binding PlotSelection}" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding PlotSelection}" Margin="0,4,0,0" />
+     <TextBlock x:Name="PlotCaption" Grid.Row="2" Text="{Binding PlotSelection}" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding PlotSelection}" Margin="0,4,0,0" />
     </Grid>
    </Grid>
    <GridSplitter x:Name="SnapshotDivider" Grid.Row="1" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Center"
@@ -109,10 +111,15 @@
                  ToolTip="Drag to resize the members and plot area and the network display" AutomationProperties.Name="Resize snapshot members and network" />
    <Grid Grid.Row="2">
     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-   <Grid Margin="0,4,0,4">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="3*" MaxWidth="300" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-    <TextBlock Text="{Binding AncestryStatus}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding AncestryStatus}" VerticalAlignment="Center" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
-    <Viewbox Grid.Column="1" Stretch="Uniform" StretchDirection="DownOnly" Margin="8,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center">
+   <WrapPanel x:Name="NetworkToolbar" Margin="0,4,0,0">
+    <Grid Margin="0,0,12,0">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+     <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
+      <controls:StageLayoutSelector x:Name="StageLayouts" Mode="{Binding DisplayMode}" HasTestResults="{Binding CanChooseTestedLayouts}" />
+     </Viewbox>
+     <Slider x:Name="NetworkZoom" Grid.Column="1" Minimum="0.25" Maximum="1.5" Value="{Binding Zoom}" Width="90" Margin="8,0,0,4" VerticalAlignment="Center" AutomationProperties.Name="Network zoom" ToolTip="Network zoom" />
+    </Grid>
+    <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,4">
      <StackPanel Orientation="Horizontal">
       <TextBlock Text="CE swap %" FontSize="9" Foreground="{StaticResource Workspace.TextSecondary}" Margin="0,0,4,0" VerticalAlignment="Center" ToolTip="CE swap frequency. Labels are upper percentage bounds; hover a color for its range." />
       <ItemsControl ItemsSource="{Binding UsageBands}" AutomationProperties.Name="CE swap percentage legend">
@@ -130,10 +137,9 @@
       </ItemsControl>
      </StackPanel>
     </Viewbox>
-    <Slider x:Name="NetworkZoom" Grid.Column="2" Minimum="0.25" Maximum="1.5" Value="{Binding Zoom}" Width="90" Margin="8,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Network zoom" ToolTip="Network zoom" />
-   </Grid>
+   </WrapPanel>
    <ScrollViewer x:Name="NetworkViewport" Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Background="#101318" AutomationProperties.Name="Selected model network">
-    <controls:NetworkDiagram x:Name="AncestorNetwork" StaticNetwork="{Binding Network}" Usage="{Binding Usage}" Zoom="{Binding Zoom}" DisplayTransitionMilliseconds="0" />
+    <controls:NetworkDiagram x:Name="AncestorNetwork" StaticNetwork="{Binding Network}" Usage="{Binding Usage}" DisplayMode="{Binding DisplayMode}" Zoom="{Binding Zoom}" DisplayTransitionMilliseconds="0" />
    </ScrollViewer>
    <TextBlock Grid.Row="2" Text="{Binding PreviewStatus}" Style="{StaticResource InlineError}" Margin="0,4,0,0" Foreground="{StaticResource Workspace.TextSecondary}" />
    <TextBox x:Name="NetworkSummary" Grid.Row="3" Text="{Binding PreviewSummary, Mode=OneWay}" ToolTip="{Binding PreviewDetails}" IsReadOnly="True" TextWrapping="NoWrap" HorizontalScrollBarVisibility="Hidden" FontSize="11" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,4,0,0"

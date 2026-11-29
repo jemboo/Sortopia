@@ -136,12 +136,13 @@ module FileInspection =
 
     /// Saved query values and dependency identity suffice even when run metadata
     /// has been removed. Never search for an ancestor in another parameter sweep.
-    let loadPoolLineage path (snapshot: sorterPoolSet) poolIndex memberId (token: CancellationToken) =
+    let private loadPoolLineageInterval path (snapshot: sorterPoolSet) poolIndex memberId (token: CancellationToken) =
         token.ThrowIfCancellationRequested()
         if poolIndex < 0 || poolIndex >= snapshot.Pools.Length then invalidArg "poolIndex" "Unknown pool."
         let genealogy = snapshot.Pools[poolIndex].Genealogy
                         |> Option.defaultWith (fun () -> invalidOp "This snapshot was saved without genealogy.")
         if genealogy.BaseGeneration = snapshot.Generation then invalidOp "This is the initial snapshot; there is no earlier interval."
+        if genealogy.BaseGeneration > snapshot.Generation then invalidOp "The genealogy anchor must be an earlier generation."
         let header = (DataEnvelope.readHeader path token).Envelope
         let parameters = (readDataQuery path token).Parameters |> parameterSet.fromBindings
         if header.Kind <> "SorterPoolSet" || parameters.TryFind ParamKeys.generationCurrentKey <> Some snapshot.Generation then
@@ -154,7 +155,43 @@ module FileInspection =
             raise (FileNotFoundException($"Previous snapshot at generation {genealogy.BaseGeneration} is missing.", previousPath))
         let previous = loadPoolSnapshot previousPath token
         let mutator = SgdFunctions.snapshotMutator parameters snapshot
-        SorterPoolGenealogy.reconstructLineageWithCancellation token mutator previous snapshot poolIndex memberId
+        previousPath, previous, SorterPoolGenealogy.reconstructLineageWithCancellation token mutator previous snapshot poolIndex memberId
+
+    let loadPoolLineage path snapshot poolIndex memberId token =
+        let _, _, lineage = loadPoolLineageInterval path snapshot poolIndex memberId token
+        lineage
+
+    /// Follow the exact saved anchors back to the initial member. Each interval is
+    /// validated independently, and shared snapshot boundary members appear only once.
+    let loadAllPoolLineage path snapshot poolIndex memberId (token: CancellationToken) =
+        let intervals = ResizeArray<sorterPoolAncestor array>()
+        let mutable currentPath = path
+        let mutable current = snapshot
+        let mutable currentMember = memberId
+        let mutable complete = false
+        while not complete do
+            token.ThrowIfCancellationRequested()
+            let previousPath, previous, lineage = loadPoolLineageInterval currentPath current poolIndex currentMember token
+            intervals.Add lineage
+            let root = lineage[0]
+            if root.ParentId.IsNone then complete <- true
+            else
+                let earlierPool = previous.Pools[poolIndex]
+                match earlierPool.Genealogy with
+                | Some genealogy when genealogy.BaseGeneration < previous.Generation ->
+                    currentPath <- previousPath
+                    current <- previous
+                    currentMember <- root.Id
+                | _ -> invalidOp $"Earlier ancestry is unavailable at generation {previous.Generation}: survivor genealogy was not recorded before this snapshot."
+        let result = ResizeArray<sorterPoolAncestor>()
+        for index = intervals.Count - 1 downto 0 do
+            let interval = intervals[index]
+            // Retain the older interval's birth mutation at each shared boundary.
+            let first = if index = intervals.Count - 1 then 0 else 1
+            for row = first to interval.Length - 1 do
+                token.ThrowIfCancellationRequested()
+                result.Add interval[row]
+        result.ToArray()
 
     let inspectPrepared path (token: CancellationToken) =
         use stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)

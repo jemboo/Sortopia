@@ -4,16 +4,19 @@ using System.Text.Json;
 
 namespace Sortopia.WPF.Settings;
 
-public sealed record SnapshotViewerLayout(double OverviewHeight, double MemberWidthFraction, double NetworkZoom = 0.75)
+public sealed record SnapshotViewerLayout(double OverviewHeight, double MemberWidthFraction, double NetworkZoom = 0.75,
+    int SelectedPoolIndex = 0, int SelectedTab = 0, Guid? SelectedMemberId = null, Guid? SelectedAncestorId = null,
+    bool IncludeEarlierSnapshots = false, int DisplayMode = 0)
 {
     public static SnapshotViewerLayout Default => new(280, 0.5);
 
     internal bool IsValid => double.IsFinite(OverviewHeight) && OverviewHeight >= 180
         && double.IsFinite(MemberWidthFraction) && MemberWidthFraction > 0 && MemberWidthFraction < 1
-        && double.IsFinite(NetworkZoom) && NetworkZoom >= 0.25 && NetworkZoom <= 1.5;
+        && double.IsFinite(NetworkZoom) && NetworkZoom >= 0.25 && NetworkZoom <= 1.5
+        && SelectedPoolIndex >= 0 && SelectedTab is 0 or 1 && DisplayMode is >= 0 and <= 3;
 }
 
-/// <summary>Machine-local snapshot layout and zoom, shared across files and viewer instances.</summary>
+/// <summary>Machine-local snapshot viewer preferences, shared across files and viewer instances.</summary>
 public sealed class SnapshotViewerSettings(string? filePath = null)
 {
     private readonly string path = filePath ?? Path.Combine(

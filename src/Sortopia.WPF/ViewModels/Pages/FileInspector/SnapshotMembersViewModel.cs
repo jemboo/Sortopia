@@ -62,10 +62,16 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
     private NetworkDefinition? network;
     private NetworkCheckResult? usage;
     private int selectedTab;
+    private int displayMode;
+    private int preferredPoolIndex, preferredTab;
+    private Guid? preferredMemberId, preferredAncestorId;
+    private bool includeEarlierSnapshots;
+    internal bool IsRestoringSelection { get; private set; }
     private double zoom = 0.75;
-    private RelayCommand? loadCommand, ancestorsCommand, cancelCommand, selectMemberPointCommand, selectPlotPointCommand, showAllMembersCommand, showAllAncestorsCommand;
-    public RelayCommand LoadCommand => loadCommand ??= new(async () => await LoadAsync(), () => !disposed && loadRequest is null);
+    private RelayCommand? loadCommand, ancestorsCommand, allAncestorsCommand, cancelCommand, selectMemberPointCommand, selectPlotPointCommand, showAllMembersCommand, showAllAncestorsCommand;
+    public RelayCommand LoadCommand => loadCommand ??= new(async () => await LoadAsync(), () => !disposed && !HasSnapshot && loadRequest is null);
     public RelayCommand AncestorsCommand => ancestorsCommand ??= new(async () => await LoadAncestorsAsync(), () => CanViewAncestors);
+    public RelayCommand AllAncestorsCommand => allAncestorsCommand ??= new(() => PendingAncestors = LoadAllAncestorsAsync(), () => CanViewAncestors);
     public RelayCommand CancelCommand => cancelCommand ??= new(Cancel, () => IsBusy);
     public RelayCommand SelectMemberPointCommand => selectMemberPointCommand ??= new(value =>
     {
@@ -90,11 +96,26 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
     public string PreviewDetails { get => previewDetails; private set => SetProperty(ref previewDetails, value); }
     public string PreviewSummary { get => previewSummary; private set => SetProperty(ref previewSummary, value); }
     public string PreviewStatus { get => previewStatus; private set => SetProperty(ref previewStatus, value); }
-    public NetworkDefinition? Network { get => network; private set => SetProperty(ref network, value); }
-    public NetworkCheckResult? Usage { get => usage; private set => SetProperty(ref usage, value); }
+    public NetworkDefinition? Network
+    {
+        get => network;
+        private set { if (SetProperty(ref network, value)) OnPropertyChanged(nameof(CanChooseTestedLayouts)); }
+    }
+    public NetworkCheckResult? Usage
+    {
+        get => usage;
+        private set { if (SetProperty(ref usage, value)) OnPropertyChanged(nameof(CanChooseTestedLayouts)); }
+    }
+    public bool CanChooseTestedLayouts => Network is not null && Usage is not null;
+    public int DisplayMode
+    {
+        get => displayMode;
+        set { if (value is >= 0 and <= 3) SetProperty(ref displayMode, value); }
+    }
     public IReadOnlyList<Rendering.UsageBand> UsageBands => Rendering.UsagePalette.LegendBands;
     public bool HasSnapshot => snapshot is not null;
     public bool IsBusy => loadRequest is not null || lineageRequest is not null || previewRequest is not null;
+    public bool IncludeEarlierSnapshots { get => includeEarlierSnapshots; private set => SetProperty(ref includeEarlierSnapshots, value); }
     public bool CanViewAncestors => !disposed && loadRequest is null && lineageRequest is null && SelectedMember is not null
         && SelectedPool?.Pool.Genealogy is { } genealogy && genealogy.Value.BaseGeneration < snapshot!.Generation;
     public int SelectedTab
@@ -104,9 +125,10 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
         {
             if (value is not (0 or 1)) return;
             if (!SetProperty(ref selectedTab, value)) return;
+            if (!IsRestoringSelection) preferredTab = value;
             NotifyPlot();
-            if (value == 1 && Lineage.Count == 0 && CanViewAncestors)
-                PendingAncestors = LoadAncestorsAsync();
+            if (value == 1 && !IsRestoringSelection && lineageRequest is null && Lineage.Count == 0 && CanViewAncestors)
+                PendingAncestors = LoadAncestorsAsync(IncludeEarlierSnapshots);
             else PendingPreview = ShowSelectedModelAsync();
         }
     }
@@ -142,7 +164,8 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
             try { VisibleMembers = visible; OnPropertyChanged(nameof(VisibleMembers)); }
             finally { refreshingVisibleMembers = false; }
         }
-        SelectedMember = selection is not null && VisibleMembers.Contains(selection) ? selection : VisibleMembers.FirstOrDefault();
+        SelectedMember = selection is not null && VisibleMembers.Contains(selection) ? selection
+            : (IsRestoringSelection ? VisibleMembers.FirstOrDefault(row => row.Id == preferredMemberId) : null) ?? VisibleMembers.FirstOrDefault();
         OnPropertyChanged(nameof(SelectedMember));
         OnPropertyChanged(nameof(HasMemberFilter)); OnPropertyChanged(nameof(MemberFilterSummary));
         showAllMembersCommand?.RaiseCanExecuteChanged();
@@ -180,7 +203,8 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
             try { VisibleAncestors = visible; OnPropertyChanged(nameof(VisibleAncestors)); }
             finally { refreshingVisibleAncestors = false; }
         }
-        SelectedAncestor = selection is not null && VisibleAncestors.Contains(selection) ? selection : VisibleAncestors.FirstOrDefault();
+        SelectedAncestor = selection is not null && VisibleAncestors.Contains(selection) ? selection
+            : (IsRestoringSelection ? VisibleAncestors.FirstOrDefault(row => row.Id == preferredAncestorId) : null) ?? VisibleAncestors.FirstOrDefault();
         OnPropertyChanged(nameof(SelectedAncestor));
         OnPropertyChanged(nameof(HasAncestorFilter)); OnPropertyChanged(nameof(AncestorFilterSummary));
         showAllAncestorsCommand?.RaiseCanExecuteChanged();
@@ -206,6 +230,42 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
     internal Task PendingPreview { get; private set; } = Task.CompletedTask;
     internal Task PendingAncestors { get; private set; } = Task.CompletedTask;
 
+    internal void RestoreViewerSelection(int poolIndex, int tab, Guid? memberId = null, Guid? ancestorId = null, bool includeEarlier = false)
+    {
+        preferredPoolIndex = poolIndex;
+        preferredTab = tab;
+        preferredMemberId = memberId;
+        preferredAncestorId = ancestorId;
+        var ancestryModeChanged = IncludeEarlierSnapshots != includeEarlier;
+        IncludeEarlierSnapshots = includeEarlier;
+        // Binding may attach while the snapshot is still being read. Apply these choices
+        // once its pools and evaluated members are available.
+        if (loadRequest is not null) return;
+        IsRestoringSelection = true;
+        try
+        {
+            if (ancestryModeChanged) ClearLineage();
+            SelectedPool = Pools.FirstOrDefault(pool => pool.Index == preferredPoolIndex) ?? Pools.FirstOrDefault();
+            var member = preferredMemberId is not null ? Members.FirstOrDefault(row => row.Id == preferredMemberId) ?? Members.FirstOrDefault()
+                : SelectedMember ?? Members.FirstOrDefault();
+            if (member is not null && !VisibleMembers.Contains(member)) FilterMembers(null);
+            SelectedMember = member;
+            var ancestor = preferredAncestorId is not null ? Lineage.FirstOrDefault(row => row.Id == preferredAncestorId) ?? Lineage.FirstOrDefault()
+                : SelectedAncestor ?? Lineage.FirstOrDefault();
+            if (ancestor is not null && !VisibleAncestors.Contains(ancestor)) FilterAncestors(null);
+            SelectedAncestor = ancestor;
+            SelectedTab = preferredTab;
+        }
+        finally { IsRestoringSelection = false; }
+        RestoreAncestorsIfNeeded();
+    }
+
+    private void RestoreAncestorsIfNeeded()
+    {
+        if (SelectedTab == 1 && lineageRequest is null && Lineage.Count == 0 && CanViewAncestors)
+            PendingAncestors = LoadAncestorsAsync(IncludeEarlierSnapshots);
+    }
+
     public SnapshotPoolChoice? SelectedPool
     {
         get => selectedPool;
@@ -213,6 +273,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
         {
             if (value is not null && !Pools.Contains(value)) return;
             if (!SetProperty(ref selectedPool, value)) return;
+            if (!IsRestoringSelection && value is not null) preferredPoolIndex = value.Index;
             SelectedTab = 0;
             SelectedMember = null;
             Members = value?.Pool.Members.Select((m, i) => new SnapshotMemberRow(i + 1, m, memberEvaluations[SorterModel.getId(m.Model)])).ToArray() ?? [];
@@ -226,6 +287,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
         {
             if (refreshingVisibleMembers || value is not null && !VisibleMembers.Contains(value)) return;
             if (!SetProperty(ref selectedMember, value)) return;
+            if (!IsRestoringSelection && value is not null) preferredMemberId = value.Id;
             OnPropertyChanged(nameof(SelectedMemberPosition)); OnPropertyChanged(nameof(MemberPlotSelection));
             ClearLineage();
             SelectedTab = 0; NotifyPlot();
@@ -244,6 +306,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
         {
             if (refreshingVisibleAncestors || value is not null && !VisibleAncestors.Contains(value)) return;
             if (!SetProperty(ref selectedAncestor, value)) return;
+            if (!IsRestoringSelection && value is not null) preferredAncestorId = value.Id;
             NotifyPlot();
             if (SelectedTab == 1) PendingPreview = ShowSelectedModelAsync();
         }
@@ -255,6 +318,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
         Cancel();
         using var request = new CancellationTokenSource();
         loadRequest = request;
+        IsRestoringSelection = true;
         snapshot = null; evaluationTests = null; memberEvaluations = new Dictionary<Guid, sorterEval>();
         SelectedPool = null; Members = []; Pools = []; ClearLineage(); ClearPreview();
         Error = ""; Status = "Loading snapshot and recomputing member evaluations…"; OnPropertyChanged(nameof(HasSnapshot)); NotifyCommands();
@@ -273,39 +337,69 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
             snapshot = loaded.population; evaluationTests = loaded.tests; memberEvaluations = loaded.evaluations;
             Title = $"Snapshot · generation {snapshot.Generation:N0}";
             Pools = snapshot.Pools.Select((pool, index) => new SnapshotPoolChoice(index, pool)).ToArray();
-            SelectedPool = Pools.FirstOrDefault();
+            SelectedPool = Pools.FirstOrDefault(pool => pool.Index == preferredPoolIndex) ?? Pools.FirstOrDefault();
+            SelectedTab = preferredTab;
             Status = $"{snapshot.Pools.Sum(p => p.Members.Length):N0} members · {Pools.Count:N0} pools · Recomputed on {SortableTests.getSortableCount(evaluationTests):N0} saved inputs";
             OnPropertyChanged(nameof(HasSnapshot));
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { if (!request.IsCancellationRequested && !disposed) { Error = e.GetBaseException().Message; Status = "Snapshot could not be loaded."; } }
-        finally { if (ReferenceEquals(loadRequest, request)) { loadRequest = null; NotifyCommands(); } }
+        finally
+        {
+            if (ReferenceEquals(loadRequest, request))
+            {
+                loadRequest = null;
+                IsRestoringSelection = false;
+                NotifyCommands();
+                if (!request.IsCancellationRequested) RestoreAncestorsIfNeeded();
+            }
+        }
     }
 
-    public async Task LoadAncestorsAsync()
+    public Task LoadAncestorsAsync() => LoadAncestorsAsync(false);
+    public Task LoadAllAncestorsAsync() => LoadAncestorsAsync(true);
+
+    private async Task LoadAncestorsAsync(bool allSnapshots)
     {
         if (!CanViewAncestors || snapshot is not { } current || evaluationTests is not { } tests || SelectedPool is not { } pool || SelectedMember is not { } member) return;
+        IncludeEarlierSnapshots = allSnapshots;
         ClearLineage();
         using var request = new CancellationTokenSource();
         lineageRequest = request;
         SelectedTab = 1; PendingPreview = ShowSelectedModelAsync();
-        Error = ""; AncestryStatus = "Reconstructing and evaluating ancestors from the previous snapshot…"; NotifyCommands();
+        Error = ""; AncestryStatus = allSnapshots ? "Reconstructing and evaluating ancestors across all earlier snapshots…"
+            : "Reconstructing and evaluating ancestors from the previous snapshot…"; NotifyCommands();
         try
         {
             var loaded = await Task.Run(() =>
             {
-                var ancestors = FileInspection.loadPoolLineage(path, current, pool.Index, member.Id, request.Token);
+                var ancestors = allSnapshots ? FileInspection.loadAllPoolLineage(path, current, pool.Index, member.Id, request.Token)
+                    : FileInspection.loadPoolLineage(path, current, pool.Index, member.Id, request.Token);
                 return (ancestors, evaluations: EvaluateModels(ancestors.Select(row => row.Model).ToArray(), tests, request.Token));
             }, request.Token);
             if (request.IsCancellationRequested || disposed || !ReferenceEquals(SelectedMember, member)) return;
             var ancestors = loaded.ancestors;
-            Lineage = ancestors.Select((ancestor, i) => new SnapshotAncestorRow(i + 1, ancestor,
-                ancestors.Length == 1 ? "Present in both snapshots" : i == 0 ? "Previous snapshot" : i == ancestors.Length - 1 ? "Selected survivor" : "Ancestor",
-                ancestor.BirthMutationIndex?.Value, loaded.evaluations[i])).ToArray();
-            AncestryStatus = ancestors.Length == 1
+            string Role(int index)
+            {
+                if (ancestors.Length == 1) return allSnapshots ? "Selected survivor" : "Present in both snapshots";
+                if (index == 0) return allSnapshots ? "Initial ancestor" : "Previous snapshot";
+                return index == ancestors.Length - 1 ? "Selected survivor" : "Ancestor";
+            }
+            var wasRestoring = IsRestoringSelection;
+            IsRestoringSelection = true;
+            try
+            {
+                // Auto-selection during reconstruction must not replace a saved ancestor
+                // that is absent from this snapshot's lineage.
+                Lineage = ancestors.Select((ancestor, i) => new SnapshotAncestorRow(i + 1, ancestor, Role(i),
+                    ancestor.BirthMutationIndex?.Value, loaded.evaluations[i])).ToArray();
+            }
+            finally { IsRestoringSelection = wasRestoring; }
+            AncestryStatus = allSnapshots
+                ? $"{ancestors.Length - 1:N0} ancestors · all earlier snapshots. Oldest first; select a row to view its model."
+                : ancestors.Length == 1
                 ? $"This member was already present in generation {pool.Pool.Genealogy.Value.BaseGeneration:N0}; there are no new ancestors in this interval."
                 : $"{ancestors.Length - 1:N0} ancestors · generation {pool.Pool.Genealogy.Value.BaseGeneration:N0} → {current.Generation:N0}. Oldest first; select a row to view its model.";
-            SelectedAncestor = Lineage.FirstOrDefault();
             await PendingPreview;
         }
         catch (OperationCanceledException) { }
@@ -389,7 +483,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
     private void NotifyCommands()
     {
         OnPropertyChanged(nameof(IsBusy)); OnPropertyChanged(nameof(CanViewAncestors));
-        loadCommand?.RaiseCanExecuteChanged(); ancestorsCommand?.RaiseCanExecuteChanged(); cancelCommand?.RaiseCanExecuteChanged();
+        loadCommand?.RaiseCanExecuteChanged(); ancestorsCommand?.RaiseCanExecuteChanged(); allAncestorsCommand?.RaiseCanExecuteChanged(); cancelCommand?.RaiseCanExecuteChanged();
     }
     public void Cancel()
     {
@@ -400,6 +494,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
             if (previewRequest is not null) PreviewStatus = "Network drawing stopped. Select another row or reload the snapshot to retry.";
         }
         loadRequest?.Cancel(); loadRequest = null;
+        IsRestoringSelection = false;
         lineageRequest?.Cancel(); lineageRequest = null;
         previewRequest?.Cancel(); previewRequest = null;
         if (!disposed) NotifyCommands();

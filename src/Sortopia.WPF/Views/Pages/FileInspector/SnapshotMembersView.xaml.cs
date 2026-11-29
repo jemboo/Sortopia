@@ -55,13 +55,40 @@ public partial class SnapshotMembersView : UserControl
         model = current;
         if (model is null) return;
         model.Zoom = layout.NetworkZoom;
+        model.DisplayMode = layout.DisplayMode;
+        model.RestoreViewerSelection(layout.SelectedPoolIndex, layout.SelectedTab, layout.SelectedMemberId, layout.SelectedAncestorId,
+            layout.IncludeEarlierSnapshots);
         model.PropertyChanged += OnSnapshotChanged;
     }
 
     private void OnSnapshotChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(SnapshotMembersViewModel.Zoom) || model is null) return;
-        layout = layout with { NetworkZoom = model.Zoom };
+        if (model is null || model.IsRestoringSelection) return;
+        switch (e.PropertyName)
+        {
+            case nameof(SnapshotMembersViewModel.Zoom):
+                layout = layout with { NetworkZoom = model.Zoom };
+                break;
+            case nameof(SnapshotMembersViewModel.DisplayMode):
+                layout = layout with { DisplayMode = model.DisplayMode };
+                break;
+            case nameof(SnapshotMembersViewModel.SelectedPool) when model.SelectedPool is { } pool:
+                layout = layout with { SelectedPoolIndex = pool.Index };
+                break;
+            case nameof(SnapshotMembersViewModel.SelectedTab):
+                layout = layout with { SelectedTab = model.SelectedTab };
+                break;
+            case nameof(SnapshotMembersViewModel.SelectedMember) when model.SelectedMember is { } member:
+                layout = layout with { SelectedMemberId = member.Id };
+                break;
+            case nameof(SnapshotMembersViewModel.SelectedAncestor) when model.SelectedAncestor is { } ancestor:
+                layout = layout with { SelectedAncestorId = ancestor.Id };
+                break;
+            case nameof(SnapshotMembersViewModel.IncludeEarlierSnapshots):
+                layout = layout with { IncludeEarlierSnapshots = model.IncludeEarlierSnapshots };
+                break;
+            default: return;
+        }
         SaveLayout();
     }
 
