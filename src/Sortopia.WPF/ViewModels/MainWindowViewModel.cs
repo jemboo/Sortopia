@@ -21,6 +21,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly RandomNetworksPageViewModel randomNetworksPage;
     private readonly SgdPageViewModel sgdPage;
     private ViewModelBase currentPage;
+    private string? inspectorWorkspaceFolder;
 
     public MainWindowViewModel(Func<string?, string?> pickWorkspaceFolder,
         WorkspaceFolderSettings? workspaceSettings = null, Func<WorkspaceUnsavedChoice>? confirmWorkspaceChanges = null,
@@ -69,12 +70,18 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     {
         CurrentPage = fileInspectorPage;
         fileInspectorPage.SetReturnAction(fromWorkspace ? OpenWorkspace : ReturnHome);
-        if (workspacePage.WorkspaceFolder.Length > 0)
-            _ = fileInspectorPage.OpenRootAsync(workspacePage.WorkspaceFolder);
+        var folder = workspacePage.WorkspaceFolder;
+        // Reopening the viewer keeps its folder, filter, page, and selected file. A new
+        // workspace still starts at its own root, including after inspecting an external folder.
+        if (folder.Length > 0 && (fileInspectorPage.RootFolder.Length == 0
+            || !string.Equals(inspectorWorkspaceFolder, folder, StringComparison.OrdinalIgnoreCase)))
+            _ = fileInspectorPage.OpenRootAsync(folder);
+        inspectorWorkspaceFolder = folder;
     }
 
     private async Task OpenEvolutionHistoryAsync(string project, string path)
     {
+        inspectorWorkspaceFolder = workspacePage.WorkspaceFolder;
         fileInspectorPage.SetReturnAction(() => CurrentPage = resultsExecutionPage);
         CurrentPage = fileInspectorPage;
         await fileInspectorPage.OpenFileAsync(project, path);

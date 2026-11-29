@@ -125,6 +125,56 @@ public sealed class FileInspectorTests : IDisposable
     }
 
     [Fact]
+    public void Returning_to_the_file_viewer_keeps_the_folder_filter_and_selected_row()
+    {
+        CreateWorkspace();
+        var folder = Directory.CreateDirectory(Path.Combine(Root, "SavedFiles")).FullName;
+        var path = Path.Combine(folder, "selected.txt");
+        File.WriteAllText(path, "Saved file");
+        File.WriteAllText(Path.Combine(folder, "other.txt"), "Another file");
+        RunSta(() =>
+        {
+            var settings = new WorkspaceFolderSettings(Path.Combine(temporary.FullName, "settings.txt"));
+            settings.Save(Root);
+            using var shell = new MainWindowViewModel(_ => null, settings);
+            var home = Assert.IsType<HomePageViewModel>(shell.CurrentPage);
+            home.OpenWorkspaceCommand.Execute(null);
+            var editor = Assert.IsType<WorkspacePageViewModel>(shell.CurrentPage);
+            editor.InspectFilesCommand.Execute(null);
+            var inspector = Assert.IsType<FileInspectorPageViewModel>(shell.CurrentPage);
+            Assert.True(SpinWait.SpinUntil(() => !inspector.IsBrowsing && !inspector.IsInspecting, TimeSpan.FromSeconds(5)));
+            inspector.OpenFileAsync(Root, path).GetAwaiter().GetResult();
+            var selected = inspector.Selected;
+            Assert.NotNull(selected);
+            Assert.Empty(inspector.Error);
+            var entries = inspector.Entries;
+            void CheckSelection()
+            {
+                Assert.Same(inspector, shell.CurrentPage);
+                Assert.Equal(folder, inspector.CurrentFolder);
+                Assert.Equal("selected.txt", inspector.Filter);
+                Assert.Same(entries, inspector.Entries);
+                Assert.Same(selected, inspector.Selected);
+                var view = new FileInspectorPage { DataContext = inspector };
+                try
+                {
+                    view.Measure(new Size(1080, 740)); view.Arrange(new Rect(0, 0, 1080, 740)); view.UpdateLayout();
+                    Assert.Same(selected, ((DataGrid)view.FindName("FileList")).SelectedItem);
+                }
+                finally { view.DataContext = null; }
+            }
+            CheckSelection();
+            inspector.ReturnCommand.Execute(null);
+            Assert.Same(editor, shell.CurrentPage);
+            editor.InspectFilesCommand.Execute(null);
+            CheckSelection();
+            inspector.ReturnCommand.Execute(null);
+            home.OpenFileInspectorCommand.Execute(null);
+            CheckSelection();
+        });
+    }
+
+    [Fact]
     public async Task Page_renders_file_metadata_and_configuration_with_a_resizable_layout()
     {
         var local = ModuleOverridesDto.toDomain(hierarchyKind.Root, new moduleOverridesDto {

@@ -14,7 +14,11 @@ public partial class FileInspectorPage : UserControl
     public FileInspectorPage()
     {
         InitializeComponent();
-        Loaded += (_, _) => Attach();
+        Loaded += (_, _) =>
+        {
+            Attach();
+            if (model?.Selected is { } selected) FileList.ScrollIntoView(selected);
+        };
         DataContextChanged += (_, _) => Attach();
         Unloaded += (_, _) => Detach();
     }

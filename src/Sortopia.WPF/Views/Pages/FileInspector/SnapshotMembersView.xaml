@@ -20,28 +20,22 @@
   </ResourceDictionary>
  </UserControl.Resources>
  <Grid>
-  <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+  <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
   <Grid Margin="0,0,0,6">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-   <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" VerticalAlignment="Center" Margin="0,0,8,0" />
-   <StackPanel Grid.Column="1" Orientation="Horizontal">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+   <TextBlock x:Name="SnapshotTitle" Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" MaxWidth="220" VerticalAlignment="Center" Margin="0,0,12,0" />
+   <TextBlock x:Name="SnapshotStatus" Grid.Column="1" Text="{Binding Status}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
+   <StackPanel Grid.Column="2" Orientation="Horizontal">
     <Button x:Name="LoadMembersButton" Content="Load snapshot members" Command="{Binding LoadCommand}" Style="{StaticResource SnapshotHeaderButton}" Margin="0,0,6,0" />
     <Button x:Name="ViewAncestorsButton" Content="View ancestors" Command="{Binding AncestorsCommand}" Style="{StaticResource SnapshotHeaderButton}" />
     <Button Content="Cancel" Command="{Binding CancelCommand}" Style="{StaticResource SnapshotHeaderButton}" Margin="6,0,0,0" AutomationProperties.Name="Cancel snapshot loading" Visibility="{Binding IsBusy, Converter={StaticResource VisibleWhen}}" />
    </StackPanel>
   </Grid>
-  <Grid Grid.Row="1" Margin="0,0,0,6">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-   <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}" FontSize="11" VerticalAlignment="Center" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
-   <ComboBox x:Name="PoolSelector" Grid.Column="1" ItemsSource="{Binding Pools}" SelectedItem="{Binding SelectedPool}" DisplayMemberPath="Label"
-             AutomationProperties.Name="Snapshot pool" Width="160" MinHeight="26" FontSize="12" Padding="8,3" Margin="8,0,0,0"
-             Visibility="{Binding HasSnapshot, Converter={StaticResource VisibleWhen}}" />
-  </Grid>
-  <TextBlock Grid.Row="2" Text="{Binding Error}" Style="{StaticResource InlineError}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
-  <Grid Grid.Row="3" Visibility="{Binding HasSnapshot, Converter={StaticResource VisibleWhen}}">
-   <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-   <Grid x:Name="MemberOverview" Height="280">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+  <TextBlock Grid.Row="1" Text="{Binding Error}" Style="{StaticResource InlineError}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+  <Grid x:Name="SnapshotLayout" Grid.Row="2" SizeChanged="SnapshotLayout_SizeChanged" Visibility="{Binding HasSnapshot, Converter={StaticResource VisibleWhen}}">
+   <Grid.RowDefinitions><RowDefinition x:Name="OverviewRow" Height="280" MinHeight="180" /><RowDefinition Height="8" /><RowDefinition x:Name="NetworkRow" Height="*" MinHeight="120" /></Grid.RowDefinitions>
+   <Grid x:Name="MemberOverview">
+    <Grid.ColumnDefinitions><ColumnDefinition x:Name="MemberListColumn" Width="*" MinWidth="180" /><ColumnDefinition Width="12" /><ColumnDefinition x:Name="MemberPlotColumn" Width="*" MinWidth="180" /></Grid.ColumnDefinitions>
    <TabControl x:Name="MemberTabs" SelectedIndex="{Binding SelectedTab}" Background="Transparent" Foreground="{StaticResource Workspace.TextPrimary}">
     <TabItem Header="Members">
      <Grid>
@@ -87,10 +81,19 @@
      </Grid>
     </TabItem>
    </TabControl>
-    <Grid Grid.Column="2">
+    <GridSplitter x:Name="MemberPlotDivider" Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                  DragCompleted="Divider_DragCompleted" KeyUp="Divider_KeyUp"
+                  ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="{StaticResource Workspace.StrokeSubtle}" Cursor="SizeWE"
+                  ToolTip="Drag to resize the members or ancestors list and the plot" AutomationProperties.Name="Resize snapshot list and plot" />
+    <Grid x:Name="MemberPlotPane" Grid.Column="2">
      <!-- Reserve the same caption space for both tabs so the lattice does not resize or move. -->
-     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="44" /></Grid.RowDefinitions>
-     <TextBlock Text="{Binding PlotTitle}" FontWeight="SemiBold" Margin="0,0,0,6" TextTrimming="CharacterEllipsis" ToolTip="{Binding PlotTitle}" />
+     <Grid.RowDefinitions><RowDefinition Height="40" /><RowDefinition Height="*" /><RowDefinition Height="44" /></Grid.RowDefinitions>
+     <Grid Margin="0,0,0,8">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+      <TextBlock Text="{Binding PlotTitle}" FontWeight="SemiBold" Margin="0,0,8,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding PlotTitle}" />
+      <ComboBox x:Name="PoolSelector" Grid.Column="1" ItemsSource="{Binding Pools}" SelectedItem="{Binding SelectedPool}" DisplayMemberPath="Label"
+                AutomationProperties.Name="Snapshot pool" Width="160" MinHeight="32" FontSize="12" Padding="8,3" />
+     </Grid>
      <Border Grid.Row="1" Background="{StaticResource Workspace.SurfaceRaised}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="4">
       <controls:EvolutionPlot x:Name="MembersPlot" Visits="{Binding Plot}" AllBufferBounds="{Binding PlotBounds}" SelectedPosition="{Binding SelectedPlotPosition}"
                               SelectPointCommand="{Binding SelectPlotPointCommand}" ShowCurrent="False"
@@ -100,7 +103,13 @@
      <TextBlock Grid.Row="2" Text="{Binding PlotSelection}" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding PlotSelection}" Margin="0,4,0,0" />
     </Grid>
    </Grid>
-   <Grid Grid.Row="1" Margin="0,4,0,4">
+   <GridSplitter x:Name="SnapshotDivider" Grid.Row="1" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                 DragCompleted="Divider_DragCompleted" KeyUp="Divider_KeyUp"
+                 ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="{StaticResource Workspace.StrokeSubtle}" Cursor="SizeNS"
+                 ToolTip="Drag to resize the members and plot area and the network display" AutomationProperties.Name="Resize snapshot members and network" />
+   <Grid Grid.Row="2">
+    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+   <Grid Margin="0,4,0,4">
     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="3*" MaxWidth="300" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
     <TextBlock Text="{Binding AncestryStatus}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding AncestryStatus}" VerticalAlignment="Center" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
     <Viewbox Grid.Column="1" Stretch="Uniform" StretchDirection="DownOnly" Margin="8,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -121,14 +130,15 @@
       </ItemsControl>
      </StackPanel>
     </Viewbox>
-    <Slider Grid.Column="2" Minimum="0.25" Maximum="1.5" Value="{Binding Zoom}" Width="90" Margin="8,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Network zoom" ToolTip="Network zoom" />
+    <Slider x:Name="NetworkZoom" Grid.Column="2" Minimum="0.25" Maximum="1.5" Value="{Binding Zoom}" Width="90" Margin="8,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Network zoom" ToolTip="Network zoom" />
    </Grid>
-   <ScrollViewer x:Name="NetworkViewport" Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Background="#101318" AutomationProperties.Name="Selected model network">
+   <ScrollViewer x:Name="NetworkViewport" Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Background="#101318" AutomationProperties.Name="Selected model network">
     <controls:NetworkDiagram x:Name="AncestorNetwork" StaticNetwork="{Binding Network}" Usage="{Binding Usage}" Zoom="{Binding Zoom}" DisplayTransitionMilliseconds="0" />
    </ScrollViewer>
-   <TextBlock Grid.Row="3" Text="{Binding PreviewStatus}" Style="{StaticResource InlineError}" Margin="0,4,0,0" Foreground="{StaticResource Workspace.TextSecondary}" />
-   <TextBox x:Name="NetworkSummary" Grid.Row="4" Text="{Binding PreviewSummary, Mode=OneWay}" ToolTip="{Binding PreviewDetails}" IsReadOnly="True" TextWrapping="NoWrap" HorizontalScrollBarVisibility="Hidden" FontSize="11" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,4,0,0"
+   <TextBlock Grid.Row="2" Text="{Binding PreviewStatus}" Style="{StaticResource InlineError}" Margin="0,4,0,0" Foreground="{StaticResource Workspace.TextSecondary}" />
+   <TextBox x:Name="NetworkSummary" Grid.Row="3" Text="{Binding PreviewSummary, Mode=OneWay}" ToolTip="{Binding PreviewDetails}" IsReadOnly="True" TextWrapping="NoWrap" HorizontalScrollBarVisibility="Hidden" FontSize="11" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,4,0,0"
             AutomationProperties.Name="Selected member identity and parent" />
+   </Grid>
   </Grid>
  </Grid>
 </UserControl>

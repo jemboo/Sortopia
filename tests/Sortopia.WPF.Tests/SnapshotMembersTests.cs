@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -22,6 +23,7 @@ using Sortopia.Models.Sorting.Serialization;
 using Sortopia.Runs;
 using Sortopia.Sorting.Inputs;
 using Sortopia.Sorting.Networks;
+using Sortopia.WPF.Settings;
 using Sortopia.WPF.ViewModels.Pages.FileInspector;
 using Sortopia.WPF.Views.Pages.FileInspector;
 using Sortopia.WPF.Views.Shared.Controls;
@@ -502,13 +504,42 @@ public sealed class SnapshotMembersTests : IDisposable
                     await model.LoadAsync(); await model.LoadAncestorsAsync();
                     Assert.Empty(model.Error);
                     Assert.NotEqual(model.MemberPlot.Bounds, model.AncestorPlot.Bounds);
-                    view = new SnapshotMembersView { DataContext = model };
+                    view = new SnapshotMembersView { DividerSettings = new(Path.Combine(temporary.FullName, "layout.json")), DataContext = model };
                     void Layout()
                     {
                         view.Measure(new Size(width, 900)); view.Arrange(new Rect(0, 0, width, 900)); view.UpdateLayout();
                     }
                     Layout();
                     var plot = (EvolutionPlot)view.FindName("MembersPlot");
+                    var tabs = (TabControl)view.FindName("MemberTabs");
+                    var plotPane = (Grid)view.FindName("MemberPlotPane");
+                    var divider = (GridSplitter)view.FindName("MemberPlotDivider");
+                    var network = (ScrollViewer)view.FindName("NetworkViewport");
+                    var initialListWidth = tabs.ActualWidth;
+                    var initialPlotWidth = plotPane.ActualWidth;
+                    var networkSize = network.RenderSize;
+                    var plotHeight = plot.ActualHeight;
+                    void DragWidth(double distance)
+                    {
+                        divider.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+                        divider.RaiseEvent(new DragDeltaEventArgs(distance, 0) { RoutedEvent = Thumb.DragDeltaEvent });
+                        divider.RaiseEvent(new DragCompletedEventArgs(distance, 0, false) { RoutedEvent = Thumb.DragCompletedEvent });
+                        Layout();
+                        Assert.Equal(networkSize, network.RenderSize);
+                        Assert.Equal(plotHeight, plot.ActualHeight, 1);
+                    }
+                    DragWidth(24);
+                    Assert.Equal(initialListWidth + 24, tabs.ActualWidth, 1);
+                    Assert.Equal(initialPlotWidth - 24, plotPane.ActualWidth, 1);
+                    DragWidth(-24);
+                    Assert.Equal(initialListWidth, tabs.ActualWidth, 1);
+                    Assert.Equal(initialPlotWidth, plotPane.ActualWidth, 1);
+                    DragWidth(-10000);
+                    Assert.Equal(180, tabs.ActualWidth, 1);
+                    DragWidth(10000);
+                    Assert.Equal(180, plotPane.ActualWidth, 1);
+                    DragWidth(initialListWidth + 24 - tabs.ActualWidth);
+                    Assert.Equal(initialListWidth + 24, tabs.ActualWidth, 1);
                     var bounds = model.PlotBounds;
                     var size = plot.RenderSize;
                     var origin = plot.TranslatePoint(new Point(), view);
@@ -550,13 +581,128 @@ public sealed class SnapshotMembersTests : IDisposable
     }
 
     [Fact]
+    public void Divider_positions_and_zoom_survive_snapshot_changes_and_reopening_the_file_viewer()
+    {
+        var fixture = Create();
+        var settingsPath = Path.Combine(temporary.FullName, "snapshot-viewer.json");
+        // Existing divider preferences from before zoom was saved remain readable.
+        File.WriteAllText(settingsPath, """{"OverviewHeight":300,"MemberWidthFraction":0.55}""");
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+            dispatcher.BeginInvoke(async () =>
+            {
+                using var model = new FileInspectorPageViewModel(() => { }, _ => null);
+                FileInspectorPage? page = null;
+                try
+                {
+                    async Task OpenSnapshot(int generation)
+                    {
+                        await model.OpenFileAsync(fixture.Folder, fixture.Paths[generation]);
+                        await model.SnapshotMembers!.LoadAsync(); await model.SnapshotMembers.PendingPreview;
+                        Assert.Empty(model.SnapshotMembers.Error);
+                    }
+                    SnapshotMembersView OpenViewer()
+                    {
+                        page = new FileInspectorPage { DataContext = model };
+                        var snapshot = (SnapshotMembersView)page.FindName("SnapshotMembersPanel");
+                        snapshot.DividerSettings = new SnapshotViewerSettings(settingsPath);
+                        return snapshot;
+                    }
+                    void Layout(int width = 1440, int height = 900)
+                    {
+                        page!.Measure(new Size(width, height)); page.Arrange(new Rect(0, 0, width, height)); page.UpdateLayout();
+                    }
+                    void Drag(SnapshotMembersView snapshot, string name, double x, double y)
+                    {
+                        var divider = (GridSplitter)snapshot.FindName(name);
+                        divider.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+                        divider.RaiseEvent(new DragDeltaEventArgs(x, y) { RoutedEvent = Thumb.DragDeltaEvent });
+                        divider.RaiseEvent(new DragCompletedEventArgs(x, y, false) { RoutedEvent = Thumb.DragCompletedEvent });
+                        Layout();
+                    }
+                    await OpenSnapshot(4);
+                    var view = OpenViewer();
+                    Layout();
+                    var overview = (Grid)view.FindName("MemberOverview");
+                    var tabs = (TabControl)view.FindName("MemberTabs");
+                    var initialHeight = overview.ActualHeight;
+                    var initialWidth = tabs.ActualWidth;
+                    Assert.Equal(300, initialHeight, 1);
+                    Assert.Equal(0.75, model.SnapshotMembers!.Zoom);
+                    var zoom = (Slider)view.FindName("NetworkZoom");
+                    zoom.SetCurrentValue(RangeBase.ValueProperty, 1.2);
+                    zoom.GetBindingExpression(RangeBase.ValueProperty)!.UpdateSource();
+                    Assert.Equal(1.2, model.SnapshotMembers.Zoom);
+                    Drag(view, "SnapshotDivider", 0, 100);
+                    Drag(view, "MemberPlotDivider", 45, 0);
+                    var height = overview.ActualHeight;
+                    var width = tabs.ActualWidth;
+                    Assert.Equal(initialHeight + 100, height, 1);
+                    Assert.Equal(initialWidth + 45, width, 1);
+                    var saved = new SnapshotViewerSettings(settingsPath).Load();
+                    Assert.Equal(height, saved.OverviewHeight, 1);
+                    Assert.Equal(width / (overview.ActualWidth - 12), saved.MemberWidthFraction, 5);
+                    Assert.Equal(1.2, saved.NetworkZoom);
+
+                    await OpenSnapshot(2);
+                    Layout();
+                    Assert.Same(model.SnapshotMembers, view.DataContext);
+                    Assert.Equal(1.2, model.SnapshotMembers!.Zoom);
+                    Assert.Equal(1.2, ((Slider)view.FindName("NetworkZoom")).Value);
+                    Assert.Equal(1.2, ((NetworkDiagram)view.FindName("AncestorNetwork")).Zoom);
+                    Assert.Equal(height, overview.ActualHeight, 1);
+                    Assert.Equal(width, tabs.ActualWidth, 1);
+
+                    page!.DataContext = null;
+                    page.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
+                    model.SnapshotMembers.Zoom = 0.75; // Reopening must restore the saved zoom, not this default.
+                    view = OpenViewer();
+                    Layout();
+                    overview = (Grid)view.FindName("MemberOverview");
+                    tabs = (TabControl)view.FindName("MemberTabs");
+                    Assert.Equal(height, overview.ActualHeight, 1);
+                    Assert.Equal(width, tabs.ActualWidth, 1);
+
+                    Assert.Equal(1.2, model.SnapshotMembers.Zoom);
+                    Assert.Equal(1.2, ((Slider)view.FindName("NetworkZoom")).Value);
+                    Assert.Equal(1.2, ((NetworkDiagram)view.FindName("AncestorNetwork")).Zoom);
+
+                    Layout(width: 1800);
+                    Assert.Equal(saved.MemberWidthFraction, tabs.ActualWidth / (overview.ActualWidth - 12), 5);
+                    Layout(height: 600);
+                    Assert.True(overview.ActualHeight < height,
+                        $"Overview {overview.ActualHeight}, saved {height}, view {view.ActualHeight}, view slot {LayoutInformation.GetLayoutSlot(view).Height}, content {((Grid)view.FindName("SnapshotLayout")).ActualHeight}, maximum {((RowDefinition)view.FindName("OverviewRow")).MaxHeight}");
+                    var networkRow = (RowDefinition)view.FindName("NetworkRow");
+                    Assert.True(networkRow.ActualHeight >= networkRow.MinHeight);
+                    Layout();
+                    Assert.Equal(height, overview.ActualHeight, 1);
+                    Assert.Equal(width, tabs.ActualWidth, 1);
+                    Assert.Equal(saved, new SnapshotViewerSettings(settingsPath).Load());
+                }
+                catch (Exception e) { failure = e; }
+                finally
+                {
+                    if (page is not null) page.DataContext = null;
+                    model.SnapshotMembers?.Cancel();
+                    dispatcher.InvokeShutdown();
+                }
+            });
+            Dispatcher.Run();
+        });
+        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    [Fact]
     public async Task Network_viewport_uses_remaining_inspector_height_and_grows_when_the_window_grows()
     {
         var fixture = Create();
         using var model = new FileInspectorPageViewModel(() => { }, _ => null);
         await model.OpenFileAsync(fixture.Folder, fixture.Paths[4]);
         await model.SnapshotMembers!.LoadAsync(); await model.SnapshotMembers.PendingPreview;
-        model.SnapshotMembers.Zoom = 1.5;
         Exception? failure = null;
         var thread = new Thread(() =>
         {
@@ -565,6 +711,7 @@ public sealed class SnapshotMembersTests : IDisposable
             {
                 const int width = 1440;
                 var snapshot = (SnapshotMembersView)view.FindName("SnapshotMembersPanel");
+                snapshot.DividerSettings = new(Path.Combine(temporary.FullName, "layout.json"));
                 var network = (ScrollViewer)snapshot.FindName("NetworkViewport");
                 var summary = (TextBox)snapshot.FindName("NetworkSummary");
                 var details = (ScrollViewer)view.FindName("DetailsViewport");
@@ -578,6 +725,8 @@ public sealed class SnapshotMembersTests : IDisposable
                     Assert.InRange(summary.TranslatePoint(new Point(0, summary.ActualHeight), details).Y, details.ViewportHeight - 1, details.ViewportHeight + 1);
                 }
                 Layout(800);
+                model.SnapshotMembers.Zoom = 1.5;
+                Layout(800);
                 var smallerHeight = network.ActualHeight;
                 var smallerViewport = network.ViewportHeight;
                 Assert.True(network.ScrollableHeight > 0); // The zoomed channels need scrolling in the shorter window.
@@ -587,6 +736,27 @@ public sealed class SnapshotMembersTests : IDisposable
                 Assert.True(network.ViewportHeight > 210);
                 Assert.Equal(0, network.ScrollableHeight, 1); // All channels now fit without changing zoom.
                 Assert.Equal(1.5, model.SnapshotMembers.Zoom);
+                var overview = (Grid)snapshot.FindName("MemberOverview");
+                var divider = (GridSplitter)snapshot.FindName("SnapshotDivider");
+                var initialOverviewHeight = overview.ActualHeight;
+                var initialNetworkHeight = network.ActualHeight;
+                void Drag(double distance)
+                {
+                    divider.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+                    divider.RaiseEvent(new DragDeltaEventArgs(0, distance) { RoutedEvent = Thumb.DragDeltaEvent });
+                    divider.RaiseEvent(new DragCompletedEventArgs(0, distance, false) { RoutedEvent = Thumb.DragCompletedEvent });
+                    Layout(1100);
+                }
+                Drag(80);
+                Assert.Equal(initialOverviewHeight + 80, overview.ActualHeight, 1);
+                Assert.Equal(initialNetworkHeight - 80, network.ActualHeight, 1);
+                Drag(-80);
+                Assert.Equal(initialOverviewHeight, overview.ActualHeight, 1);
+                Assert.Equal(initialNetworkHeight, network.ActualHeight, 1);
+                Drag(-10000);
+                Assert.Equal(180, overview.ActualHeight, 1);
+                Assert.True(network.ActualHeight > initialNetworkHeight);
+                Drag(initialOverviewHeight - overview.ActualHeight);
                 if (Environment.GetEnvironmentVariable("SORTOPIA_ANCESTRY_SCREENSHOT") is { Length: > 0 } output)
                 {
                     var bitmap = new RenderTargetBitmap(width, 1100, 96, 96, PixelFormats.Pbgra32); bitmap.Render(view);
@@ -618,7 +788,7 @@ public sealed class SnapshotMembersTests : IDisposable
             SnapshotMembersView? view = null;
             try
             {
-                view = new SnapshotMembersView { DataContext = model };
+                view = new SnapshotMembersView { DividerSettings = new(Path.Combine(temporary.FullName, "layout.json")), DataContext = model };
                 foreach (var width in new[] { 820, 480 })
                 {
                     view.Measure(new Size(width, 900)); view.Arrange(new Rect(0, 0, width, 900)); view.UpdateLayout();
@@ -626,6 +796,12 @@ public sealed class SnapshotMembersTests : IDisposable
                     var ancestors = (DataGrid)view.FindName("AncestorsGrid");
                     Assert.Equal(model.Lineage.Count, ancestors.Items.Count);
                     var tabs = (TabControl)view.FindName("MemberTabs");
+                    var poolSelector = (ComboBox)view.FindName("PoolSelector");
+                    var tabButton = (TabItem)tabs.Items[0];
+                    var tabSurface = (FrameworkElement)tabButton.Template.FindName("Surface", tabButton);
+                    static double CenterY(FrameworkElement element, UIElement relativeTo) => element.TranslatePoint(new Point(0, element.ActualHeight / 2), relativeTo).Y;
+                    Assert.InRange(Math.Abs(CenterY(tabSurface, view) - CenterY(poolSelector, view)), 0, 1);
+                    Assert.Equal(CenterY((TextBlock)view.FindName("SnapshotTitle"), view), CenterY((TextBlock)view.FindName("SnapshotStatus"), view), 1);
                     var plot = (EvolutionPlot)view.FindName("MembersPlot");
                     Assert.Equal((width - 12) / 2.0, tabs.ActualWidth, 1);
                     Assert.InRange(ancestors.ActualWidth, 150, width / 2.0); Assert.True(ancestors.ActualHeight > 150);
