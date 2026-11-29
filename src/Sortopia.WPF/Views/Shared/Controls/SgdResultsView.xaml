@@ -56,7 +56,8 @@
                             <controls:StageLayoutSelector x:Name="StageLayouts" Mode="{Binding DisplayMode}" HasTestResults="True" />
                         </Viewbox>
                         <Viewbox x:Name="NetworkNavigationViewport" Grid.Column="2" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Right" VerticalAlignment="Center" DataContext="{Binding NetworkHistory}" ToolTip="{Binding Current.Description}">
-                            <StackPanel Orientation="Horizontal">
+                            <!-- Keep the controls on the same centerline before the Viewbox scales the row. -->
+                            <StackPanel Orientation="Horizontal" UseLayoutRounding="False">
                                 <StackPanel.Resources>
                                     <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                                         <Setter Property="MinHeight" Value="24" />

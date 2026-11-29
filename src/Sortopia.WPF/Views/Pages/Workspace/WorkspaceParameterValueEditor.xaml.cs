@@ -11,6 +11,7 @@ public partial class WorkspaceParameterValueEditor : UserControl
     internal void FocusValue()
     {
         Control input = value?.IsLibraryId == true ? LibraryCatalogInput
+            : value?.IsMeasure == true ? MeasureKindInput
             : value?.HasChoices == true ? ChoiceValueInput
             : value?.IsBoolean == true ? BooleanValueInput : TypedValueInput;
         input.BringIntoView();

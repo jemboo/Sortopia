@@ -2694,7 +2694,7 @@ public sealed class RandomNetworkTests
             module.Editor.AddRequiredResultsDefaultsCommand.Execute(null); module.Editor.AddRequiredSetupDefaultsCommand.Execute(null);
             vm.AddProjectCommand.Execute(null); vm.Selected!.Name = "Single-stage evaluation";
             vm.AddRunCommand.Execute(null); var run = vm.Selected!; run.Name = "Stage sweep";
-            var span = WorkspaceParameterSetsPreviewTests.AddSpan(run, "Repl", false, "1", "2", "3");
+            WorkspaceParameterSetsPreviewTests.AddSpan(run, "Repl", false, "1", "2", "3");
             WorkspaceParameterSetsPreviewTests.AddSpan(run, "ChannelCount", true, "8", "16");
             WorkspaceRunExecutionTests.SupplyQuerySpans(vm);
             var page = new Sortopia.WPF.Views.Pages.Workspace.WorkspacePage { DataContext = vm };
@@ -2732,7 +2732,8 @@ public sealed class RandomNetworkTests
             Assert.Equal(Visibility.Collapsed, ((Expander)fields.FindName("ResultsDefaultsSection")).Visibility);
             Assert.Equal(Visibility.Collapsed, ((Expander)fields.FindName("DescriptionSection")).Visibility);
             var list = (ItemsControl)fields.FindName("ResultsParametersList");
-            var spanRow = (ContentPresenter)list.ItemContainerGenerator.ContainerFromIndex(0);
+            var replSpan = list.Items.Cast<WorkspaceParameterSpan>().Single(row => row.Key == "Repl");
+            var spanRow = (ContentPresenter)list.ItemContainerGenerator.ContainerFromItem(replSpan);
             var values = (ItemsControl)list.ItemTemplate.FindName("ParameterValues", spanRow);
             var valueRow = (ContentPresenter)values.ItemContainerGenerator.ContainerFromIndex(0);
             var valueEditor = (Sortopia.WPF.Views.Pages.Workspace.WorkspaceParameterValueEditor)values.ItemTemplate.FindName("ParameterValueEditor", valueRow);

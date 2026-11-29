@@ -14,6 +14,7 @@ public sealed class WorkspaceTypedValue : WorkspaceFormItem
     private readonly Func<string>? key;
     private readonly Func<functionParameterSupport?>? support;
     private string text;
+    private WorkspaceSorterEvalMeasure? measure;
     public WorkspaceTypedValue(string text, Func<parameterValueType> valueType, Action<WorkspaceTypedValue>? remove = null, Func<string>? key = null, Func<bool>? canEdit = null,
         Func<functionParameterSupport?>? support = null)
     {
@@ -30,13 +31,18 @@ public sealed class WorkspaceTypedValue : WorkspaceFormItem
     public parameterValueType ValueType => valueType();
     public bool IsBoolean => ValueType == parameterValueType.Boolean;
     public string[] Choices => WorkspaceParameterRules.Choices(support?.Invoke(), key?.Invoke(), ValueType);
-    public bool HasChoices => !IsBoolean && Choices.Length > 0;
+    public bool HasChoices => !IsBoolean && !IsMeasure && Choices.Length > 0;
     public bool IsLibraryId => ValueType is parameterValueType.SorterLibId or parameterValueType.PrefixLibId or parameterValueType.MergeLibId;
     public WorkspaceLibraryIdValue LibraryId { get; }
     public bool IsWeights => ValueType is parameterValueType.OpsWeights or parameterValueType.Seed6Weights or parameterValueType.UnfoldingWeights;
     public WorkspaceGenerationWeights Weights { get; }
-    public bool IsTextEditor => !IsBoolean && !HasChoices && !IsLibraryId && !IsWeights;
+    public bool IsMeasure => ValueType == parameterValueType.Text &&
+        key?.Invoke() is { } name && (name == ParamKeys.sorterEvalMeasureKey.Name || name == ParamKeys.sorterEvalMeasureInitialKey.Name);
+    public WorkspaceSorterEvalMeasure Measure => measure ??= new(this);
+    internal bool CanEdit => canEdit();
+    public bool IsTextEditor => !IsBoolean && !HasChoices && !IsLibraryId && !IsWeights && !IsMeasure;
     public bool IsMultiline => ValueType == parameterValueType.Text;
+    public bool UsesFullWidth => IsMeasure || IsLibraryId || IsWeights || (IsMultiline && IsTextEditor);
     public bool IsNumeric => ValueType is parameterValueType.Integer or parameterValueType.Unsigned64 or parameterValueType.Floating;
     public bool[] BooleanChoices { get; } = [true, false];
     public bool? BooleanValue
@@ -46,10 +52,18 @@ public sealed class WorkspaceTypedValue : WorkspaceFormItem
     }
     public string TypeLabel => ParameterValue.label(ValueType);
     public string Hint => WorkspaceParameterRules.Hint(support?.Invoke(), key?.Invoke(), ValueType);
-    public string Error => IsLibraryId && LibraryId.Error is { Length: > 0 } error ? error
-        : WorkspaceParameterRules.Error(support?.Invoke(), key?.Invoke(), ValueType, Text);
+    public string Error
+    {
+        get
+        {
+            if (IsLibraryId && LibraryId.Error is { Length: > 0 } libraryError) return libraryError;
+            var error = WorkspaceParameterRules.Error(support?.Invoke(), key?.Invoke(), ValueType, Text);
+            return IsMeasure && error.Length == 0 ? Measure.Error : error;
+        }
+    }
+    public string EditorError => IsMeasure && Measure.Error is { Length: > 0 } detail ? detail : Error;
     public RelayCommand RemoveCommand { get; }
-    internal void RefreshType() { LibraryId.Refresh(); Weights.Refresh(); OnPropertyChanged(""); }
+    internal void RefreshType() { LibraryId.Refresh(); Weights.Refresh(); measure?.Refresh(); OnPropertyChanged(""); }
 }
 
 public sealed class WorkspaceParameterBinding : WorkspaceFormItem
