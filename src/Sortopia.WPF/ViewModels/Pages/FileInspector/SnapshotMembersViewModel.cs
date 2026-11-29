@@ -58,6 +58,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
     private bool refreshingVisibleAncestors;
     private string title = "Snapshot members", status = "Load this snapshot to select a pool member and inspect its ancestry.", error = "";
     private string ancestryStatus = "Select a member, then choose View ancestors.", previewTitle = "", previewDetails = "", previewStatus = "";
+    private string previewSummary = "";
     private NetworkDefinition? network;
     private NetworkCheckResult? usage;
     private int selectedTab;
@@ -87,6 +88,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
     public string AncestryStatus { get => ancestryStatus; private set => SetProperty(ref ancestryStatus, value); }
     public string PreviewTitle { get => previewTitle; private set => SetProperty(ref previewTitle, value); }
     public string PreviewDetails { get => previewDetails; private set => SetProperty(ref previewDetails, value); }
+    public string PreviewSummary { get => previewSummary; private set => SetProperty(ref previewSummary, value); }
     public string PreviewStatus { get => previewStatus; private set => SetProperty(ref previewStatus, value); }
     public NetworkDefinition? Network { get => network; private set => SetProperty(ref network, value); }
     public NetworkCheckResult? Usage { get => usage; private set => SetProperty(ref usage, value); }
@@ -343,6 +345,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
         previewRequest = request;
         PreviewTitle = label; PreviewStatus = "Evaluating comparator usage and drawing model network…";
         PreviewDetails = $"Member: {id:D}\nParent: {(parentId is null ? "Initial member" : parentId.Value.ToString())}\nModel: {SorterModel.getId(model):D} · Mutation mod: {mutationMod}";
+        PreviewSummary = $"Member: {id?.ToString()[..8]} · Parent: {(parentId is null ? "Initial" : parentId.Value.ToString()[..8])} · Model: {SorterModel.getId(model).ToString()[..8]} · Mutation mod: {mutationMod}";
         NotifyCommands();
         try
         {
@@ -369,16 +372,14 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
             if (request.IsCancellationRequested || disposed) return;
             Network = preview.definition;
             Usage = preview.usage;
-            PreviewStatus = $"{Network.Width} channels · {Network.ComparatorCount:N0} comparators"
-                + (preview.truncated ? " · Preview limited to the first 1,024 comparators." : " · Complete model network.")
-                + $" {Usage.Failed:N0} unsorted of {Usage.Tested:N0} saved inputs. Colors show CE swap frequency; hover for counts.";
+            PreviewStatus = preview.truncated ? "Preview limited to the first 1,024 comparators." : "";
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { if (!request.IsCancellationRequested && !disposed) PreviewStatus = $"Cannot draw this model: {e.GetBaseException().Message}"; }
         finally { if (ReferenceEquals(previewRequest, request)) { previewRequest = null; NotifyCommands(); } }
     }
 
-    private void ClearPreview() { Network = null; Usage = null; PreviewTitle = ""; PreviewDetails = ""; PreviewStatus = ""; }
+    private void ClearPreview() { Network = null; Usage = null; PreviewTitle = ""; PreviewDetails = ""; PreviewSummary = ""; PreviewStatus = ""; }
     private void ClearLineage()
     {
         lineageRequest?.Cancel(); lineageRequest = null;

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -81,6 +82,18 @@ public partial class FileInspectorPage : UserControl
             foreach (var sort in FileList.Items.SortDescriptions.Where(sort => sort.PropertyName == "GenerationCurrent").ToArray()) FileList.Items.SortDescriptions.Remove(sort);
             FileList.Columns.Remove(generationColumn);
             generationColumn = null;
+        }
+        if (string.Equals(Path.GetFileName(model?.CurrentFolder), "SorterPoolSet", StringComparison.OrdinalIgnoreCase))
+        {
+            if (generationColumn is not null) generationColumn.DisplayIndex = 1;
+            SizeColumn.DisplayIndex = FileList.Columns.Count - 1;
+            CreatedColumn.DisplayIndex = FileList.Columns.Count - 2;
+        }
+        else
+        {
+            CreatedColumn.DisplayIndex = 1;
+            SizeColumn.DisplayIndex = 2;
+            if (generationColumn is not null) generationColumn.DisplayIndex = 3;
         }
     }
     private void OnOpenFolder(object sender, MouseButtonEventArgs e)

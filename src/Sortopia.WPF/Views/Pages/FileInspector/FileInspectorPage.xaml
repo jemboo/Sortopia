@@ -78,8 +78,8 @@
                               AutomationProperties.Name="Files and folders">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Name" Width="230" Binding="{Binding Name}" SortMemberPath="Name" />
-                            <DataGridTextColumn Header="Created" Width="160" Binding="{Binding Created, StringFormat=g}" SortMemberPath="Created" />
-                            <DataGridTextColumn Header="Size" Width="90" Binding="{Binding Size}" SortMemberPath="Entry.Length" />
+                            <DataGridTextColumn x:Name="CreatedColumn" Header="Created" Width="160" Binding="{Binding Created, StringFormat=g}" SortMemberPath="Created" />
+                            <DataGridTextColumn x:Name="SizeColumn" Header="Size" Width="90" Binding="{Binding Size}" SortMemberPath="Entry.Length" />
                         </DataGrid.Columns>
                     </DataGrid>
                     <DockPanel Grid.Row="4" Margin="0,8,0,0">
@@ -93,7 +93,7 @@
             </Border>
             <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="{StaticResource Workspace.Stroke}" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" AutomationProperties.Name="Resize file list and details" />
             <Border Grid.Column="2" Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="14">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer x:Name="DetailsViewport" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
                         <TextBlock x:Name="KindHeading" Text="{Binding Kind}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"
                                    Visibility="{Binding ShowKindHeading, Converter={StaticResource BoolVisibility}}" />
@@ -102,7 +102,8 @@
                                 <DataTrigger Binding="{Binding HasSnapshotMembers}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
                             </Style.Triggers></Style></TextBlock.Style>
                         </TextBlock>
-                        <Border Visibility="{Binding HasSnapshotMembers, Converter={StaticResource BoolVisibility}}" Margin="0,0,0,18">
+                        <Border Visibility="{Binding HasSnapshotMembers, Converter={StaticResource BoolVisibility}}"
+                                Height="{Binding ViewportHeight, ElementName=DetailsViewport}" MinHeight="480">
                             <local:SnapshotMembersView x:Name="SnapshotMembersPanel" DataContext="{Binding SnapshotMembers}" />
                         </Border>
                         <Border x:Name="HistogramPanel" Visibility="{Binding HasBinMovie, Converter={StaticResource BoolVisibility}}" Margin="0,0,0,18">

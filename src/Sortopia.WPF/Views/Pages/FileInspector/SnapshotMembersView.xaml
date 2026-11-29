@@ -19,7 +19,8 @@
    </Style>
   </ResourceDictionary>
  </UserControl.Resources>
- <StackPanel>
+ <Grid>
+  <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
   <Grid Margin="0,0,0,6">
    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
    <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" VerticalAlignment="Center" Margin="0,0,8,0" />
@@ -29,15 +30,16 @@
     <Button Content="Cancel" Command="{Binding CancelCommand}" Style="{StaticResource SnapshotHeaderButton}" Margin="6,0,0,0" AutomationProperties.Name="Cancel snapshot loading" Visibility="{Binding IsBusy, Converter={StaticResource VisibleWhen}}" />
    </StackPanel>
   </Grid>
-  <Grid Margin="0,0,0,6">
+  <Grid Grid.Row="1" Margin="0,0,0,6">
    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
    <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}" FontSize="11" VerticalAlignment="Center" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
    <ComboBox x:Name="PoolSelector" Grid.Column="1" ItemsSource="{Binding Pools}" SelectedItem="{Binding SelectedPool}" DisplayMemberPath="Label"
              AutomationProperties.Name="Snapshot pool" Width="160" MinHeight="26" FontSize="12" Padding="8,3" Margin="8,0,0,0"
              Visibility="{Binding HasSnapshot, Converter={StaticResource VisibleWhen}}" />
   </Grid>
-  <TextBlock Text="{Binding Error}" Style="{StaticResource InlineError}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
-  <StackPanel Visibility="{Binding HasSnapshot, Converter={StaticResource VisibleWhen}}">
+  <TextBlock Grid.Row="2" Text="{Binding Error}" Style="{StaticResource InlineError}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+  <Grid Grid.Row="3" Visibility="{Binding HasSnapshot, Converter={StaticResource VisibleWhen}}">
+   <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
    <Grid x:Name="MemberOverview" Height="280">
     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
    <TabControl x:Name="MemberTabs" SelectedIndex="{Binding SelectedTab}" Background="Transparent" Foreground="{StaticResource Workspace.TextPrimary}">
@@ -98,28 +100,35 @@
      <TextBlock Grid.Row="2" Text="{Binding PlotSelection}" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding PlotSelection}" Margin="0,4,0,0" />
     </Grid>
    </Grid>
-   <TextBlock Text="{Binding AncestryStatus}" Margin="0,6,0,10" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
-   <DockPanel Margin="0,0,0,4">
-    <Slider DockPanel.Dock="Right" Minimum="0.25" Maximum="1.5" Value="{Binding Zoom}" Width="110" AutomationProperties.Name="Network zoom" ToolTip="Network zoom" />
-    <TextBlock Text="{Binding PreviewTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
-   </DockPanel>
-   <ScrollViewer Height="210" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Background="#101318" AutomationProperties.Name="Selected model network">
+   <Grid Grid.Row="1" Margin="0,4,0,4">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="3*" MaxWidth="300" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+    <TextBlock Text="{Binding AncestryStatus}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding AncestryStatus}" VerticalAlignment="Center" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
+    <Viewbox Grid.Column="1" Stretch="Uniform" StretchDirection="DownOnly" Margin="8,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center">
+     <StackPanel Orientation="Horizontal">
+      <TextBlock Text="CE swap %" FontSize="9" Foreground="{StaticResource Workspace.TextSecondary}" Margin="0,0,4,0" VerticalAlignment="Center" ToolTip="CE swap frequency. Labels are upper percentage bounds; hover a color for its range." />
+      <ItemsControl ItemsSource="{Binding UsageBands}" AutomationProperties.Name="CE swap percentage legend">
+       <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+       <ItemsControl.ItemTemplate><DataTemplate>
+        <Border Background="{Binding Fill}" Padding="2,2" MinWidth="12" ToolTip="{Binding Description}">
+         <TextBlock Foreground="{Binding Foreground}" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center">
+          <TextBlock.Style><Style TargetType="TextBlock">
+           <Setter Property="Text" Value="{Binding UpperPercent, StringFormat={}{0:0.###}}" />
+           <Style.Triggers><DataTrigger Binding="{Binding UpperPercent}" Value="-1"><Setter Property="Text" Value="Prefix" /></DataTrigger></Style.Triggers>
+          </Style></TextBlock.Style>
+         </TextBlock>
+        </Border>
+       </DataTemplate></ItemsControl.ItemTemplate>
+      </ItemsControl>
+     </StackPanel>
+    </Viewbox>
+    <Slider Grid.Column="2" Minimum="0.25" Maximum="1.5" Value="{Binding Zoom}" Width="90" Margin="8,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Network zoom" ToolTip="Network zoom" />
+   </Grid>
+   <ScrollViewer x:Name="NetworkViewport" Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Background="#101318" AutomationProperties.Name="Selected model network">
     <controls:NetworkDiagram x:Name="AncestorNetwork" StaticNetwork="{Binding Network}" Usage="{Binding Usage}" Zoom="{Binding Zoom}" DisplayTransitionMilliseconds="0" />
    </ScrollViewer>
-   <WrapPanel Margin="0,6,0,0">
-    <TextBlock Text="CE swap frequency" FontSize="10" Foreground="{StaticResource Workspace.TextSecondary}" Margin="0,0,6,0" VerticalAlignment="Center" />
-    <ItemsControl ItemsSource="{Binding UsageBands}" AutomationProperties.Name="CE swap percentage legend">
-     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-     <ItemsControl.ItemTemplate><DataTemplate>
-      <Border Background="{Binding Fill}" Padding="3,2" MinWidth="24" ToolTip="{Binding Description}">
-       <TextBlock Text="{Binding Label}" Foreground="{Binding Foreground}" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" />
-      </Border>
-     </DataTemplate></ItemsControl.ItemTemplate>
-    </ItemsControl>
-   </WrapPanel>
-   <TextBlock Text="{Binding PreviewStatus}" Margin="0,5,0,4" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}" />
-   <TextBox Text="{Binding PreviewDetails, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontSize="11" Background="Transparent" BorderThickness="0" Padding="0"
+   <TextBlock Grid.Row="3" Text="{Binding PreviewStatus}" Style="{StaticResource InlineError}" Margin="0,4,0,0" Foreground="{StaticResource Workspace.TextSecondary}" />
+   <TextBox x:Name="NetworkSummary" Grid.Row="4" Text="{Binding PreviewSummary, Mode=OneWay}" ToolTip="{Binding PreviewDetails}" IsReadOnly="True" TextWrapping="NoWrap" HorizontalScrollBarVisibility="Hidden" FontSize="11" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,4,0,0"
             AutomationProperties.Name="Selected member identity and parent" />
-  </StackPanel>
- </StackPanel>
+  </Grid>
+ </Grid>
 </UserControl>

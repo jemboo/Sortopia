@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.ComponentModel;
 using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Windows;
@@ -85,6 +86,46 @@ public sealed class SnapshotMembersTests : IDisposable
             paths[generation] = store.GetPath(key.Reference);
         }
         return new(folder, paths, observed, tests, store.GetPath(testsKey.Reference));
+    }
+
+    [Fact]
+    public async Task Snapshot_file_columns_put_generation_second_and_metadata_last_and_keep_numeric_sorting()
+    {
+        var fixture = Create();
+        using var snapshots = new FileInspectorPageViewModel(() => { }, _ => null);
+        using var ordinary = new FileInspectorPageViewModel(() => { }, _ => null);
+        await snapshots.OpenRootAsync(Path.GetDirectoryName(fixture.Paths[4])!);
+        await ordinary.OpenRootAsync(fixture.Folder);
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            var page = new FileInspectorPage();
+            try
+            {
+                var grid = (DataGrid)page.FindName("FileList");
+                foreach (var model in new[] { snapshots, ordinary, snapshots })
+                {
+                    page.DataContext = model;
+                    page.Measure(new Size(1500, 900)); page.Arrange(new Rect(0, 0, 1500, 900)); page.UpdateLayout();
+                    var columns = grid.Columns.OrderBy(column => column.DisplayIndex).ToArray();
+                    Assert.Equal("Name", columns[0].Header);
+                    if (ReferenceEquals(model, snapshots))
+                    {
+                        Assert.Equal("GenerationCurrent", columns[1].Header);
+                        Assert.Equal(new[] { "Created", "Size" }, columns.TakeLast(2).Select(column => column.Header));
+                        Assert.Contains(columns.Skip(2).SkipLast(2), column => Equals(column.Header, "MutationMod"));
+                        grid.Items.SortDescriptions.Clear();
+                        grid.Items.SortDescriptions.Add(new(columns[1].SortMemberPath, ListSortDirection.Descending));
+                        Assert.Equal(new int?[] { 4, 2, 0 }, grid.Items.Cast<InspectorFile>().Select(row => row.GenerationCurrent));
+                    }
+                    else Assert.Equal(new[] { "Name", "Created", "Size" }, columns.Select(column => column.Header));
+                }
+            }
+            catch (Exception e) { failure = e; }
+            finally { page.DataContext = null; }
+        });
+        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
     [Theory]
@@ -503,6 +544,61 @@ public sealed class SnapshotMembersTests : IDisposable
                 }
             });
             Dispatcher.Run();
+        });
+        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    [Fact]
+    public async Task Network_viewport_uses_remaining_inspector_height_and_grows_when_the_window_grows()
+    {
+        var fixture = Create();
+        using var model = new FileInspectorPageViewModel(() => { }, _ => null);
+        await model.OpenFileAsync(fixture.Folder, fixture.Paths[4]);
+        await model.SnapshotMembers!.LoadAsync(); await model.SnapshotMembers.PendingPreview;
+        model.SnapshotMembers.Zoom = 1.5;
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            var view = new FileInspectorPage { DataContext = model };
+            try
+            {
+                const int width = 1440;
+                var snapshot = (SnapshotMembersView)view.FindName("SnapshotMembersPanel");
+                var network = (ScrollViewer)snapshot.FindName("NetworkViewport");
+                var summary = (TextBox)snapshot.FindName("NetworkSummary");
+                var details = (ScrollViewer)view.FindName("DetailsViewport");
+                void Layout(int height)
+                {
+                    view.Measure(new Size(width, height)); view.Arrange(new Rect(0, 0, width, height)); view.UpdateLayout();
+                    Assert.Equal(details.ViewportHeight, snapshot.ActualHeight, 1);
+                    Assert.True(summary.ActualHeight > 0);
+                    Assert.True(summary.TranslatePoint(new Point(), snapshot).Y >= network.TranslatePoint(new Point(0, network.ActualHeight), snapshot).Y);
+                    Assert.InRange(summary.TranslatePoint(new Point(0, summary.ActualHeight), snapshot).Y, snapshot.ActualHeight - 1, snapshot.ActualHeight + 1);
+                    Assert.InRange(summary.TranslatePoint(new Point(0, summary.ActualHeight), details).Y, details.ViewportHeight - 1, details.ViewportHeight + 1);
+                }
+                Layout(800);
+                var smallerHeight = network.ActualHeight;
+                var smallerViewport = network.ViewportHeight;
+                Assert.True(network.ScrollableHeight > 0); // The zoomed channels need scrolling in the shorter window.
+                Layout(1100);
+                Assert.Equal(smallerHeight + 300, network.ActualHeight, 1);
+                Assert.True(network.ViewportHeight >= smallerViewport + 299); // Scrollbars may also disappear as channels fit.
+                Assert.True(network.ViewportHeight > 210);
+                Assert.Equal(0, network.ScrollableHeight, 1); // All channels now fit without changing zoom.
+                Assert.Equal(1.5, model.SnapshotMembers.Zoom);
+                if (Environment.GetEnvironmentVariable("SORTOPIA_ANCESTRY_SCREENSHOT") is { Length: > 0 } output)
+                {
+                    var bitmap = new RenderTargetBitmap(width, 1100, 96, 96, PixelFormats.Pbgra32); bitmap.Render(view);
+                    var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                    using var file = File.Create(Path.ChangeExtension(output, "inspector-expanded.png")); encoder.Save(file);
+                }
+                Layout(800);
+                Assert.Equal(smallerHeight, network.ActualHeight, 1);
+                Assert.Equal(smallerViewport, network.ViewportHeight, 1);
+            }
+            catch (Exception e) { failure = e; }
+            finally { view.DataContext = null; }
         });
         thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
