@@ -6,6 +6,9 @@
   <ResourceDictionary>
    <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="/Sortopia.WPF;component/Styles/WorkspaceTheme.xaml" /></ResourceDictionary.MergedDictionaries>
    <BooleanToVisibilityConverter x:Key="VisibleWhen" />
+   <Style x:Key="SnapshotHeaderButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="FontSize" Value="11" /><Setter Property="Padding" Value="8,3" /><Setter Property="MinHeight" Value="26" />
+   </Style>
    <Style x:Key="MemberGrid" TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
     <Setter Property="AutoGenerateColumns" Value="False" /><Setter Property="IsReadOnly" Value="True" />
     <Setter Property="CanUserAddRows" Value="False" /><Setter Property="CanUserDeleteRows" Value="False" />
@@ -17,17 +20,24 @@
   </ResourceDictionary>
  </UserControl.Resources>
  <StackPanel>
-  <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
-  <WrapPanel Margin="0,8,0,4">
-   <Button x:Name="LoadMembersButton" Content="Load snapshot members" Command="{Binding LoadCommand}" Margin="0,0,8,4" />
-   <Button x:Name="ViewAncestorsButton" Content="View ancestors" Command="{Binding AncestorsCommand}" Margin="0,0,8,4" />
-   <Button Content="Cancel loading" Command="{Binding CancelCommand}" Margin="0,0,0,4" Visibility="{Binding IsBusy, Converter={StaticResource VisibleWhen}}" />
-  </WrapPanel>
-  <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
+  <Grid Margin="0,0,0,6">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+   <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" VerticalAlignment="Center" Margin="0,0,8,0" />
+   <StackPanel Grid.Column="1" Orientation="Horizontal">
+    <Button x:Name="LoadMembersButton" Content="Load snapshot members" Command="{Binding LoadCommand}" Style="{StaticResource SnapshotHeaderButton}" Margin="0,0,6,0" />
+    <Button x:Name="ViewAncestorsButton" Content="View ancestors" Command="{Binding AncestorsCommand}" Style="{StaticResource SnapshotHeaderButton}" />
+    <Button Content="Cancel" Command="{Binding CancelCommand}" Style="{StaticResource SnapshotHeaderButton}" Margin="6,0,0,0" AutomationProperties.Name="Cancel snapshot loading" Visibility="{Binding IsBusy, Converter={StaticResource VisibleWhen}}" />
+   </StackPanel>
+  </Grid>
+  <Grid Margin="0,0,0,6">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+   <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}" FontSize="11" VerticalAlignment="Center" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
+   <ComboBox x:Name="PoolSelector" Grid.Column="1" ItemsSource="{Binding Pools}" SelectedItem="{Binding SelectedPool}" DisplayMemberPath="Label"
+             AutomationProperties.Name="Snapshot pool" Width="160" MinHeight="26" FontSize="12" Padding="8,3" Margin="8,0,0,0"
+             Visibility="{Binding HasSnapshot, Converter={StaticResource VisibleWhen}}" />
+  </Grid>
   <TextBlock Text="{Binding Error}" Style="{StaticResource InlineError}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
   <StackPanel Visibility="{Binding HasSnapshot, Converter={StaticResource VisibleWhen}}">
-   <ComboBox x:Name="PoolSelector" ItemsSource="{Binding Pools}" SelectedItem="{Binding SelectedPool}" DisplayMemberPath="Label"
-             AutomationProperties.Name="Snapshot pool" Margin="0,8,0,8" />
    <Grid x:Name="MemberOverview" Height="280">
     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
    <TabControl x:Name="MemberTabs" SelectedIndex="{Binding SelectedTab}" Background="Transparent" Foreground="{StaticResource Workspace.TextPrimary}">
@@ -53,28 +63,39 @@
      </Grid>
     </TabItem>
     <TabItem Header="Ancestors">
-     <DataGrid x:Name="AncestorsGrid" Style="{StaticResource MemberGrid}" ItemsSource="{Binding Lineage}" SelectedItem="{Binding SelectedAncestor}"
+     <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+      <DockPanel Margin="0,0,0,4" Visibility="{Binding HasAncestorFilter, Converter={StaticResource VisibleWhen}}">
+       <Button x:Name="ShowAllAncestorsButton" DockPanel.Dock="Right" Content="Show all" Command="{Binding ShowAllAncestorsCommand}" Margin="8,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Show all ancestors" />
+       <TextBlock Text="{Binding AncestorFilterSummary}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
+      </DockPanel>
+     <DataGrid x:Name="AncestorsGrid" Grid.Row="1" Style="{StaticResource MemberGrid}" ItemsSource="{Binding VisibleAncestors}" SelectedItem="{Binding SelectedAncestor}"
                CanUserSortColumns="False" AutomationProperties.Name="Ancestry from previous snapshot">
       <DataGrid.Columns>
        <DataGridTextColumn Header="#" Binding="{Binding Number}" Width="40" />
        <DataGridTextColumn Header="Relationship" Binding="{Binding Role}" Width="170" />
        <DataGridTextColumn Header="Member" Binding="{Binding ShortId}" Width="90" />
        <DataGridTextColumn Header="Born" Binding="{Binding Born}" Width="60" />
+       <DataGridTextColumn Header="CEs" Binding="{Binding CeCount}" Width="60" />
+       <DataGridTextColumn Header="Stages" Binding="{Binding StageCount}" Width="65" />
+       <DataGridTextColumn Header="Unsorted" Binding="{Binding UnsortedCount}" Width="75" />
        <DataGridTextColumn Header="Birth mutation" Binding="{Binding BirthMutationIndex, TargetNullValue=—}" Width="110" />
       </DataGrid.Columns>
      </DataGrid>
+     </Grid>
     </TabItem>
    </TabControl>
     <Grid Grid.Column="2">
-     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-     <TextBlock Text="Pool members" FontWeight="SemiBold" Margin="0,0,0,6" />
+     <!-- Reserve the same caption space for both tabs so the lattice does not resize or move. -->
+     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="44" /></Grid.RowDefinitions>
+     <TextBlock Text="{Binding PlotTitle}" FontWeight="SemiBold" Margin="0,0,0,6" TextTrimming="CharacterEllipsis" ToolTip="{Binding PlotTitle}" />
      <Border Grid.Row="1" Background="{StaticResource Workspace.SurfaceRaised}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="4">
-      <controls:EvolutionPlot x:Name="MembersPlot" Visits="{Binding MemberPlot}" SelectedPosition="{Binding SelectedMemberPosition}"
-                              SelectPointCommand="{Binding SelectMemberPointCommand}" ShowCurrent="False"
-                              EmptyMessage="This pool has no members."
-                              AutomationProperties.Name="Snapshot pool members, CE count horizontally and stage count vertically" />
+      <controls:EvolutionPlot x:Name="MembersPlot" Visits="{Binding Plot}" AllBufferBounds="{Binding PlotBounds}" SelectedPosition="{Binding SelectedPlotPosition}"
+                              SelectPointCommand="{Binding SelectPlotPointCommand}" ShowCurrent="False"
+                              EmptyMessage="{Binding PlotEmptyMessage}"
+                              AutomationProperties.Name="Snapshot members or ancestors, evaluated CE count horizontally and stage count vertically" />
      </Border>
-     <TextBlock Grid.Row="2" Text="{Binding MemberPlotSelection}" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0" />
+     <TextBlock Grid.Row="2" Text="{Binding PlotSelection}" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding PlotSelection}" Margin="0,4,0,0" />
     </Grid>
    </Grid>
    <TextBlock Text="{Binding AncestryStatus}" Margin="0,6,0,10" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
@@ -83,8 +104,19 @@
     <TextBlock Text="{Binding PreviewTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
    </DockPanel>
    <ScrollViewer Height="210" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Background="#101318" AutomationProperties.Name="Selected model network">
-    <controls:NetworkDiagram x:Name="AncestorNetwork" StaticNetwork="{Binding Network}" Zoom="{Binding Zoom}" DisplayTransitionMilliseconds="0" />
+    <controls:NetworkDiagram x:Name="AncestorNetwork" StaticNetwork="{Binding Network}" Usage="{Binding Usage}" Zoom="{Binding Zoom}" DisplayTransitionMilliseconds="0" />
    </ScrollViewer>
+   <WrapPanel Margin="0,6,0,0">
+    <TextBlock Text="CE swap frequency" FontSize="10" Foreground="{StaticResource Workspace.TextSecondary}" Margin="0,0,6,0" VerticalAlignment="Center" />
+    <ItemsControl ItemsSource="{Binding UsageBands}" AutomationProperties.Name="CE swap percentage legend">
+     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+     <ItemsControl.ItemTemplate><DataTemplate>
+      <Border Background="{Binding Fill}" Padding="3,2" MinWidth="24" ToolTip="{Binding Description}">
+       <TextBlock Text="{Binding Label}" Foreground="{Binding Foreground}" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" />
+      </Border>
+     </DataTemplate></ItemsControl.ItemTemplate>
+    </ItemsControl>
+   </WrapPanel>
    <TextBlock Text="{Binding PreviewStatus}" Margin="0,5,0,4" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}" />
    <TextBox Text="{Binding PreviewDetails, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontSize="11" Background="Transparent" BorderThickness="0" Padding="0"
             AutomationProperties.Name="Selected member identity and parent" />

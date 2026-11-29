@@ -12,6 +12,7 @@ open Sortopia.Core.Serialization
 open Sortopia.Runs
 open Sortopia.Functions
 open Sortopia.Evaluation.Sgd
+open Sortopia.Sorting.Inputs
 
 type dataFileInspection = { Kind: string; Description: string; Json: string }
 type dataFileQuery = { DataType: sortopiaDataType; Parameters: parameterBinding list }
@@ -110,6 +111,28 @@ module FileInspection =
         | Ok { Value = sortopiaStorageData.SorterPoolSet snapshot } -> snapshot
         | Ok _ -> invalidOp "Expected a pool snapshot."
         | Error message -> invalidOp message
+
+    /// Resolve the exact test input saved in the snapshot identity, without run metadata
+    /// or a search that could select tests from a different parameter sweep.
+    let loadPoolTests path (snapshot: sorterPoolSet) (token: CancellationToken) =
+        let path = Path.GetFullPath path
+        let header = (DataEnvelope.readHeader path token).Envelope
+        if header.Kind <> "SorterPoolSet" then invalidArg "path" "Select a SorterPoolSet snapshot."
+        let reference =
+            DataEnvelope.dependencies header
+            |> List.filter (fun reference -> reference.DataType = sortopiaDataType.SortableTests "")
+            |> function
+                | [reference] -> reference
+                | _ -> invalidOp "The snapshot does not identify a unique saved test input for recomputation."
+        let project = path |> Path.GetDirectoryName |> Path.GetDirectoryName |> Path.GetDirectoryName |> Path.GetDirectoryName
+        let store = SortopiaFileDb(project, UMX.tag header.ProjectId)
+        match (store :> ISortopiaDb).Load(reference, token) with
+        | Ok { Value = sortopiaStorageData.SortableTests tests } ->
+            if SortableTests.getId tests <> snapshot.TestsId then
+                invalidOp "The saved test input does not match the snapshot's test ID."
+            StandardSgd.prepareTests token tests
+        | Ok _ -> invalidOp "Expected saved sortable test inputs."
+        | Error message -> invalidOp $"Cannot load snapshot test inputs for recomputation: {message}"
 
     /// Saved query values and dependency identity suffice even when run metadata
     /// has been removed. Never search for an ancestor in another parameter sweep.

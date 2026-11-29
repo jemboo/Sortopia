@@ -97,7 +97,11 @@
                     <StackPanel>
                         <TextBlock x:Name="KindHeading" Text="{Binding Kind}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"
                                    Visibility="{Binding ShowKindHeading, Converter={StaticResource BoolVisibility}}" />
-                        <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}" Margin="0,8,0,14" />
+                        <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}" Margin="0,8,0,14">
+                            <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                                <DataTrigger Binding="{Binding HasSnapshotMembers}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                            </Style.Triggers></Style></TextBlock.Style>
+                        </TextBlock>
                         <Border Visibility="{Binding HasSnapshotMembers, Converter={StaticResource BoolVisibility}}" Margin="0,0,0,18">
                             <local:SnapshotMembersView x:Name="SnapshotMembersPanel" DataContext="{Binding SnapshotMembers}" />
                         </Border>
