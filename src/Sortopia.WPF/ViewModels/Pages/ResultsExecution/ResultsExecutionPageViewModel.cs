@@ -104,6 +104,7 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
     {
         this.inspectHistory = inspectHistory;
         OpenEvolutionHistoryCommand = new RelayCommand(async () => await OpenEvolutionHistoryAsync(), () => CanOpenEvolutionHistory);
+        OpenSnapshotCommand = new RelayCommand(async () => await OpenSnapshotAsync(), () => CanOpenEvolutionHistory);
         this.openRun = openRun;
         OpenRunCommand = new RelayCommand(async () =>
         {
@@ -178,6 +179,7 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
             if (SetProperty(ref selectedFile, value))
             {
                 OpenEvolutionHistoryCommand.RaiseCanExecuteChanged();
+                OpenSnapshotCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -192,6 +194,7 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
         }
     }
     public RelayCommand OpenEvolutionHistoryCommand { get; }
+    public RelayCommand OpenSnapshotCommand { get; }
     private bool CanOpenEvolutionHistory => !IsBusy && inspectHistory is not null
         && SelectedFile?.Parameters?.Sgd is not null && Rows.Contains(SelectedFile);
     public string[] ParameterColumns { get => parameterColumns; private set { if (!parameterColumns.SequenceEqual(value)) SetProperty(ref parameterColumns, value); } }
@@ -286,6 +289,32 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
         });
     }
     public Task UpdateProgressAsync() => !IsBusy ? WorkAsync(token => ReadProgressAsync(Rows.ToArray(), token)) : Task.CompletedTask;
+    public Task OpenSnapshotAsync()
+    {
+        if (!CanOpenEvolutionHistory) return Task.CompletedTask;
+        var parameterPath = SelectedFile!.Path;
+        var project = RunParameterFiles.projectFolder(Folder);
+        return WorkAsync(async token =>
+        {
+            Status = "Finding the latest saved snapshot…";
+            var path = await Task.Run(() =>
+            {
+                var item = RunParameterFiles.loadFile(parameterPath);
+                var store = new SortopiaFileDb(project, item.ProjectId);
+                foreach (var (_, key) in RunOutputFiles.samples(item).Snapshots.Reverse())
+                {
+                    token.ThrowIfCancellationRequested();
+                    var candidate = store.GetPath(key.Reference);
+                    if (File.Exists(candidate)) return candidate;
+                }
+                return null;
+            }, token);
+            token.ThrowIfCancellationRequested();
+            if (path is null) { Status = "No permanent snapshot has been saved for the selected file yet."; return; }
+            await inspectHistory!(project, path);
+            Status = "Opened the latest saved snapshot in the File inspector. Choose Load snapshot members to explore its ancestry.";
+        });
+    }
     private async Task ReadProgressAsync(IEnumerable<WorkItemStatusRow> selectedRows, CancellationToken token)
     {
         var project = RunParameterFiles.projectFolder(Folder);
@@ -470,6 +499,7 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
         if (changingSelection) return;
         OpenRunCommand?.RaiseCanExecuteChanged();
         OpenEvolutionHistoryCommand?.RaiseCanExecuteChanged();
+        OpenSnapshotCommand?.RaiseCanExecuteChanged();
         foreach (var property in new[] { nameof(IsBusy), nameof(CanChooseRun), nameof(CanExecuteCommandLine), nameof(CanExportReports), nameof(FileCount), nameof(SelectedCount), nameof(SelectionSummary), nameof(CommandLine), nameof(HasSnapshotProgress), nameof(SnapshotProgressSummary), nameof(SnapshotProgressPercent) }) OnPropertyChanged(property);
         foreach (var command in new[] { BrowseCommand, RefreshCommand, ValidateFullyCommand, ExecuteCommandLineCommand, UpdateProgressCommand, ExportReportsCommand, SelectAllCommand, SelectPendingCommand, ClearSelectionCommand, CancelCommand }) command?.RaiseCanExecuteChanged();
     }

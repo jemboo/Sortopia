@@ -205,7 +205,7 @@ module StandardSgd =
         { Configuration = initialConfiguration settings; SourceId = %models.Id; TestsId = %(SortableTests.getId tests)
           RawCeLength = int models.RawCeLength; Seeds = seeds }
 
-    let private evolve (observe: sorterPoolSet -> unit) (options: ParallelOptions) settings mutator (snapshot: sorterPoolSet) tests =
+    let private evolve (snapshotGenerations: Set<int>) (observe: sorterPoolSet -> unit) (options: ParallelOptions) settings mutator (snapshot: sorterPoolSet) tests =
         validateSettings settings
         options.CancellationToken.ThrowIfCancellationRequested()
         SorterPoolSet.validate snapshot |> ignore
@@ -214,16 +214,32 @@ module StandardSgd =
            || snapshot.Pools |> Array.exists (fun pool -> pool.Members.Length > settings.SortersPerPool
                                                          || pool.Members |> Array.exists (fun memberValue -> memberValue.MutationMod <> settings.MutationMod)) then
             invalidArg "snapshot" "The checkpoint does not match this run's target, tests or pool settings."
+        for pool in snapshot.Pools do
+            match pool.Genealogy with
+            | Some genealogy when genealogy.MutatorId <> SorterModelMutator.getId mutator ->
+                invalidArg "mutator" "The checkpoint genealogy requires its original mutator configuration."
+            | _ -> ()
+        let testsId = snapshot.TestsId
+        let startGeneration = snapshot.Generation
         let evaluationTests = prepareTests options.CancellationToken tests
         let mutable pools = (SorterPoolSet.toV1 snapshot).Pools
+        let mutable reported = snapshot
         let report generation =
             options.CancellationToken.ThrowIfCancellationRequested()
-            observe { Generation = generation; TestsId = SortableTests.getId tests; Pools = pools }
-        report snapshot.Generation
-        for generation in snapshot.Generation .. settings.Generations - 1 do
+            reported <- { Generation = generation; TestsId = SortableTests.getId tests; Pools = pools }
+            observe reported
+            // The saved snapshot describes the interval just completed. Only the
+            // subsequent evolving state starts a new interval at this boundary.
+            if snapshotGenerations.Contains generation && generation < settings.Generations then
+                pools <- pools |> Array.map (SorterPoolGenealogy.start generation testsId mutator settings.MutationMod)
+        report startGeneration
+        for generation in startGeneration .. settings.Generations - 1 do
             options.CancellationToken.ThrowIfCancellationRequested()
             let adjust = generation % settings.AdjustCeLengthFrequency = 0
             pools <- pools |> Array.map (fun pool ->
+                // Legacy checkpoints can anchor new history, but cannot invent
+                // ancestry for generations before tracking was introduced.
+                let pool = if pool.Genealogy.IsSome then pool else SorterPoolGenealogy.start generation testsId mutator settings.MutationMod pool
                 let parents = pool.Members |> Array.sortBy _.Id
                 let childMembers = Array.zeroCreate (parents.Length * settings.ChildrenPerParent)
                 for offset in 0 .. evaluationBatchSize .. childMembers.Length - 1 do
@@ -241,7 +257,7 @@ module StandardSgd =
                         let parent = parents[childIndex / settings.ChildrenPerParent]
                         let cursor = parent.MutationIndex + childIndex % settings.ChildrenPerParent
                         childMembers[childIndex] <- {
-                            Id = identity [box parent.Id; box cursor; box (SorterModelMutator.getId mutator)] |> UMX.tag<sorterPoolMemberId>
+                            Id = SorterPoolGenealogy.makeMemberId parent.Id cursor (SorterModelMutator.getId mutator)
                             Model = childModels[index]; MutationIndex = 0; MutationMod = parent.MutationMod; Birthday = generation
                             ParentId = Some parent.Id; Evaluation = evaluations[index] }
                 let retained = parents |> Array.sortBy (fun m -> score settings m, m.Id) |> Array.truncate settings.RetainedParentsPerPool
@@ -250,17 +266,30 @@ module StandardSgd =
                     if adjust then
                         reevaluateRetained options evaluationTests pool.RawCeLength retained
                     else retained
-                { pool with Members = Array.append retained childMembers }
-                |> (if adjust then adjustCeLength settings.SortedFraction else id)
-                |> prune settings)
+                let selected =
+                    { pool with Members = Array.append retained childMembers }
+                    |> (if adjust then adjustCeLength settings.SortedFraction else id)
+                    |> prune settings
+                let survivors = System.Collections.Generic.HashSet<_>(selected.Members |> Array.map _.Id)
+                let births = ResizeArray<sorterPoolBirth>()
+                for index = 0 to childMembers.Length - 1 do
+                    let child = childMembers[index]
+                    if survivors.Contains child.Id then
+                        let parent = parents[index / settings.ChildrenPerParent]
+                        births.Add { Id = child.Id; ParentId = parent.Id; Birthday = child.Birthday
+                                     BirthMutationIndex = parent.MutationIndex + index % settings.ChildrenPerParent }
+                SorterPoolGenealogy.retain (births.ToArray()) selected)
             report (generation + 1)
         options.CancellationToken.ThrowIfCancellationRequested()
-        { Generation = settings.Generations; TestsId = SortableTests.getId tests; Pools = pools }
-        |> SorterPoolSet.validate
+        SorterPoolSet.validate reported
 
     /// Continue from a complete population checkpoint without selecting or evaluating new seeds.
     let resumeObserved observe options settings mutator snapshot tests =
-        evolve observe options settings mutator snapshot tests
+        evolve Set.empty observe options settings mutator snapshot tests
+
+    /// Permanent snapshot boundaries rebase history; temporary checkpoints do not.
+    let resumeObservedWithSnapshots snapshotGenerations observe options settings mutator snapshot tests =
+        evolve snapshotGenerations observe options settings mutator snapshot tests
 
     /// Explicitly reconstruct detail for one selected member against the original
     /// inputs. This never changes or retains detail in the evolving population.
@@ -287,7 +316,7 @@ module StandardSgd =
             invalidOp "Reconstructed comparator detail does not match the saved evaluation."
         detail
 
-    let runObservedPrepared observe (options: ParallelOptions) settings mutator (initial: preparedSgdPopulation) tests =
+    let runObservedPreparedWithSnapshots snapshotGenerations observe (options: ParallelOptions) settings mutator (initial: preparedSgdPopulation) tests =
         validateSettings settings
         options.CancellationToken.ThrowIfCancellationRequested()
         if initial.Configuration <> initialConfiguration settings || initial.TestsId <> %(SortableTests.getId tests) then
@@ -300,12 +329,19 @@ module StandardSgd =
             let members = seeds |> Array.map (fun (model, evaluation) -> {
                 Id = identity [box poolId; box (SorterModel.getId model)] |> UMX.tag<sorterPoolMemberId>
                 Model = model; MutationIndex = 0; MutationMod = settings.MutationMod; Birthday = 0; ParentId = None; Evaluation = evaluation })
-            { Id = poolId; RawCeLength = initial.RawCeLength; Members = members })
-        evolve observe options settings mutator { Generation = 0; TestsId = SortableTests.getId tests; Pools = pools } tests
+            { Id = poolId; RawCeLength = initial.RawCeLength; Members = members; Genealogy = None }
+            |> SorterPoolGenealogy.start 0 (SortableTests.getId tests) mutator settings.MutationMod)
+        evolve snapshotGenerations observe options settings mutator { Generation = 0; TestsId = SortableTests.getId tests; Pools = pools } tests
 
-    let runObserved observe (options: ParallelOptions) settings mutator models tests =
+    let runObservedPrepared observe options settings mutator initial tests =
+        runObservedPreparedWithSnapshots Set.empty observe options settings mutator initial tests
+
+    let runObservedWithSnapshots snapshotGenerations observe (options: ParallelOptions) settings mutator models tests =
         let evaluationTests = prepareTests options.CancellationToken tests
         let initial = prepareInitialPopulation options settings models evaluationTests
-        runObservedPrepared observe options settings mutator initial evaluationTests
+        runObservedPreparedWithSnapshots snapshotGenerations observe options settings mutator initial evaluationTests
+
+    let runObserved observe (options: ParallelOptions) settings mutator models tests =
+        runObservedWithSnapshots Set.empty observe options settings mutator models tests
 
     let run options settings mutator models tests = runObserved ignore options settings mutator models tests

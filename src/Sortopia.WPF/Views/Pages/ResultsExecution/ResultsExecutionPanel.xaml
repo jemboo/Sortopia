@@ -58,6 +58,7 @@
    <Button x:Name="OpenRunButton" Content="Open run in workspace" Command="{Binding OpenRunCommand}" Margin="0,0,8,6" />
    <Button x:Name="UpdateProgressButton" Content="Update progress" Command="{Binding UpdateProgressCommand}" Margin="0,0,8,6" />
    <Button x:Name="OpenEvolutionHistoryButton" Content="View evolution histograms" Command="{Binding OpenEvolutionHistoryCommand}" Margin="0,0,8,6" />
+   <Button x:Name="OpenSnapshotButton" Content="View snapshot members" Command="{Binding OpenSnapshotCommand}" Margin="0,0,8,6" />
    <Button x:Name="ExportReportsButton" Content="Export CSV reports" Command="{Binding ExportReportsCommand}" Margin="0,0,8,6" />
    <Button Content="Check all" Command="{Binding SelectAllCommand}" Margin="0,0,8,6" />
    <Button Content="Check pending" Command="{Binding SelectPendingCommand}" Margin="0,0,8,6" />

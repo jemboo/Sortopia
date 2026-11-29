@@ -144,7 +144,7 @@ module StandardSgdTests =
         let shorter = memberFor "shorter" network
         let tooLong = memberFor "too-long" (Array.append [|ce.create 0 0; ce.create 1 1|] network)
         let unsorted = memberFor "unsorted" [|ce.create 0 1|]
-        let pool: sorterPool = { Id = UMX.tag (guid "boundary-pool"); RawCeLength = 20; Members = [|boundaryA; boundaryB|] }
+        let pool: sorterPool = { Id = UMX.tag (guid "boundary-pool"); RawCeLength = 20; Members = [|boundaryA; boundaryB|]; Genealogy = None }
         let limits = { settings with SortersPerPool = 2; RetainedParentsPerPool = 2; DistinctSorterHashes = true }
         let adjusted = StandardSgd.adjustCeLength 1.0 pool
         Assert.Equal(5, adjusted.RawCeLength)
@@ -248,7 +248,7 @@ module StandardSgdTests =
     let ``SGD final state round trips all models evaluations and mutation cursors`` () =
         let value = run { settings with RetainedParentsPerPool = 0 } (models prefix suffix) (inputs prefix)
         let dto = SorterPoolSetDto.fromDomain value
-        Assert.Equal(2, dto.Version)
+        Assert.Equal(3, dto.Version)
         for pool, savedPool in Array.zip value.Pools dto.Pools do
             Assert.Equal(%pool.Id, savedPool.Id)
             for memberValue, savedMember in Array.zip pool.Members savedPool.Members do
@@ -390,7 +390,7 @@ module StandardSgdTests =
                         { Id = UMX.tag (guid "reuse-parent"); Model = model; Evaluation = saved
                           MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None }
                     let snapshot = { Generation = 1; TestsId = SortableTests.getId tests
-                                     Pools = [|{ Id = UMX.tag (guid "reuse-pool"); RawCeLength = rawLimit; Members = [|parent|] }|] }
+                                     Pools = [|{ Id = UMX.tag (guid "reuse-pool"); RawCeLength = rawLimit; Members = [|parent|]; Genealogy = None }|] }
                     let configuration = { settings with Generations = 2; SortersPerPool = 1; RetainedParentsPerPool = 1
                                                         AdjustCeLengthFrequency = 1; DistinctSorterHashes = true
                                                         SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount }
@@ -431,7 +431,7 @@ module StandardSgdTests =
                 { Id = UMX.tag (guid "detail-member"); Model = model; Evaluation = SorterEval.toV1 expected
                   MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None }
             let compact = { Generation = 0; TestsId = SortableTests.getId tests
-                            Pools = [|{ Id = UMX.tag (guid "detail-pool"); RawCeLength = 0; Members = [|memberValue|] }|] }
+                            Pools = [|{ Id = UMX.tag (guid "detail-pool"); RawCeLength = 0; Members = [|memberValue|]; Genealogy = None }|] }
             let dto = SorterPoolSetDto.fromDomain compact
             let oldMember = { dto.Pools[0].Members[0] with Evaluation = SorterEvalDto.fromDomain expected }
             let oldDto = { dto with Pools = [|{ dto.Pools[0] with Members = [|oldMember|] }|] }

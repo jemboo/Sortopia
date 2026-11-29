@@ -11,6 +11,7 @@ open FSharp.UMX
 open Sortopia.Core.Serialization
 open Sortopia.Runs
 open Sortopia.Functions
+open Sortopia.Evaluation.Sgd
 
 type dataFileInspection = { Kind: string; Description: string; Json: string }
 type dataFileQuery = { DataType: sortopiaDataType; Parameters: parameterBinding list }
@@ -92,6 +93,45 @@ module FileInspection =
         | Ok { Value = sortopiaStorageData.SorterPoolSummarySet summary } -> summary
         | Ok _ -> invalidOp "Expected a pool summary set."
         | Error message -> invalidOp message
+
+    /// Explicit population reads use the same checksum and identity checks as execution.
+    let loadPoolSnapshot path (token: CancellationToken) =
+        let path = Path.GetFullPath path
+        let header = (DataEnvelope.readHeader path token).Envelope
+        if header.Kind <> "SorterPoolSet" then invalidArg "path" "Select a SorterPoolSet snapshot."
+        let reference =
+            { ProjectId = UMX.tag header.ProjectId; Id = UMX.tag header.Id; QueryId = UMX.tag header.QueryId
+              Phase = RunExecutionPhase.fromIsSetup header.IsSetup; DataType = sortopiaDataType.SorterPoolSet header.Label }
+        let project = path |> Path.GetDirectoryName |> Path.GetDirectoryName |> Path.GetDirectoryName |> Path.GetDirectoryName
+        let store = SortopiaFileDb(project, reference.ProjectId)
+        if not (String.Equals(store.GetPath reference, path, StringComparison.OrdinalIgnoreCase)) then
+            invalidArg "path" "The snapshot filename and folder must match its stored identity."
+        match (store :> ISortopiaDb).Load(reference, token) with
+        | Ok { Value = sortopiaStorageData.SorterPoolSet snapshot } -> snapshot
+        | Ok _ -> invalidOp "Expected a pool snapshot."
+        | Error message -> invalidOp message
+
+    /// Saved query values and dependency identity suffice even when run metadata
+    /// has been removed. Never search for an ancestor in another parameter sweep.
+    let loadPoolLineage path (snapshot: sorterPoolSet) poolIndex memberId (token: CancellationToken) =
+        token.ThrowIfCancellationRequested()
+        if poolIndex < 0 || poolIndex >= snapshot.Pools.Length then invalidArg "poolIndex" "Unknown pool."
+        let genealogy = snapshot.Pools[poolIndex].Genealogy
+                        |> Option.defaultWith (fun () -> invalidOp "This snapshot was saved without genealogy.")
+        if genealogy.BaseGeneration = snapshot.Generation then invalidOp "This is the initial snapshot; there is no earlier interval."
+        let header = (DataEnvelope.readHeader path token).Envelope
+        let parameters = (readDataQuery path token).Parameters |> parameterSet.fromBindings
+        if header.Kind <> "SorterPoolSet" || parameters.TryFind ParamKeys.generationCurrentKey <> Some snapshot.Generation then
+            invalidArg "snapshot" "The selected snapshot does not match its saved file."
+        let key = DataKey.withQueryBinding header.QueryBytes header.IdentityBytes
+                      (ParameterBinding.create ParamKeys.generationCurrentKey genealogy.BaseGeneration)
+        let project = path |> Path.GetFullPath |> Path.GetDirectoryName |> Path.GetDirectoryName |> Path.GetDirectoryName |> Path.GetDirectoryName
+        let previousPath = SortopiaFileDb(project, UMX.tag header.ProjectId).GetPath key.Reference
+        if not (File.Exists previousPath) then
+            raise (FileNotFoundException($"Previous snapshot at generation {genealogy.BaseGeneration} is missing.", previousPath))
+        let previous = loadPoolSnapshot previousPath token
+        let mutator = SgdFunctions.snapshotMutator parameters snapshot
+        SorterPoolGenealogy.reconstructLineageWithCancellation token mutator previous snapshot poolIndex memberId
 
     let inspectPrepared path (token: CancellationToken) =
         use stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)

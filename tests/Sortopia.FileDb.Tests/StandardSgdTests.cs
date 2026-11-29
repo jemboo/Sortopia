@@ -1,9 +1,14 @@
 using Microsoft.FSharp.Collections;
 using Microsoft.FSharp.Core;
+using Sortopia.Core;
+using Sortopia.Core.Serialization;
 using Sortopia.Evaluation;
+using Sortopia.Evaluation.Sgd;
 using Sortopia.FileDb;
 using Sortopia.Functions;
 using Sortopia.Models.Sorting;
+using Sortopia.Models.Sorting.Simple;
+using Sortopia.Models.Sorting.Serialization;
 using Sortopia.Runs;
 using Sortopia.Sorting.Catalog;
 using Sortopia.Workspaces;
@@ -99,10 +104,19 @@ public sealed partial class PreparedExecutionTests
         Assert.Equal(3, pools.Generation);
         Assert.Single(pools.Pools);
         Assert.InRange(pools.Pools[0].Members.Length, 1, 2);
+        Assert.Equal(0, pools.Pools[0].Genealogy.Value.BaseGeneration);
+        var initial = RunOutputFiles.loadSnapshot(folder, item, 0, Token);
+        var mutation = sorterModelMutator.NewSimple(msrs
+            ? SimpleSorterModelMutator.getMsrsModelMutator(rngFactory.LcgFactory, true, 0.035, 4.001, 1.15, 1.75, mutatorVariant.V2)
+            : SimpleSorterModelMutator.getMsuf4ModelMutator(8, rngFactory.LcgFactory, true, 0.020, 0.035, 4.001, 1.15, 1.75, mutatorVariant.V2));
         Assert.All(pools.Pools[0].Members, member => {
             var simple = Assert.IsType<sorterModel.Simple>(member.Model).Item;
             Assert.True(msrs ? simple.IsMsrs : simple.IsMsuf4);
             Assert.NotNull(member.Evaluation);
+            var lineage = SorterPoolGenealogy.reconstructLineage(mutation, initial, pools, 0, member.Id);
+            Assert.Equal(member.Id, lineage[^1].Id);
+            Assert.Equal(MessagePackSetup.serialize(SorterModelDto.fromDomain(member.Model)),
+                MessagePackSetup.serialize(SorterModelDto.fromDomain(lineage[^1].Model)));
         });
         var poolsBytes = File.ReadAllBytes(store.GetPath(poolsOutput.Reference));
         var retry = RunParameterExecution.executeFolder(parameters, null!, null!, Token); Completed(retry);

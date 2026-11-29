@@ -12,6 +12,9 @@ open Sortopia.Sorting.Catalog
 
 type internal decodedQueryKey = {
     ProjectId: Guid<projectId>
+    Database: string
+    FunctionName: string
+    FunctionVersion: string
     Phase: runExecutionPhase
     DataType: sortopiaDataType
     Parameters: parameterBinding list
@@ -143,4 +146,17 @@ module DataKey =
         let parameters = parameterSet.fromBindings bindings
         let canonical = create projectId database setup functionName version dataType (bindings |> List.map _.KeyName) parameters []
         if canonical.QueryBytes <> bytes then invalidOp "Stored query metadata is not canonical."
-        { ProjectId = projectId; Phase = RunExecutionPhase.fromIsSetup setup; DataType = dataType; Parameters = bindings }
+        { ProjectId = projectId; Database = database; FunctionName = functionName; FunctionVersion = version
+          Phase = RunExecutionPhase.fromIsSetup setup; DataType = dataType; Parameters = bindings }
+
+    /// Change one query binding while retaining the exact dependency identity.
+    let internal withQueryBinding (queryBytes: byte array) (identityBytes: byte array) binding =
+        if identityBytes.Length < queryBytes.Length || not (identityBytes.AsSpan(0, queryBytes.Length).SequenceEqual(queryBytes)) then
+            invalidArg "identityBytes" "Stored identity does not start with its query."
+        let query = readQuery queryBytes
+        let parameters = (parameterSet.fromBindings query.Parameters).WithBinding binding
+        let key = create query.ProjectId query.Database (query.Phase = runExecutionPhase.Setup)
+                      query.FunctionName query.FunctionVersion query.DataType
+                      (parameters.ParamMap |> Map.toList |> List.map fst) parameters []
+        let identity = Array.append key.queryBytes identityBytes[queryBytes.Length..]
+        { key with identityBytes = identity; reference = { key.reference with Id = hashId identity } }

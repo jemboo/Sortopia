@@ -115,7 +115,7 @@ public sealed record InspectorReference(string Label, string FullPath, bool Exis
 
 internal sealed record InspectionReport(string Kind, string Description, IReadOnlyList<InspectionNode> Details,
     IReadOnlyList<InspectorReference> References, sorterPoolSummarySet? PoolSummary = null, string Error = "", SummaryHistorySource? HistorySource = null,
-    bool SummaryOnly = false)
+    bool SummaryOnly = false, bool PoolSnapshot = false)
 {
     private static string Label(string name) => name switch
     {
@@ -241,7 +241,8 @@ internal sealed record InspectionReport(string Kind, string Description, IReadOn
                 ? FileInspection.loadPoolSummary(path, token) : null;
             return new(data.Kind, summary is null ? data.Description
                 : "Saved pool histograms for the generations in this file. Select a population and generation, or play the sequence. Payload identity, checksum and summary contents validated.",
-                DecodeDetails(data.Json), [], summary, SummaryOnly: summary is not null);
+                DecodeDetails(data.Json), [], summary, SummaryOnly: summary is not null,
+                PoolSnapshot: category.Equals("SorterPoolSet", StringComparison.OrdinalIgnoreCase));
         }
         var config = WorkspaceFileInspection.inspectConfiguration(root, path, token);
         var description = config.Description + (config.References.Length > 200 ? $" Showing the first 200 of {config.References.Length:N0} referenced-file links; browse the child folder for the rest." : "");

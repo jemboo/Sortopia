@@ -128,8 +128,19 @@ module SgdFunctions =
                 host.GenerationProgress |> Option.iter (fun report -> report snapshot.Generation)
         let options = EvaluationScheduling.options host.EvaluationParallelism host.EvaluationBudget host.CancellationToken
         match host.ResumeSnapshot with
-        | Some snapshot -> StandardSgd.resumeObserved observe options configuration mutator snapshot tests
-        | None -> StandardSgd.runObservedPrepared observe options configuration mutator (initialPopulation family host configuration tests) tests
+        | Some snapshot -> StandardSgd.resumeObservedWithSnapshots snapshotGenerations observe options configuration mutator snapshot tests
+        | None -> StandardSgd.runObservedPreparedWithSnapshots snapshotGenerations observe options configuration mutator (initialPopulation family host configuration tests) tests
+
+    /// Recreate the original mutation configuration from saved snapshot query values.
+    let snapshotMutator parameters (snapshot: sorterPoolSet) =
+        SorterPoolSet.validate snapshot |> ignore
+        let model = snapshot.Pools[0].Members[0].Model
+        let family =
+            match model with
+            | sorterModel.Simple (simpleSorterModel.Msuf4 _) -> Msuf4
+            | sorterModel.Simple (simpleSorterModel.Msrs _) -> Msrs
+            | _ -> invalidArg "snapshot" "Snapshot inspection supports Standard MSUF4 and MSRS runs."
+        createMutator family (SorterModel.getChannelCount model) parameters
 
     let private execute family (host: runHost) =
         let basis = host.Outputs.Planned |> List.find (fun output -> output.DataType = poolType)
@@ -152,6 +163,7 @@ module SgdFunctions =
             "Mutate, evaluate, adjust CE limits, and select survivors."
             "Channel count comes from the tests."
             "Evolution and checkpoints retain compact V1 evaluations; fixed prefixes remain included in their metrics."
+            "Snapshots retain compact survivor genealogy back to the previous permanent snapshot; ancestor models can be replayed with the original mutator."
             "SnapshotInterval and SnapshotCount are run properties: the target is their product, with generation zero saved separately."
             "SnapshotInterval is fixed after parameter generation; increase SnapshotCount to continue from the latest complete checkpoint."
             "Temp snapshot controls the interval of replaceable resume checkpoints, including pending pool summaries; its default is 10 generations."
@@ -159,7 +171,7 @@ module SgdFunctions =
 
     // Persisted contract versions participate in output identities.
     let standardMsuf4Simple =
-        definition Msuf4 "7" SgdParameterContract.requiredParameters SgdParameterContract.support
+        definition Msuf4 "8" SgdParameterContract.requiredParameters SgdParameterContract.support
 
     let standardMsrsSimple =
-        definition Msrs "1" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
+        definition Msrs "2" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport

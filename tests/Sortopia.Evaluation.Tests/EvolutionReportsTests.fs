@@ -29,7 +29,7 @@ module EvolutionReportsTests =
     let private snapshot groups =
         { Generation = 0; TestsId = UMX.tag (Guid.NewGuid())
           Pools = groups |> Array.map (fun evaluations ->
-              { Id = UMX.tag (Guid.NewGuid()); RawCeLength = 100
+              { Id = UMX.tag (Guid.NewGuid()); RawCeLength = 100; Genealogy = None
                 Members = evaluations |> Array.map (fun evaluation ->
                     { Id = UMX.tag (Guid.NewGuid()); MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None
                       Model = msce.create (UMX.tag (Guid.NewGuid())) 4<channelCount> [||] [|Ce.toIndex (ce.create 0 1)|]

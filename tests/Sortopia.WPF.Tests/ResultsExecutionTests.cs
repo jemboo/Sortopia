@@ -339,6 +339,7 @@ public sealed class ResultsExecutionTests : IDisposable
                 Assert.Same(model.ExecuteCommandLineCommand, ((Button)panel.FindName("ExecuteSelectedButton")).Command);
                 Assert.Same(model.UpdateProgressCommand, ((Button)panel.FindName("UpdateProgressButton")).Command);
                 Assert.Same(model.OpenEvolutionHistoryCommand, ((Button)panel.FindName("OpenEvolutionHistoryButton")).Command);
+                Assert.Same(model.OpenSnapshotCommand, ((Button)panel.FindName("OpenSnapshotButton")).Command);
                 Assert.Same(model.OpenRunCommand, ((Button)panel.FindName("OpenRunButton")).Command);
                 Assert.False(terminalButton.IsEnabled);
                 var grid = (DataGrid)panel.FindName("RunParametersGrid");

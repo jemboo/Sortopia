@@ -93,6 +93,7 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
             var model = Assert.IsType<ResultsExecutionPageViewModel>(shell.CurrentPage);
             await model.SetFolderAsync(workspace.RunParametersFolder);
             Assert.False(model.OpenEvolutionHistoryCommand.CanExecute(null));
+            Assert.False(model.OpenSnapshotCommand.CanExecute(null));
             var row = model.Rows[0];
             var other = model.Rows[1]; other.IsSelected = true;
             model.SelectedFile = row;
@@ -145,6 +146,11 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
                 Assert.False(row.IsSelected);
             }
             await PauseAt(4);
+            await model.OpenSnapshotAsync();
+            var snapshotInspector = Assert.IsType<FileInspectorPageViewModel>(shell.CurrentPage);
+            Assert.Equal(RunOutputFiles.snapshotPath(project, row.Parameters!, 0), snapshotInspector.Selected!.FullPath);
+            Assert.True(snapshotInspector.HasSnapshotMembers);
+            snapshotInspector.ReturnCommand.Execute(null);
             // Pending statistics in a temporary checkpoint are not a published summary set.
             await OpenAndReturn(0);
             await PauseAt(5);
@@ -159,6 +165,14 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
             Assert.Equal(Enumerable.Range(0, 11), growing.BinMovie!.Generations);
             growing.ReturnCommand.Execute(null);
             await OpenAndReturn(10); // Finds a new batch without refreshing the Results grid first.
+            await model.OpenSnapshotAsync();
+            snapshotInspector = Assert.IsType<FileInspectorPageViewModel>(shell.CurrentPage);
+            Assert.Equal(RunOutputFiles.snapshotPath(project, row.Parameters!, 10), snapshotInspector.Selected!.FullPath);
+            await snapshotInspector.SnapshotMembers!.LoadAsync();
+            await snapshotInspector.SnapshotMembers.LoadAncestorsAsync();
+            Assert.Empty(snapshotInspector.SnapshotMembers.Error);
+            Assert.NotEmpty(snapshotInspector.SnapshotMembers.Lineage);
+            snapshotInspector.ReturnCommand.Execute(null);
             await model.OpenEvolutionHistoryAsync();
             var history = Assert.IsType<FileInspectorPageViewModel>(shell.CurrentPage);
             var middle = store.GetPath(summaries[1].Item2.Reference);

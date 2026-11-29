@@ -20,6 +20,7 @@
     <Compile Include="SorterSetEval.fs" />
     <Compile Include="SorterEvalReports.fs" />
     <Compile Include="Sgd/SorterPoolSet.fs" />
+    <Compile Include="Sgd/SorterPoolGenealogy.fs" />
     <Compile Include="Sgd/EvolutionReports.fs" />
     <Compile Include="Sgd/StandardSgd.fs" />
   </ItemGroup>

@@ -11,12 +11,14 @@ namespace Sortopia.FileDb.Tests;
 
 public sealed partial class PreparedExecutionTests
 {
-    [Fact]
-    public void Version_six_is_rejected_by_the_catalog()
+    [Theory]
+    [InlineData("6")]
+    [InlineData("7")]
+    public void Pre_genealogy_versions_are_rejected_by_the_catalog(string version)
     {
         var error = Assert.Throws<InvalidOperationException>(() =>
-            ResultsFunctionCatalog.requireVersion(ResultsFunctionNames.standardMsuf4SimpleSgd, "6"));
-        Assert.Contains("requires version 6", error.Message);
+            ResultsFunctionCatalog.requireVersion(ResultsFunctionNames.standardMsuf4SimpleSgd, version));
+        Assert.Contains($"requires version {version}", error.Message);
     }
 
     [Theory]

@@ -65,6 +65,15 @@ public sealed partial class PreparedExecutionTests
         Assert.Equal(10, RunOutputFiles.completedGeneration(folder, item, Token).Value);
         Assert.False(File.Exists(tempPath));
         Assert.Equal(originalParameters, File.ReadAllBytes(path));
+        foreach (var generation in new[] { 0, 5, 10 })
+        {
+            var saved = RunOutputFiles.loadSnapshot(folder, item, generation, Token);
+            Assert.All(saved.Pools, pool => {
+                Assert.Equal(Math.Max(0, generation - 5), pool.Genealogy.Value.BaseGeneration);
+                Assert.All(pool.Genealogy.Value.Births, birth =>
+                    Assert.InRange(birth.Birthday, Math.Max(0, generation - 5), generation - 1));
+            });
+        }
         Completed(RunParameterExecution.executeFile(Path.Combine(baseline, "runParameters", Path.GetFileName(path)), null!, Token));
         foreach (var key in RunOutputFiles.keys(item))
             Assert.Equal(File.ReadAllBytes(new SortopiaFileDb(baseline, item.ProjectId).GetPath(key.Reference)),

@@ -246,7 +246,7 @@ public sealed partial class PreparedExecutionTests
         var snapshot = RunOutputFiles.loadSnapshot(folder, item, 0, Token);
         var pool = snapshot.Pools[0];
         var changed = new sorterPoolSet(snapshot.Generation, snapshot.TestsId,
-            [new sorterPool(pool.Id, pool.RawCeLength + 1, pool.Members)]);
+            [new sorterPool(pool.Id, pool.RawCeLength + 1, pool.Members, pool.Genealogy)]);
         var snapshotPath = store.GetPath(snapshotKey.Reference);
         File.Delete(snapshotPath);
         Assert.True(((ISortopiaDb)store).GetOrCreate(snapshotKey,
