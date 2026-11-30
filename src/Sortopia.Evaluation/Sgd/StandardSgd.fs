@@ -15,7 +15,7 @@ type standardSgdSettings = {
     PoolCount: int
     SortersPerPool: int
     InitialSorterModelCount: int
-    RetainedParentsPerPool: int
+    ParentSorterFraction: float
     ChildrenPerParent: int
     InitialSorterSelection: initialSorterSelection
     Generations: int
@@ -48,8 +48,8 @@ module StandardSgd =
         if settings.InitialSorterModelCount < settings.PoolCount
            || int64 settings.InitialSorterModelCount > int64 settings.PoolCount * int64 settings.SortersPerPool then
             invalidArg "settings" "InitialSorterModelCount must be at least SorterPoolCount and at most SorterPoolCount * SorterCountPerPool."
-        if settings.RetainedParentsPerPool < 0 || settings.RetainedParentsPerPool > settings.SortersPerPool then
-            invalidArg "settings" "Retained parents must be between zero and SorterCountPerPool."
+        if not (Double.IsFinite settings.ParentSorterFraction) || settings.ParentSorterFraction < 0.0 || settings.ParentSorterFraction > 1.0 then
+            invalidArg "settings" "ParentSorterFraction must be finite and between zero and one."
         if settings.Generations < 0 || settings.AdjustCeLengthFrequency < 1 then
             invalidArg "settings" "GenerationCount must be nonnegative and AdjustCeLengthFrequency positive."
         InitialSorterSelection.validate settings.InitialSorterSelection
@@ -238,14 +238,16 @@ module StandardSgd =
                             Id = SorterPoolGenealogy.makeMemberId parent.Id cursor (SorterModelMutator.getId mutator)
                             Model = childModels[index]; MutationIndex = 0; MutationMod = parent.MutationMod; Birthday = generation
                             ParentId = Some parent.Id; Evaluation = evaluations[index]; History = SorterPoolHistory.empty }
-                let retained = parents |> Array.sortBy (fun m -> score settings m, m.Id) |> Array.truncate settings.RetainedParentsPerPool
-                                       |> Array.map (fun m -> { m with MutationIndex = m.MutationIndex + settings.ChildrenPerParent })
-                let retained =
+                // Base the limit on pool capacity, including when the population is smaller.
+                let parentCandidateCount = int (Math.Floor(settings.ParentSorterFraction * float settings.SortersPerPool))
+                let parentCandidates = parents |> Array.sortBy (fun m -> score settings m, m.Id) |> Array.truncate parentCandidateCount
+                                               |> Array.map (fun m -> { m with MutationIndex = m.MutationIndex + settings.ChildrenPerParent })
+                let parentCandidates =
                     if adjust then
-                        reevaluateRetained options evaluationTests pool.RawCeLength retained
-                    else retained
+                        reevaluateRetained options evaluationTests pool.RawCeLength parentCandidates
+                    else parentCandidates
                 let selected =
-                    { pool with Members = Array.append retained childMembers }
+                    { pool with Members = Array.append parentCandidates childMembers }
                     |> (if adjust then adjustCeLength settings.SortedFractionForSizeCutoff else id)
                     |> prune settings
                 if settings.TrackGenealogy then

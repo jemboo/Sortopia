@@ -36,7 +36,7 @@ module StandardSgdTests =
             |> simpleSorterModel.Msce |> sorterModel.Simple)
         sorterModelSet.create (UMX.tag (guid "sgd-models")) models (UMX.tag suffix.Length)
     let private settings = {
-        PoolCount = 1; SortersPerPool = 4; InitialSorterModelCount = 1 * 4; RetainedParentsPerPool = 4; ChildrenPerParent = 1
+        PoolCount = 1; SortersPerPool = 4; InitialSorterModelCount = 1 * 4; ParentSorterFraction = 1.0; ChildrenPerParent = 1
         Generations = 3; MutationMod = 0; AdjustCeLengthFrequency = 2; SortedFractionForSizeCutoff = 0.99
         InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 0))
         PrioritizeNewMutants = false; DistinctSorterHashes = false; TrackGenealogy = true
@@ -54,6 +54,39 @@ module StandardSgdTests =
 
     let private sampledIds (value: sorterPoolSet) =
         value.Pools |> Array.map (fun pool -> pool.Members |> Array.map (fun memberValue -> UMX.untag (SorterModel.getId memberValue.Model)))
+
+    [<Theory>]
+    [<InlineData(5, 5, 0.0, 0)>]
+    [<InlineData(5, 5, 0.1, 0)>]
+    [<InlineData(5, 5, 0.5, 2)>]
+    [<InlineData(5, 5, 0.6, 3)>]
+    [<InlineData(5, 5, 1.0, 5)>]
+    [<InlineData(5, 3, 0.5, 2)>]
+    [<InlineData(5, 1, 1.0, 1)>]
+    let ``parent fraction limits unchanged parents using capacity and rounds down`` capacity initialCount fraction expectedParents =
+        // All networks score equally. Existing parents win ties, so any admitted
+        // parent survives and its identity exposes the candidate limit.
+        let configuration = { settings with SortersPerPool = capacity; InitialSorterModelCount = initialCount
+                                            ParentSorterFraction = fraction; Generations = 1 }
+        let snapshots = ResizeArray<sorterPoolSet>()
+        let result = StandardSgd.runObserved snapshots.Add (ParallelOptions(MaxDegreeOfParallelism = 1))
+                         configuration mutator (samplingSource ()) (inputs prefix)
+        let initialIds = snapshots[0].Pools[0].Members |> Array.map _.Id |> Set.ofArray
+        let parents = result.Pools[0].Members |> Array.filter (fun memberValue -> initialIds.Contains memberValue.Id)
+        Assert.Equal(expectedParents, parents.Length)
+        Assert.All(parents, fun parent -> Assert.Equal(1, parent.MutationIndex))
+        Assert.Equal(min capacity (initialCount + expectedParents), result.Pools[0].Members.Length)
+
+    [<Theory>]
+    [<InlineData(-0.01)>]
+    [<InlineData(1.01)>]
+    [<InlineData(Double.NaN)>]
+    [<InlineData(Double.PositiveInfinity)>]
+    [<InlineData(Double.NegativeInfinity)>]
+    let ``parent fraction rejects out of range and nonfinite values`` fraction =
+        let error = Assert.Throws<ArgumentException>(fun () ->
+            StandardSgd.validateSettings { settings with ParentSorterFraction = fraction })
+        Assert.Contains("ParentSorterFraction", error.Message)
 
     [<Theory>]
     [<InlineData("LCG")>]
@@ -77,7 +110,7 @@ module StandardSgdTests =
             let source = sorterModelSet.create fullSource.Id (fullSource.SorterModels |> Array.take (count + 1)) fullSource.RawCeLength
             let initial = { settings with Generations = 0; PoolCount = 3; InitialSorterModelCount = count
                                           InitialSorterSelection = if best then (initialSorterSelection.Best (SorterEvalMeasure.stageBiasedFilterUnsorted, false)) else (initialSorterSelection.Random (rngType.Smx, 0)) }
-            let flat = run { initial with PoolCount = 1; SortersPerPool = count; RetainedParentsPerPool = count } source (inputs prefix)
+            let flat = run { initial with PoolCount = 1; SortersPerPool = count; ParentSorterFraction = 1.0 } source (inputs prefix)
                        |> sampledIds |> Array.exactlyOne
             let actual = run initial source (inputs prefix) |> sampledIds
             Assert.Equal(3, actual.Length)
@@ -170,13 +203,13 @@ module StandardSgdTests =
             msce.create (UMX.tag (Guid(sprintf "00000000-0000-0000-0000-%012d" (i+1)))) 4<channelCount> [||] (ces |> Array.map Ce.toIndex)
             |> simpleSorterModel.Msce |> sorterModel.Simple)
         let source = sorterModelSet.create (UMX.tag (guid "ranked-source")) models 7<ceLength>
-        let baseline = run { settings with Generations = 0; SortersPerPool = 5; InitialSorterModelCount = 5; RetainedParentsPerPool = 5 } source (inputs [||])
+        let baseline = run { settings with Generations = 0; SortersPerPool = 5; InitialSorterModelCount = 5; ParentSorterFraction = 1.0 } source (inputs [||])
         let measure = SorterEvalFunctions.getFunctionForMeasure SorterEvalMeasure.stageBiasedFilterUnsorted
         let expected = baseline.Pools[0].Members |> Array.filter (fun m -> SorterEval.getIsSorted m.Evaluation)
                        |> Array.sortBy (fun m -> float (measure m.Evaluation), SorterModel.getId m.Model)
                        |> Array.distinctBy (fun m -> SorterEval.getSequenceHash m.Evaluation) |> Array.take 2
                        |> Array.map (fun m -> UMX.untag (SorterModel.getId m.Model))
-        let best = { settings with Generations = 0; SortersPerPool = 2; InitialSorterModelCount = 2; RetainedParentsPerPool = 2;
+        let best = { settings with Generations = 0; SortersPerPool = 2; InitialSorterModelCount = 2; ParentSorterFraction = 1.0;
                                   InitialSorterSelection = (initialSorterSelection.Best (SorterEvalMeasure.stageBiasedFilterUnsorted, true)); DistinctSorterHashes = true }
         let first = run best source (inputs [||])
         let second = run { best with MutationMod = 15 } source (inputs [||])
@@ -204,7 +237,7 @@ module StandardSgdTests =
         let shortMeasure = SorterEvalFunctions.fromCompactString "CeLen(fUnsorted=false, fRefl=false)"
         let sortedMeasure = SorterEvalFunctions.fromCompactString "CeLen(fUnsorted=true, fRefl=false)"
         let correctnessMeasure = SorterEvalFunctions.fromCompactString "CeStUc(stW=0, ucW=100, fRefl=false)"
-        let initial = { settings with Generations = 0; SortersPerPool = 1; InitialSorterModelCount = 1; RetainedParentsPerPool = 1
+        let initial = { settings with Generations = 0; SortersPerPool = 1; InitialSorterModelCount = 1; ParentSorterFraction = 1.0
                                       InitialSorterSelection = initialSorterSelection.Best (shortMeasure, false); SelectionMeasure = sortedMeasure }
         let id value = (sampledIds value)[0] |> Array.exactlyOne
         let expected = run initial source tests
@@ -222,7 +255,7 @@ module StandardSgdTests =
                 StandardSgd.runObservedPrepared ignore options differentInitial mutator prepared tests |> ignore) |> ignore
         // Evolution's filtering/ranking still uses its own measure on the same candidates.
         let candidates = (run { initial with InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 0));
-                                            SortersPerPool = 2; InitialSorterModelCount = 2; RetainedParentsPerPool = 2 } source tests).Pools[0]
+                                            SortersPerPool = 2; InitialSorterModelCount = 2; ParentSorterFraction = 1.0 } source tests).Pools[0]
         let selected settings = (StandardSgd.prune settings candidates).Members |> Array.exactlyOne |> _.Model |> SorterModel.getId
         Assert.Equal(SorterModel.getId complete, selected initial)
         Assert.Equal(SorterModel.getId short, selected { initial with InitialSorterSelection = initialSorterSelection.Best (sortedMeasure, false); SelectionMeasure = shortMeasure })
@@ -270,7 +303,7 @@ module StandardSgdTests =
         let tooLong = memberFor "too-long" (Array.append [|ce.create 0 0; ce.create 1 1|] network)
         let unsorted = memberFor "unsorted" [|ce.create 0 1|]
         let pool: sorterPool = { Id = UMX.tag (guid "boundary-pool"); RawCeLength = 20; Members = [|boundaryA; boundaryB|]; Genealogy = None }
-        let limits = { settings with SortersPerPool = 2; InitialSorterModelCount = settings.PoolCount * 2; RetainedParentsPerPool = 2; DistinctSorterHashes = true }
+        let limits = { settings with SortersPerPool = 2; InitialSorterModelCount = settings.PoolCount * 2; ParentSorterFraction = 1.0; DistinctSorterHashes = true }
         let adjusted = StandardSgd.adjustCeLength 1.0 pool
         Assert.Equal(5, adjusted.RawCeLength)
         Assert.NotEqual(SorterEval.getSequenceHash boundaryA.Evaluation, SorterEval.getSequenceHash boundaryB.Evaluation)
@@ -351,7 +384,7 @@ module StandardSgdTests =
             msce.create (UMX.tag (guid ("batch-" + string index))) 4<channelCount> prefix (suffix |> Array.map Ce.toIndex)
             |> simpleSorterModel.Msce |> sorterModel.Simple)
                      |> fun models -> sorterModelSet.create (UMX.tag (guid "batch-source")) models (UMX.tag suffix.Length)
-        let configuration = { settings with PoolCount = 2; SortersPerPool = 129; InitialSorterModelCount = 2 * 129; RetainedParentsPerPool = 129
+        let configuration = { settings with PoolCount = 2; SortersPerPool = 129; InitialSorterModelCount = 2 * 129; ParentSorterFraction = 1.0
                                             ChildrenPerParent = 3; Generations = 4
                                             InitialSorterSelection = if best then (initialSorterSelection.Best (SorterEvalMeasure.stageBiasedFilterUnsorted, false)) else (initialSorterSelection.Random (rngType.Smx, 0)) }
         let tests = inputs prefix
@@ -371,7 +404,7 @@ module StandardSgdTests =
 
     [<Fact>]
     let ``SGD final state round trips all models evaluations and mutation cursors`` () =
-        let value = run { settings with RetainedParentsPerPool = 0 } (models prefix suffix) (inputs prefix)
+        let value = run { settings with ParentSorterFraction = 0.0 } (models prefix suffix) (inputs prefix)
         let dto = SorterPoolSetDto.fromDomain value
         Assert.Equal(3, dto.Version)
         for pool, savedPool in Array.zip value.Pools dto.Pools do
@@ -396,7 +429,7 @@ module StandardSgdTests =
 
     [<Fact>]
     let ``duplicate suppression keeps a live representative and multiple pools remain independent`` () =
-        let result = run { settings with PoolCount = 2; SortersPerPool = 2; InitialSorterModelCount = 2 * 2; RetainedParentsPerPool = 2; DistinctSorterHashes = true }
+        let result = run { settings with PoolCount = 2; SortersPerPool = 2; InitialSorterModelCount = 2 * 2; ParentSorterFraction = 1.0; DistinctSorterHashes = true }
                          (models prefix suffix) (inputs prefix)
         Assert.Equal(2, result.Pools.Length)
         Assert.All(result.Pools, fun pool -> Assert.Single(pool.Members) |> ignore)
@@ -430,7 +463,7 @@ module StandardSgdTests =
                 msce.create (UMX.tag (guid ("independent-prefix-" + string index))) 4<channelCount> prefix [|Ce.toIndex (ce.create 0 0)|]
                 |> simpleSorterModel.Msce |> sorterModel.Simple)
             |> fun models -> sorterModelSet.create (UMX.tag (guid "independent-prefixes")) models 1<ceLength>
-        let configuration = { settings with Generations = 1; SortersPerPool = 3; InitialSorterModelCount = 3; RetainedParentsPerPool = 3
+        let configuration = { settings with Generations = 1; SortersPerPool = 3; InitialSorterModelCount = 3; ParentSorterFraction = 1.0
                                             InitialSorterSelection = if best then (initialSorterSelection.Best (SorterEvalMeasure.stageBiased_UnsortedCount, false)) else (initialSorterSelection.Random (rngType.Smx, 0))
                                             SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount }
         let snapshots = ResizeArray<sorterPoolSet>()
@@ -516,7 +549,7 @@ module StandardSgdTests =
                           MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None; History = SorterPoolHistory.empty }
                     let snapshot = { Generation = 1; TestsId = SortableTests.getId tests
                                      Pools = [|{ Id = UMX.tag (guid "reuse-pool"); RawCeLength = rawLimit; Members = [|parent|]; Genealogy = None }|] }
-                    let configuration = { settings with Generations = 2; SortersPerPool = 1; InitialSorterModelCount = 1; RetainedParentsPerPool = 1
+                    let configuration = { settings with Generations = 2; SortersPerPool = 1; InitialSorterModelCount = 1; ParentSorterFraction = 1.0
                                                         AdjustCeLengthFrequency = 1; DistinctSorterHashes = true
                                                         SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount }
                     let expected = evaluate tests (int (float rawLimit * 1.1))

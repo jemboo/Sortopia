@@ -58,8 +58,10 @@ let make name (selected: runParameters[]) (targets: int[]) =
         let runId = UMX.untag item.Id
         let parameters = saved.Invocation.Parameters |> Array.map (fun binding ->
             match population with
-            | Some count when binding.Key = "SorterCountPerPool" || binding.Key = "SelectedSorterCountPerPool" ->
+            | Some count when binding.Key = "SorterCountPerPool" ->
                 { binding with Value = MessagePackSetup.serialize count }
+            | Some _ when binding.Key = "ParentSorterFraction" ->
+                { binding with Value = MessagePackSetup.serialize 1.0 }
             | _ -> binding)
         let invocation = { saved.Invocation with RunId = runId; Parameters = parameters }
         let payload = MessagePackSetup.serialize { saved with Invocation = invocation; SnapshotInterval = 20 }

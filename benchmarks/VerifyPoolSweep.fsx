@@ -39,7 +39,7 @@ let snapshots = ResizeArray<_>()
 let mutable complete = 0
 for item in items do
     if item.Parameters.TryFind ParamKeys.sorterCountPerPoolKey <> Some members ||
-       item.Parameters.TryFind ParamKeys.selectedSorterCountPerPoolKey <> Some members ||
+       item.Parameters.TryFind ParamKeys.parentSorterFractionKey <> Some 1.0 ||
        item.Parameters.TryFind ParamKeys.sorterPoolCountKey <> Some 2 then
         failwith "Unexpected population settings."
     let status = RunOutputFiles.inspect folder item CancellationToken.None

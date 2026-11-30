@@ -27,7 +27,7 @@ public sealed partial class PreparedExecutionTests
     private static parameterBinding[] SgdParameters => [
         Bind("SorterPoolCount", "1"), Bind("SorterCountPerPool", "2"), Bind("InitialSorterModelCount", "2"),
         Bind("InitialSorterSelection", SelectionText("Random"), parameterValueType.InitialSorterSelection),
-        Bind("SelectedSorterCountPerPool", "2"), Bind("SorterChildCount", "1"), Bind("MutationMod", "0"),
+        Bind("ParentSorterFraction", "1", parameterValueType.Floating), Bind("SorterChildCount", "1"), Bind("MutationMod", "0"),
         Bind("AdjustCeLengthFrequency", "2"), Bind("SortedFractionForSizeCutoff", "0.99", parameterValueType.Floating),
         Bind("PrioritizeNewMutants", "true", parameterValueType.Boolean), Bind("DistinctSorterHashes", "true", parameterValueType.Boolean),
         Bind("TrackGenealogy", "true", parameterValueType.Boolean),
@@ -90,7 +90,7 @@ public sealed partial class PreparedExecutionTests
     [InlineData(true)]
     public void Standard_SGD_copies_two_sources_and_saves_checkpoints_with_models_and_evaluations(bool msrs)
     {
-        var (world, consumer) = SgdWorkspace(msrs: msrs);
+        var (world, consumer) = SgdWorkspace(msrs: msrs, resultsSpans: [new() { keyName = "ParentSorterFraction", values = ["0.5"] }]);
         var sourceFiles = Directory.GetFiles(Root, "*.msgpack", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
         var prepared = Prepare(world, consumer); Completed(prepared.Execution);
         Assert.Single(prepared.WorkItemIds);
@@ -101,6 +101,8 @@ public sealed partial class PreparedExecutionTests
         var report = RunParameterExecution.executeFolder(parameters, null!, null!, Token); Completed(report);
         var outputs = Assert.Single(report.Results).StoredOutputs;
         var item = Assert.Single(RunParameterFiles.listWorkItems(parameters, Token));
+        Assert.Equal(0.5, item.Parameters.TryFind(ParamKeys.parentSorterFractionKey).Value);
+        Assert.Equal(parameterValueType.Floating, item.Parameters.TryFind("ParentSorterFraction").Value.ValueType);
         var finalId = RunOutputFiles.samples(item).Snapshots.Last().Item2.Id;
         var poolsOutput = Assert.Single(outputs, output => output.Reference.Id == finalId);
         Assert.True(poolsOutput.Reference.DataType.IsSorterPoolSet);
@@ -252,7 +254,10 @@ public sealed partial class PreparedExecutionTests
     [InlineData("SorterCountPerPool", "0")]
     [InlineData("InitialSorterModelCount", "0")]
     [InlineData("InitialSorterModelCount", "3")]
-    [InlineData("SelectedSorterCountPerPool", "3")]
+    [InlineData("ParentSorterFraction", "3")]
+    [InlineData("ParentSorterFraction", "-0.01")]
+    [InlineData("ParentSorterFraction", "NaN")]
+    [InlineData("ParentSorterFraction", "Infinity")]
     [InlineData("AdjustCeLengthFrequency", "0")]
     [InlineData("SortedFractionForSizeCutoff", "0")]
     [InlineData("SeedModificationRate", "1.01")]

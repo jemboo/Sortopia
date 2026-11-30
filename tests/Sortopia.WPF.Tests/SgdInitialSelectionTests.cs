@@ -25,6 +25,13 @@ public sealed class SgdInitialSelectionTests
         Assert.Equal(parameterValueType.Integer, ParamKeys.valueType(initialCount.Key));
         Assert.Equal("1", initialCount.Value.Text);
         Assert.Empty(initialCount.Value.Choices);
+        var parentFraction = Assert.Single(editor.ResultsParameterDefaults, row => row.Key == "ParentSorterFraction");
+        Assert.Equal(parameterValueType.Floating, parentFraction.Value.ValueType);
+        Assert.Equal("1", parentFraction.Value.Text);
+        parentFraction.Value.Text = "0.5";
+        Assert.Empty(editor.ResultsParameterDefaultsError);
+        parentFraction.Value.Text = "0";
+        Assert.Empty(editor.ResultsParameterDefaultsError);
         var tracking = Assert.Single(editor.ResultsParameterDefaults, row => row.Key == "TrackGenealogy");
         Assert.Equal(new[] { "True", "False" }, tracking.Value.Choices);
         Assert.Equal("True", tracking.Value.Text);

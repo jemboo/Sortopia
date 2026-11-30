@@ -42,7 +42,10 @@ public sealed class FunctionValidationRulesTests
     [InlineData("InitialSorterSelection", "unknown")]
     [InlineData("SorterPoolCount", "0")]
     [InlineData("InitialSorterModelCount", "0")]
-    [InlineData("SelectedSorterCountPerPool", "-1")]
+    [InlineData("ParentSorterFraction", "-1")]
+    [InlineData("ParentSorterFraction", "1.01")]
+    [InlineData("ParentSorterFraction", "NaN")]
+    [InlineData("ParentSorterFraction", "Infinity")]
     [InlineData("SortedFractionForSizeCutoff", "0")]
     [InlineData("ModificationRate", "1.1")]
     [InlineData("SeedModificationRate", "-1")]
@@ -130,9 +133,12 @@ public sealed class FunctionValidationRulesTests
     public void Sgd_combination_checks_still_examine_all_candidates_with_partial_inputs()
     {
         var definition = SgdFunctions.standardMsuf4Simple;
-        Assert.Empty(definition.InputError.Invoke([ParameterBinding.create(ParamKeys.selectedSorterCountPerPoolKey, 2)]).Invoke([]));
-        var retained = ParameterSpan.create(ParamKeys.selectedSorterCountPerPoolKey, ListModule.OfSeq(Enumerable.Repeat(0, 60).Append(2)));
-        Assert.Contains("Cannot exceed", definition.InputError.Invoke([ParameterBinding.create(ParamKeys.sorterCountPerPoolKey, 1)]).Invoke([retained]));
+        Assert.Empty(definition.InputError.Invoke([ParameterBinding.create(ParamKeys.parentSorterFractionKey, 0.5)]).Invoke([]));
+        var fractions = ParameterSpan.create(ParamKeys.parentSorterFractionKey, ListModule.OfSeq(Enumerable.Repeat(0.5, 60).Append(1.01)));
+        Assert.Contains("ParentSorterFraction", definition.InputError.Invoke([ParameterBinding.create(ParamKeys.sorterCountPerPoolKey, 100)]).Invoke([fractions]));
+        Assert.Empty(definition.InputError.Invoke([]).Invoke([
+            ParameterSpan.create(ParamKeys.parentSorterFractionKey, [0.0, 0.5, 1.0]),
+            ParameterSpan.create(ParamKeys.sorterCountPerPoolKey, [1, 3, 100])]));
         var rates = ListModule.OfSeq(new[] { ParamKeys.orthoRateKey, ParamKeys.paraRateKey, ParamKeys.selfSymRateKey }
             .Select(key => ParameterSpan.create(key, ListModule.OfSeq(Enumerable.Repeat(1.0, 60).Append(0.0)))));
         Assert.Contains("At least one mutation weight", definition.InputError.Invoke([]).Invoke(rates));

@@ -32,7 +32,7 @@ module SgdFunctions =
           SortersPerPool = required ParamKeys.sorterCountPerPoolKey parameters
           InitialSorterModelCount = required ParamKeys.initialSorterModelCountKey parameters
           InitialSorterSelection = required ParamKeys.initialSorterSelectionKey parameters
-          RetainedParentsPerPool = required ParamKeys.selectedSorterCountPerPoolKey parameters
+          ParentSorterFraction = required ParamKeys.parentSorterFractionKey parameters
           ChildrenPerParent = required ParamKeys.sorterChildCountKey parameters
           Generations = EvolutionSampling.target host.Sgd
           MutationMod = required ParamKeys.mutationModKey parameters
@@ -161,6 +161,7 @@ module SgdFunctions =
             "Source ranking is shared across mutation combinations."
             "Pools use disjoint initial models."
             "InitialSorterModelCount selects the total starting models. It must be between SorterPoolCount and SorterPoolCount * SorterCountPerPool. Smaller initial populations are distributed round-robin; SorterCountPerPool remains the evolution capacity."
+            "ParentSorterFraction is a finite fraction from 0 to 1, defaulting to 1. Each generation admits floor(ParentSorterFraction * SorterCountPerPool) existing parents, or all available parents if fewer, to compete alongside children. Parents are ranked by SorterEvalMeasure. Every member produces children, and parent candidates are not guaranteed to survive final selection. Zero admits only children; one admits all existing parents."
             "Mutate, evaluate, adjust CE limits, and select survivors."
             "SortedFractionForSizeCutoff sets the fraction of successful pool members covered by the comparator size cutoff at each adjustment."
             "Channel count comes from the tests."
@@ -173,7 +174,7 @@ module SgdFunctions =
 
     // Persisted contract versions participate in output identities.
     let standardMsuf4Simple =
-        definition Msuf4 "14" SgdParameterContract.requiredParameters SgdParameterContract.support
+        definition Msuf4 "16" SgdParameterContract.requiredParameters SgdParameterContract.support
 
     let standardMsrsSimple =
-        definition Msrs "8" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
+        definition Msrs "10" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport

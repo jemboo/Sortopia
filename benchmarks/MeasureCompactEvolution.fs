@@ -54,7 +54,7 @@ let main args =
     let projectId = UMX.tag<projectId> (guid caseName)
     let keyFor kind = DataKey.create projectId "Results" false "benchmark-msrs-inputs" "1" kind [] (parameterSet.create Map.empty) []
     let settings = {
-        PoolCount = 2; SortersPerPool = population; InitialSorterModelCount = 2 * population; RetainedParentsPerPool = population; ChildrenPerParent = 1
+        PoolCount = 2; SortersPerPool = population; InitialSorterModelCount = 2 * population; ParentSorterFraction = 1.0; ChildrenPerParent = 1
         InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 7)); Generations = generations
         MutationMod = 3; AdjustCeLengthFrequency = 1; SortedFractionForSizeCutoff = 0.8; PrioritizeNewMutants = false
         DistinctSorterHashes = true; SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount }
@@ -109,7 +109,7 @@ let main args =
             let members = Array.init (size * 2) (fun i ->
                 { final.Pools[0].Members[i % final.Pools[0].Members.Length] with Id = UMX.tag (guid $"selection-{i}") })
             let pool = { final.Pools[0] with Members = members }
-            let config = { settings with SortersPerPool = size; InitialSorterModelCount = settings.PoolCount * size; RetainedParentsPerPool = size; DistinctSorterHashes = false }
+            let config = { settings with SortersPerPool = size; InitialSorterModelCount = settings.PoolCount * size; ParentSorterFraction = 1.0; DistinctSorterHashes = false }
             let choose () =
                 let parents = pool.Members |> Array.sortBy _.Id
                 let retained = parents |> Array.sortBy (fun m -> float (SorterEvalFunctions.getFunctionForMeasure config.SelectionMeasure m.Evaluation), m.Id)

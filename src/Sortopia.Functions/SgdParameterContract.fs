@@ -10,12 +10,13 @@ open FunctionParameters
 /// Required inputs, defaults and validation for Standard SGD.
 module internal SgdParameterContract =
     let requiredParameters = [
-        // Initial pool construction and parent selection.
+        // Initial pool construction.
         ParamKey.describe ParamKeys.sorterPoolCountKey
         ParamKey.describe ParamKeys.sorterCountPerPoolKey
         ParamKey.describe ParamKeys.initialSorterModelCountKey
         ParamKey.describe ParamKeys.initialSorterSelectionKey
-        ParamKey.describe ParamKeys.selectedSorterCountPerPoolKey
+        // Parent candidates and children for each generation.
+        ParamKey.describe ParamKeys.parentSorterFractionKey
         ParamKey.describe ParamKeys.sorterChildCountKey
         // Evolution and evaluation policy.
         ParamKey.describe ParamKeys.mutationModKey
@@ -42,9 +43,6 @@ module internal SgdParameterContract =
         try
             let ints key = inputValues key defaults spans
             let floats key = inputValues key defaults spans
-            for retained in ints ParamKeys.selectedSorterCountPerPoolKey do
-                for size in ints ParamKeys.sorterCountPerPoolKey do
-                    if retained > size then invalidArg "SelectedSorterCountPerPool" "Cannot exceed SorterCountPerPool."
             for count in ints ParamKeys.initialSorterModelCountKey do
                 for pools in ints ParamKeys.sorterPoolCountKey do
                     if count < pools then invalidArg "InitialSorterModelCount" "Must be at least SorterPoolCount for every parameter combination."
@@ -66,7 +64,7 @@ module internal SgdParameterContract =
             ParameterBinding.create ParamKeys.sorterPoolCountKey 1
             ParameterBinding.create ParamKeys.sorterCountPerPoolKey 1
             ParameterBinding.create ParamKeys.initialSorterModelCountKey (int (min (int64 Int32.MaxValue) capacity))
-            ParameterBinding.create ParamKeys.selectedSorterCountPerPoolKey 1
+            ParameterBinding.create ParamKeys.parentSorterFractionKey 1.0
             ParameterBinding.create ParamKeys.sorterChildCountKey 1
             ParameterBinding.create ParamKeys.mutationModKey 1
             ParameterBinding.create ParamKeys.adjustCeLengthFrequencyKey 1
@@ -92,8 +90,9 @@ module internal SgdParameterContract =
         ParameterRules.create ParamKeys.initialSorterModelCountKey []
             "Number of distinct source models selected for generation zero. Must be at least SorterPoolCount and at most SorterPoolCount * SorterCountPerPool. Smaller populations are distributed round-robin across pools."
             (fun value -> value >= 1)
-        for key in [ParamKeys.selectedSorterCountPerPoolKey] do
-            ParameterRules.minimum key 0
+        ParameterRules.create ParamKeys.parentSorterFractionKey []
+            "Fraction of SorterCountPerPool admitted as parent candidates, ranked by SorterEvalMeasure. The count is floor(ParentSorterFraction * SorterCountPerPool), capped by the available parents. Must be finite and between 0 and 1; 0 admits only children and 1 admits all existing parents. Every member produces children; parent candidates are not guaranteed to survive."
+            (fun value -> Double.IsFinite value && value >= 0.0 && value <= 1.0)
         for key in [ParamKeys.seedModificationRateKey; ParamKeys.modificationRateKey] do
             ParameterRules.create key [] "Must be finite and between 0 and 1." (fun n -> Double.IsFinite n && n >= 0. && n <= 1.)
         ParameterRules.create ParamKeys.sortedFractionForSizeCutoffKey []

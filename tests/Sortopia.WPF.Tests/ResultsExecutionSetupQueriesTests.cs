@@ -43,7 +43,7 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
         {
             module.SetupParameterDefaults.Single(row => row.Key == "ChannelCount").Value.Text = "8";
             var values = new Dictionary<string, string> {
-                ["SorterPoolCount"] = "1", ["SorterCountPerPool"] = "1", ["SelectedSorterCountPerPool"] = "1",
+                ["SorterPoolCount"] = "1", ["SorterCountPerPool"] = "1", ["ParentSorterFraction"] = "1",
                 ["InitialSorterModelCount"] = "1",
                 ["InitialSorterSelection"] = "Random(rng=SplitMix64, seed=0)",
                 ["TrackGenealogy"] = "true",

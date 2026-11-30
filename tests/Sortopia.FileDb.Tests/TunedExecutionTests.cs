@@ -77,7 +77,7 @@ public sealed partial class PreparedExecutionTests
     {
         var (world, consumer) = SgdWorkspace(sourceCount: population, sgd: new(4, 2, null), resultsSpans: [
             new() { keyName = "SorterCountPerPool", values = [population.ToString()] },
-            new() { keyName = "SelectedSorterCountPerPool", values = [population.ToString()] },
+            new() { keyName = "ParentSorterFraction", values = ["1"] },
             new() { keyName = "OrthoRate", values = ["1", "2", "3"] }]);
         Completed(Prepare(world, consumer).Execution);
         var original = Path.Combine(Root, new WorkspaceDocumentIndex(world).FindProject(consumer.Definition.id).RelativeFolder);

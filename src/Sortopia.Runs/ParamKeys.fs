@@ -112,6 +112,7 @@ module ParamKeys =
     let orthoRateKey = ParamKey.floating "OrthoRate"
     let paraGenRateKey = ParamKey.floating "ParaGenRate"
     let paraRateKey = ParamKey.floating "ParaRate"
+    let parentSorterFractionKey = ParamKey.floating "ParentSorterFraction"
     let partitionCountKey = ParamKey.integer "PartitionCount"
     let prefixLibIdKey = ParamKey.prefixLibraryId "PrefixLibId"
     let prioritizeNewMutantsKey = ParamKey.boolean "PrioritizeNewMutants"
@@ -123,7 +124,6 @@ module ParamKeys =
     let seedModificationRateKey = ParamKey.floating "SeedModificationRate"
     let seedSorterPoolSelectionTypeKey = ParamKey.text "SeedPoolSorterSelectionType"
     let seedSossKey = ParamKey.unsigned64 "SeedSoss"
-    let selectedSorterCountPerPoolKey = ParamKey.integer "SelectedSorterCountPerPool"
     let selectedSorterPoolCountKey = ParamKey.integer "SelectedSorterPoolCount"
     let selfSymGenRateKey = ParamKey.floating "SelfSymGenRate"
     let selfSymRateKey = ParamKey.floating "SelfSymRate"
@@ -213,6 +213,7 @@ module ParamKeys =
         ParamKey.describe orthoRateKey
         ParamKey.describe paraGenRateKey
         ParamKey.describe paraRateKey
+        ParamKey.describe parentSorterFractionKey
         ParamKey.describe partitionCountKey
         ParamKey.describe prefixLibIdKey
         ParamKey.describe prioritizeNewMutantsKey
@@ -224,7 +225,6 @@ module ParamKeys =
         ParamKey.describe seedModificationRateKey
         ParamKey.describe seedSorterPoolSelectionTypeKey
         ParamKey.describe seedSossKey
-        ParamKey.describe selectedSorterCountPerPoolKey
         ParamKey.describe selectedSorterPoolCountKey
         ParamKey.describe selfSymGenRateKey
         ParamKey.describe selfSymRateKey

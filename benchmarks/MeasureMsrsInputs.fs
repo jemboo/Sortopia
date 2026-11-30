@@ -103,7 +103,7 @@ let main args =
                           (UMX.tag 0.1) (UMX.tag 0.3) (UMX.tag 0.3) (UMX.tag 0.4) mutatorVariant.V2
                       |> sorterModelMutator.Simple
         let settings = {
-            PoolCount = 2; SortersPerPool = population; InitialSorterModelCount = 2 * population; RetainedParentsPerPool = population; ChildrenPerParent = 1
+            PoolCount = 2; SortersPerPool = population; InitialSorterModelCount = 2 * population; ParentSorterFraction = 1.0; ChildrenPerParent = 1
             InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 7)); Generations = generations
             MutationMod = 3; AdjustCeLengthFrequency = 1; SortedFractionForSizeCutoff = 0.8; PrioritizeNewMutants = false
             DistinctSorterHashes = true; SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount }

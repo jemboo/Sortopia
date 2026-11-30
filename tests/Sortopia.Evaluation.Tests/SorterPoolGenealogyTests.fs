@@ -45,7 +45,7 @@ type referenceGenealogyBirthDto = {
 module SorterPoolGenealogyTests =
     let private guid name = GuidUtils.guidFromObjs [box name]
     let private settings = {
-        PoolCount = 2; SortersPerPool = 3; InitialSorterModelCount = 2 * 3; RetainedParentsPerPool = 0; ChildrenPerParent = 3
+        PoolCount = 2; SortersPerPool = 3; InitialSorterModelCount = 2 * 3; ParentSorterFraction = 0.0; ChildrenPerParent = 3
         Generations = 6; MutationMod = 17; InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 42))
         AdjustCeLengthFrequency = 2; SortedFractionForSizeCutoff = 1.0; PrioritizeNewMutants = true; DistinctSorterHashes = false
         SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount; TrackGenealogy = true }
@@ -237,14 +237,14 @@ module SorterPoolGenealogyTests =
     [<Fact>]
     let ``retained parents advance cursors and birth records use the actual cursor`` () =
         let models, tests, mutator = fixture "Msce" "" 0.0
-        let keep = { settings with PoolCount = 1; SortersPerPool = 1; InitialSorterModelCount = 1 * 1; RetainedParentsPerPool = 1; Generations = 3; PrioritizeNewMutants = false }
+        let keep = { settings with PoolCount = 1; SortersPerPool = 1; InitialSorterModelCount = 1 * 1; ParentSorterFraction = 1.0; Generations = 3; PrioritizeNewMutants = false }
         let observed = run keep mutator models tests
         let parent = observed[3].Pools[0].Members[0]
         Assert.Equal(9, parent.MutationIndex)
         Assert.Empty((SorterPoolHistory.flatten observed[3].Pools[0] |> snd))
         Assert.Empty(SorterPoolGenealogy.reconstructAncestors mutator observed[0] observed[3] 0 parent.Id)
         let childSnapshot = StandardSgd.resumeObservedWithSnapshots boundaries ignore (ParallelOptions())
-                                { keep with Generations = 4; RetainedParentsPerPool = 0 } mutator observed[3] tests
+                                { keep with Generations = 4; ParentSorterFraction = 0.0 } mutator observed[3] tests
         let child = Assert.Single(childSnapshot.Pools[0].Members)
         let birth = Assert.Single((SorterPoolHistory.flatten childSnapshot.Pools[0] |> snd))
         Assert.InRange(birth.BirthMutationIndex, 9, 11)
