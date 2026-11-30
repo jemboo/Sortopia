@@ -306,7 +306,7 @@ Type directories use only the `sortopiaDataType` union case name. Free-form labe
 
 Parameter files use versioned, checksummed MessagePack with LZ4 block-array compression and a 64 MiB bound. Published parameter file bytes and IDs are unchanged by removing manifests. Upstream source IDs in provenance are not runtime dependencies: generation copies/materializes the necessary setup data locally. Copying preserves IDs; workspace **import** intentionally assigns new IDs and should not be used to deploy work for execution.
 
-The `Sortopia.Cli` project targets .NET 10 without WPF. Deploy its complete build/publish output and matching runtime/catalog versions. The executable is `sortopia`; `dotnet sortopia.dll` also works.
+The `Sortopia.Cli` project targets .NET 10 without WPF. Deploy its complete build/publish output and matching runtime/catalog versions. The executable is `sortopia`; `dotnet sortopia.dll` also works. Building `Sortopia.WPF` also builds the CLI in the same configuration, keeping source-checkout terminal execution aligned with the desktop catalog. If a parameter file requires a newer function version than the CLI has installed, update the CLI build; regenerating that file with an older version would change its contract.
 
 ```text
 sortopia generate-parameters --workspace <workspace-folder> --run <run-id>
