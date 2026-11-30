@@ -47,7 +47,7 @@ module SorterPoolGenealogyTests =
     let private settings = {
         PoolCount = 2; SortersPerPool = 3; RetainedParentsPerPool = 0; ChildrenPerParent = 3
         Generations = 6; MutationMod = 17; InitialPoolSeed = 42; InitialPoolSelection = initialPoolSelection.Random
-        AdjustCeLengthFrequency = 2; SortedFraction = 1.0; PrioritizeNewMutants = true; DistinctSorterHashes = false
+        AdjustCeLengthFrequency = 2; SortedFractionForSizeCutoff = 1.0; PrioritizeNewMutants = true; DistinctSorterHashes = false
         SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount; TrackGenealogy = true }
     let private fixture kind activation (rate: float) =
         let width = if kind = "Msuf6" then 12 else 8

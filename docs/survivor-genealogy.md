@@ -168,8 +168,10 @@ Snapshot payload version 3 includes genealogy; version 2 remains readable with
 new history at that checkpoint and cannot recover previously discarded ancestry.
 MSUF4 Standard SGD function version 9 and MSRS version 3 identify the configurable
 tracking contract and interval-specific output identities (genealogy was introduced
-in versions 8 and 2). Earlier function versions require the current definition and
-regenerated parameter files; sealed projects require a new project version.
+in versions 8 and 2). MSUF4 version 10 and MSRS version 4 rename the size cutoff
+parameter to `SortedFractionForSizeCutoff`. To execute an older run, use the
+current function definition and regenerate its parameter files. Sealed projects
+require a new project version.
 Existing snapshot files remain readable.
 
 Replay version 1 assumes the current deterministic mutation implementations and

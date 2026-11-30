@@ -60,7 +60,7 @@ let main args =
     let settings = {
         PoolCount = 2; SortersPerPool = population; RetainedParentsPerPool = population; ChildrenPerParent = 1
         InitialPoolSeed = 7; InitialPoolSelection = initialPoolSelection.Random; Generations = generations
-        MutationMod = 3; AdjustCeLengthFrequency = 1; SortedFraction = 0.8; PrioritizeNewMutants = false
+        MutationMod = 3; AdjustCeLengthFrequency = 1; SortedFractionForSizeCutoff = 0.8; PrioritizeNewMutants = false
         DistinctSorterHashes = true; SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount }
     let allocations = GC.GetTotalAllocatedBytes true
     let timer = Stopwatch.StartNew()

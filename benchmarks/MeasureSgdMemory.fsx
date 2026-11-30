@@ -46,7 +46,7 @@ let tests = SortableBitv512Tests.fromBoolArrays (UMX.tag (guid "memory-tests")) 
 let settings = {
     PoolCount = 1; SortersPerPool = population; RetainedParentsPerPool = population; ChildrenPerParent = 3
     InitialPoolSeed = 7; InitialPoolSelection = initialPoolSelection.Random
-    Generations = 10; MutationMod = 0; AdjustCeLengthFrequency = 2; SortedFraction = 0.99
+    Generations = 10; MutationMod = 0; AdjustCeLengthFrequency = 2; SortedFractionForSizeCutoff = 0.99
     PrioritizeNewMutants = false; DistinctSorterHashes = false
     SelectionMeasure = SorterEvalMeasure.stageBiasedFilterUnsorted }
 let mutator = SimpleSorterModelMutator.getMsuf4ModelMutator 16<channelCount> rngFactory.LcgFactory (UMX.tag true)

@@ -46,7 +46,7 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
                 ["InitialPoolSeed"] = "0",
                 ["InitialPoolSelection"] = "Random",
                 ["TrackGenealogy"] = "true",
-                ["SorterChildCount"] = "1", ["MutationMod"] = "0", ["AdjustCeLengthFrequency"] = "2", ["SortedFraction"] = "0.99",
+                ["SorterChildCount"] = "1", ["MutationMod"] = "0", ["AdjustCeLengthFrequency"] = "2", ["SortedFractionForSizeCutoff"] = "0.99",
                 ["PrioritizeNewMutants"] = "true", ["DistinctSorterHashes"] = "true", ["RngType"] = "LCG", ["MutatorVariantKey"] = "V2",
                 ["SorterEvalMeasure"] = Sortopia.Evaluation.SorterEvalMeasure.toCompactString(Sortopia.Evaluation.SorterEvalMeasure.stageBiasedFilterUnsorted),
                 ["SeedModificationRate"] = "0.02", ["ModificationRate"] = "0.035", ["OrthoRate"] = "1", ["ParaRate"] = "1.15", ["SelfSymRate"] = "0.025" };
@@ -612,6 +612,7 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
             var lines = File.ReadAllLines(Path.Combine(destination, "EvolutionSummary.csv"));
             Assert.Equal(5, lines.Length);
             Assert.Contains("Results.OrthoRate", lines[0]); Assert.Contains("Setup.SorterModelSet.Query.Repl", lines[0]);
+            Assert.Contains("Results.SortedFractionForSizeCutoff", lines[0]);
             Assert.Contains("MeanStageCrossings", lines[0]); Assert.Contains("MeanReflectiveFraction", lines[0]);
             Assert.All(lines.Skip(1), line => Assert.Contains(ResultsFunctionNames.standardMsuf4SimpleSgd, line));
             Assert.All(model.Rows, row => { Assert.True(row.IsSelected); Assert.Equal("Complete", row.Status); });

@@ -134,7 +134,7 @@ module ParamKeys =
     let setupSorterSetIdKey = ParamKey.guid "SetupSorterSetId"
     let sortableCountKey = ParamKey.integer "SortableCount"
     let sortableDataFormatKey = ParamKey.text "SortableDataFormat"
-    let sortedFractionKey = ParamKey.floating "SortedFraction"
+    let sortedFractionForSizeCutoffKey = ParamKey.floating "SortedFractionForSizeCutoff"
     let sorterChildCountKey = ParamKey.integer "SorterChildCount"
     let sorterCountCycleKey = ParamKey.integer "SorterCountCycle"
     let sorterCountCycleMultiplierKey = ParamKey.floating "SorterCountCycleMultiplier"
@@ -233,7 +233,7 @@ module ParamKeys =
         ParamKey.describe setupSorterSetIdKey
         ParamKey.describe sortableCountKey
         ParamKey.describe sortableDataFormatKey
-        ParamKey.describe sortedFractionKey
+        ParamKey.describe sortedFractionForSizeCutoffKey
         ParamKey.describe sorterChildCountKey
         ParamKey.describe sorterCountCycleKey
         ParamKey.describe sorterCountCycleMultiplierKey

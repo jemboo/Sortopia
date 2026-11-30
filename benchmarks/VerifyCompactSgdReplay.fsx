@@ -70,7 +70,7 @@ for kind in [simpleSorterModelType.Msce; simpleSorterModelType.Msrs; simpleSorte
         let settings = {
             PoolCount = 2; SortersPerPool = 129; RetainedParentsPerPool = 129; ChildrenPerParent = 3
             InitialPoolSeed = 7; InitialPoolSelection = if best then initialPoolSelection.Best else initialPoolSelection.Random
-            Generations = 5; MutationMod = 3; AdjustCeLengthFrequency = 2; SortedFraction = 0.8
+            Generations = 5; MutationMod = 3; AdjustCeLengthFrequency = 2; SortedFractionForSizeCutoff = 0.8
             PrioritizeNewMutants = distinct; DistinctSorterHashes = distinct
             SelectionMeasure = if best then SorterEvalMeasure.stageBiased_UnsortedCount else SorterEvalMeasure.stageBiasedFilterUnsorted }
         let name = $"{kind}-{variant}-best{best}-distinct{distinct}"

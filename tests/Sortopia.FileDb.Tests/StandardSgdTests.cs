@@ -25,7 +25,7 @@ public sealed partial class PreparedExecutionTests
         Bind("SorterPoolCount", "1"), Bind("SorterCountPerPool", "2"),
         Bind("InitialPoolSeed", "0"), Bind("InitialPoolSelection", "Random", parameterValueType.Text),
         Bind("SelectedSorterCountPerPool", "2"), Bind("SorterChildCount", "1"), Bind("MutationMod", "0"),
-        Bind("AdjustCeLengthFrequency", "2"), Bind("SortedFraction", "0.99", parameterValueType.Floating),
+        Bind("AdjustCeLengthFrequency", "2"), Bind("SortedFractionForSizeCutoff", "0.99", parameterValueType.Floating),
         Bind("PrioritizeNewMutants", "true", parameterValueType.Boolean), Bind("DistinctSorterHashes", "true", parameterValueType.Boolean),
         Bind("TrackGenealogy", "true", parameterValueType.Boolean),
         Bind("SorterEvalMeasure", SorterEvalMeasure.toCompactString(SorterEvalMeasure.stageBiasedFilterUnsorted), parameterValueType.Text),
@@ -246,7 +246,7 @@ public sealed partial class PreparedExecutionTests
     [InlineData("SorterCountPerPool", "0")]
     [InlineData("SelectedSorterCountPerPool", "3")]
     [InlineData("AdjustCeLengthFrequency", "0")]
-    [InlineData("SortedFraction", "0")]
+    [InlineData("SortedFractionForSizeCutoff", "0")]
     [InlineData("SeedModificationRate", "1.01")]
     [InlineData("MutatorVariantKey", "V3")]
     public void Standard_SGD_validates_parameter_values_before_planning_outputs(string key, string text)

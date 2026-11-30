@@ -20,7 +20,7 @@ module internal SgdParameterContract =
         // Evolution and evaluation policy.
         ParamKey.describe ParamKeys.mutationModKey
         ParamKey.describe ParamKeys.adjustCeLengthFrequencyKey
-        ParamKey.describe ParamKeys.sortedFractionKey
+        ParamKey.describe ParamKeys.sortedFractionForSizeCutoffKey
         ParamKey.describe ParamKeys.prioritizeNewMutantsKey
         ParamKey.describe ParamKeys.distinctSorterHashesKey
         ParamKey.describe ParamKeys.trackGenealogyKey
@@ -58,7 +58,7 @@ module internal SgdParameterContract =
             ParameterBinding.create ParamKeys.sorterChildCountKey 1
             ParameterBinding.create ParamKeys.mutationModKey 1
             ParameterBinding.create ParamKeys.adjustCeLengthFrequencyKey 1
-            ParameterBinding.create ParamKeys.sortedFractionKey 0.99
+            ParameterBinding.create ParamKeys.sortedFractionForSizeCutoffKey 0.99
             ParameterBinding.create ParamKeys.prioritizeNewMutantsKey false
             ParameterBinding.create ParamKeys.distinctSorterHashesKey false
             ParameterBinding.create ParamKeys.trackGenealogyKey true
@@ -80,7 +80,8 @@ module internal SgdParameterContract =
             ParameterRules.minimum key 0
         for key in [ParamKeys.seedModificationRateKey; ParamKeys.modificationRateKey] do
             ParameterRules.create key [] "Must be finite and between 0 and 1." (fun n -> Double.IsFinite n && n >= 0. && n <= 1.)
-        ParameterRules.create ParamKeys.sortedFractionKey [] "Must be finite, greater than 0, and at most 1."
+        ParameterRules.create ParamKeys.sortedFractionForSizeCutoffKey []
+            "Set the size cutoff to cover this fraction of successful pool members, ranked by their last used comparator. Enter a finite value greater than 0 and at most 1."
             (fun n -> Double.IsFinite n && n > 0. && n <= 1.)
         ParameterRules.create ParamKeys.mutatorVariantKey ["V1"; "V2"] "MSUF4 supports V1 and V2." (fun value -> value = "V1" || value = "V2")
         ParameterRules.create ParamKeys.sorterEvalMeasureKey [] "Enter a valid sorter evaluation measure."

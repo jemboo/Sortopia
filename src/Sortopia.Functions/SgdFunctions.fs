@@ -37,7 +37,7 @@ module SgdFunctions =
           Generations = EvolutionSampling.target host.Sgd
           MutationMod = required ParamKeys.mutationModKey parameters
           AdjustCeLengthFrequency = required ParamKeys.adjustCeLengthFrequencyKey parameters
-          SortedFraction = required ParamKeys.sortedFractionKey parameters
+          SortedFractionForSizeCutoff = required ParamKeys.sortedFractionForSizeCutoffKey parameters
           PrioritizeNewMutants = required ParamKeys.prioritizeNewMutantsKey parameters
           DistinctSorterHashes = required ParamKeys.distinctSorterHashesKey parameters
           TrackGenealogy = required ParamKeys.trackGenealogyKey parameters
@@ -162,6 +162,7 @@ module SgdFunctions =
             "Source ranking is shared across mutation combinations."
             "Pools use disjoint initial models."
             "Mutate, evaluate, adjust CE limits, and select survivors."
+            "SortedFractionForSizeCutoff sets the fraction of successful pool members covered by the comparator size cutoff at each adjustment."
             "Channel count comes from the tests."
             "Evolution and checkpoints retain compact V1 evaluations; fixed prefixes remain included in their metrics."
             "TrackGenealogy (default true) retains compact survivor genealogy back to the previous permanent snapshot; ancestor models can be replayed with the original mutator. Set false to skip ancestry tracking."
@@ -172,7 +173,7 @@ module SgdFunctions =
 
     // Persisted contract versions participate in output identities.
     let standardMsuf4Simple =
-        definition Msuf4 "9" SgdParameterContract.requiredParameters SgdParameterContract.support
+        definition Msuf4 "10" SgdParameterContract.requiredParameters SgdParameterContract.support
 
     let standardMsrsSimple =
-        definition Msrs "3" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
+        definition Msrs "4" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport

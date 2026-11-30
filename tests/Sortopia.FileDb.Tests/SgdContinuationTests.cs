@@ -12,13 +12,15 @@ namespace Sortopia.FileDb.Tests;
 public sealed partial class PreparedExecutionTests
 {
     [Theory]
-    [InlineData("6")]
-    [InlineData("7")]
-    [InlineData("8")]
-    public void Older_SGD_contract_versions_are_rejected_by_the_catalog(string version)
+    [InlineData("sorter-sgd.standard.msuf4.simple", "6")]
+    [InlineData("sorter-sgd.standard.msuf4.simple", "7")]
+    [InlineData("sorter-sgd.standard.msuf4.simple", "8")]
+    [InlineData("sorter-sgd.standard.msuf4.simple", "9")]
+    [InlineData("sorter-sgd.standard.msrs.simple", "3")]
+    public void Older_SGD_contract_versions_are_rejected_by_the_catalog(string function, string version)
     {
         var error = Assert.Throws<InvalidOperationException>(() =>
-            ResultsFunctionCatalog.requireVersion(ResultsFunctionNames.standardMsuf4SimpleSgd, version));
+            ResultsFunctionCatalog.requireVersion(function, version));
         Assert.Contains($"requires version {version}", error.Message);
     }
 

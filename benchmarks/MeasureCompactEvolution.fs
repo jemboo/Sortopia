@@ -56,7 +56,7 @@ let main args =
     let settings = {
         PoolCount = 2; SortersPerPool = population; RetainedParentsPerPool = population; ChildrenPerParent = 1
         InitialPoolSeed = 7; InitialPoolSelection = initialPoolSelection.Random; Generations = generations
-        MutationMod = 3; AdjustCeLengthFrequency = 1; SortedFraction = 0.8; PrioritizeNewMutants = false
+        MutationMod = 3; AdjustCeLengthFrequency = 1; SortedFractionForSizeCutoff = 0.8; PrioritizeNewMutants = false
         DistinctSorterHashes = true; SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount }
     let allocations = GC.GetTotalAllocatedBytes true
     let timer = Stopwatch.StartNew()
@@ -115,7 +115,7 @@ let main args =
                 let retained = parents |> Array.sortBy (fun m -> float (SorterEvalFunctions.getFunctionForMeasure config.SelectionMeasure m.Evaluation), m.Id)
                                        |> Array.truncate size
                 GC.KeepAlive retained
-                pool |> StandardSgd.adjustCeLength config.SortedFraction |> StandardSgd.prune config |> ignore
+                pool |> StandardSgd.adjustCeLength config.SortedFractionForSizeCutoff |> StandardSgd.prune config |> ignore
             choose ()
             let before = GC.GetAllocatedBytesForCurrentThread()
             for trial = 1 to 100 do choose ()

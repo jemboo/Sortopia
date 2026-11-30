@@ -37,7 +37,7 @@ module StandardSgdTests =
         sorterModelSet.create (UMX.tag (guid "sgd-models")) models (UMX.tag suffix.Length)
     let private settings = {
         PoolCount = 1; SortersPerPool = 4; RetainedParentsPerPool = 4; ChildrenPerParent = 1
-        Generations = 3; MutationMod = 0; InitialPoolSeed = 0; AdjustCeLengthFrequency = 2; SortedFraction = 0.99
+        Generations = 3; MutationMod = 0; InitialPoolSeed = 0; AdjustCeLengthFrequency = 2; SortedFractionForSizeCutoff = 0.99
         InitialPoolSelection = initialPoolSelection.Random
         PrioritizeNewMutants = false; DistinctSorterHashes = false; TrackGenealogy = true
         SelectionMeasure = SorterEvalMeasure.stageBiasedFilterUnsorted }
@@ -290,7 +290,7 @@ module StandardSgdTests =
         let source = models prefix suffix
         Assert.Throws<ArgumentException>(fun () -> run { settings with SortersPerPool = 5 } source (inputs prefix) |> ignore) |> ignore
         Assert.Throws<ArgumentException>(fun () -> run { settings with AdjustCeLengthFrequency = 0 } source (inputs prefix) |> ignore) |> ignore
-        Assert.Throws<ArgumentException>(fun () -> run { settings with SortedFraction = Double.NaN } source (inputs prefix) |> ignore) |> ignore
+        Assert.Throws<ArgumentException>(fun () -> run { settings with SortedFractionForSizeCutoff = Double.NaN } source (inputs prefix) |> ignore) |> ignore
         Assert.Throws<ArgumentException>(fun () -> run { settings with InitialPoolSeed = -1 } source (inputs prefix) |> ignore) |> ignore
 
     [<Theory>]

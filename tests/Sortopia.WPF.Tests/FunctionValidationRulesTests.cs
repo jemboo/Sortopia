@@ -42,7 +42,7 @@ public sealed class FunctionValidationRulesTests
     [InlineData("InitialPoolSelection", "unknown")]
     [InlineData("SorterPoolCount", "0")]
     [InlineData("SelectedSorterCountPerPool", "-1")]
-    [InlineData("SortedFraction", "0")]
+    [InlineData("SortedFractionForSizeCutoff", "0")]
     [InlineData("ModificationRate", "1.1")]
     [InlineData("SeedModificationRate", "-1")]
     [InlineData("OrthoRate", "-1")]

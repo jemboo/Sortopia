@@ -31,7 +31,7 @@ type standardSgdSettings = {
     Generations: int
     MutationMod: int
     AdjustCeLengthFrequency: int
-    SortedFraction: float
+    SortedFractionForSizeCutoff: float
     PrioritizeNewMutants: bool
     DistinctSorterHashes: bool
     SelectionMeasure: sorterEvalMeasure
@@ -61,8 +61,8 @@ module StandardSgd =
             invalidArg "settings" "GenerationCount must be nonnegative and AdjustCeLengthFrequency positive."
         if settings.InitialPoolSeed < 0 then
             invalidArg "settings" "InitialPoolSeed must be nonnegative."
-        if not (Double.IsFinite settings.SortedFraction) || settings.SortedFraction <= 0.0 || settings.SortedFraction > 1.0 then
-            invalidArg "settings" "SortedFraction must be greater than zero and at most one."
+        if not (Double.IsFinite settings.SortedFractionForSizeCutoff) || settings.SortedFractionForSizeCutoff <= 0.0 || settings.SortedFractionForSizeCutoff > 1.0 then
+            invalidArg "settings" "SortedFractionForSizeCutoff must be finite, greater than zero, and at most one."
         if int64 settings.PoolCount * int64 settings.SortersPerPool > int64 Int32.MaxValue
            || int64 settings.ChildrenPerParent * int64 settings.SortersPerPool + int64 settings.SortersPerPool > int64 Int32.MaxValue
            || int64 settings.Generations * int64 settings.ChildrenPerParent > int64 Int32.MaxValue then
@@ -92,12 +92,12 @@ module StandardSgd =
         if Array.isEmpty members then invalidOp "SGD cannot continue with an empty pool."
         { pool with Members = members }
 
-    let adjustCeLength sortedFraction (pool: sorterPool) =
+    let adjustCeLength sortedFractionForSizeCutoff (pool: sorterPool) =
         let sorted = pool.Members |> Array.filter (fun m -> SorterEval.getIsSorted m.Evaluation)
                                 |> Array.sortBy (fun m -> SorterEval.getLastCeIndex m.Evaluation)
         if Array.isEmpty sorted then pool
         else
-            let index = max 0 (min (sorted.Length - 1) (int (Math.Ceiling(float sorted.Length * sortedFraction)) - 1))
+            let index = max 0 (min (sorted.Length - 1) (int (Math.Ceiling(float sorted.Length * sortedFractionForSizeCutoff)) - 1))
             // Preserve GeneSort's raw cutoff convention (last CE index, not used CE count).
             let cutoff = int (SorterEval.getLastCeIndex sorted[index].Evaluation) |> max 0
             { pool with RawCeLength = cutoff
@@ -270,7 +270,7 @@ module StandardSgd =
                     else retained
                 let selected =
                     { pool with Members = Array.append retained childMembers }
-                    |> (if adjust then adjustCeLength settings.SortedFraction else id)
+                    |> (if adjust then adjustCeLength settings.SortedFractionForSizeCutoff else id)
                     |> prune settings
                 if settings.TrackGenealogy then
                     let survivors = System.Collections.Generic.Dictionary<_, int>()
