@@ -18,8 +18,10 @@ module internal ModelGenerationDefinitions =
 
     let private create includeTests source (algorithm: simpleModelAlgorithm) constructor =
         let modelKeys = ModelGenerators.keys source algorithm constructor
+                        @ (if includeTests then EvaluationInputSelection.parameters else [])
         let modelOutput = { DataType = modelsType; ParameterKeys = InputGenerators.queryKeys modelKeys; Dependencies = [] }
         let description = algorithm.Description source constructor
+                          + (if includeTests then " " + EvaluationInputSelection.describe else "")
         let support = algorithm.ParameterSupport includeTests source constructor.Guidance
         let modelCombinationError defaults spans =
             let error = algorithm.CombinationError source defaults spans
@@ -30,13 +32,14 @@ module internal ModelGenerationDefinitions =
                     ""
                 with error -> error.Message
         let defaults = ParameterDefaults.combine [support.Defaults; constructor.Defaults]
-        { ParameterSupport =
+        let parameterSupport =
               { support with
                   Defaults = defaults
                   EditorRules = ParameterRules.combine [support.EditorRules; constructor.EditorRules]
                   CombinationError =
                       if includeTests then InputGenerators.evaluationCombinationError InputGenerators.standardKeys modelCombinationError
                       else modelCombinationError }
+        { ParameterSupport = if includeTests then EvaluationInputSelection.support parameterSupport else parameterSupport
           RequiredParameters =
               if includeTests then InputGenerators.standardKeys @ modelKeys |> List.distinctBy (fun key -> key.Name)
               else modelKeys
@@ -50,10 +53,23 @@ module internal ModelGenerationDefinitions =
               | false, runExecutionPhase.Setup -> description + " Save the models in the setup database."
               | false, _ -> description + " Save the models in the results database."
           Save = fun host ->
-              // Keep each factory lazy and independent; models are published before tests.
-              host.Database.Save(host.Outputs.Output(modelsType, []), fun () -> ModelGenerators.models source algorithm constructor host.Parameters)
+              // Best selection needs the full tests before publishing models. Share
+              // that lazy payload with the test output; Random does not evaluate.
+              let tests = lazy (InputGenerators.standardTests host.Parameters)
+              host.Database.Save(host.Outputs.Output(modelsType, []), fun () ->
+                  let generated = ModelGenerators.models source algorithm constructor host.Parameters
+                  if not includeTests then generated
+                  else
+                      match generated with
+                      | sortopiaStorageData.SorterModelSet models ->
+                          EvaluationInputSelection.select host models (fun () ->
+                              match tests.Value with
+                              | sortopiaStorageData.SortableTests value -> value
+                              | _ -> invalidOp "Expected generated sortable tests.")
+                          |> sortopiaStorageData.SorterModelSet
+                      | _ -> invalidOp "Expected generated sorter models.")
               if includeTests then
-                  host.Database.Save(host.Outputs.Output(testsType, []), fun () -> InputGenerators.standardTests host.Parameters) }
+                  host.Database.Save(host.Outputs.Output(testsType, []), fun () -> tests.Value) }
 
     let private describe phase spec definition =
         definition
@@ -61,13 +77,15 @@ module internal ModelGenerationDefinitions =
 
     let private setup includeTests algorithm constructor =
         let spec = create includeTests modelPrefixMode.NoPrefix algorithm constructor
-        FunctionDefinition.setup algorithm.Version (setupParameterRequirements.Declared spec.RequiredParameters) spec.Outputs spec.ParameterSupport
+        let version = if includeTests then string (int algorithm.Version + 2) else algorithm.Version
+        FunctionDefinition.setup version (setupParameterRequirements.Declared spec.RequiredParameters) spec.Outputs spec.ParameterSupport
             (fun host _ -> spec.Save host)
         |> describe runExecutionPhase.Setup spec
 
     let private results includeTests source algorithm constructor =
         let spec = create includeTests source algorithm constructor
-        FunctionDefinition.results algorithm.Version spec.RequiredParameters spec.Outputs spec.ParameterSupport
+        let version = if includeTests then string (int algorithm.Version + 2) else algorithm.Version
+        FunctionDefinition.results version spec.RequiredParameters spec.Outputs spec.ParameterSupport
             spec.Save
         |> describe runExecutionPhase.Results spec
 

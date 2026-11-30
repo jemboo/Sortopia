@@ -13,8 +13,8 @@ module internal SgdParameterContract =
         // Initial pool construction and parent selection.
         ParamKey.describe ParamKeys.sorterPoolCountKey
         ParamKey.describe ParamKeys.sorterCountPerPoolKey
-        ParamKey.describe ParamKeys.initialPoolSeedKey
-        ParamKey.describe ParamKeys.initialPoolSelectionKey
+        ParamKey.describe ParamKeys.initialSorterModelCountKey
+        ParamKey.describe ParamKeys.initialSorterSelectionKey
         ParamKey.describe ParamKeys.selectedSorterCountPerPoolKey
         ParamKey.describe ParamKeys.sorterChildCountKey
         // Evolution and evaluation policy.
@@ -45,15 +45,27 @@ module internal SgdParameterContract =
             for retained in ints ParamKeys.selectedSorterCountPerPoolKey do
                 for size in ints ParamKeys.sorterCountPerPoolKey do
                     if retained > size then invalidArg "SelectedSorterCountPerPool" "Cannot exceed SorterCountPerPool."
+            for count in ints ParamKeys.initialSorterModelCountKey do
+                for pools in ints ParamKeys.sorterPoolCountKey do
+                    if count < pools then invalidArg "InitialSorterModelCount" "Must be at least SorterPoolCount for every parameter combination."
+                    for size in ints ParamKeys.sorterCountPerPoolKey do
+                        if int64 count > int64 pools * int64 size then
+                            invalidArg "InitialSorterModelCount" "Cannot exceed SorterPoolCount * SorterCountPerPool for any parameter combination."
             let weights = [ParamKeys.orthoRateKey; ParamKeys.paraRateKey; ParamKeys.selfSymRateKey] |> List.map floats
             if weights |> List.forall (List.contains 0.0) then invalidArg "rates" "At least one mutation weight must be positive."
             ""
         with error -> error.Message
 
-    let private defaults context =
+    let private defaults (context: parameterDefaultContext) =
+        let positive (key: paramKey<int>) =
+            context.Current |> List.tryPick (fun binding ->
+                if binding.KeyName = key.Name then ParameterValue.tryGet<int> binding.Value else None)
+            |> Option.filter (fun value -> value > 0) |> Option.defaultValue 1
+        let capacity = int64 (positive ParamKeys.sorterPoolCountKey) * int64 (positive ParamKeys.sorterCountPerPoolKey)
         ParameterDefaults.common context @ [
             ParameterBinding.create ParamKeys.sorterPoolCountKey 1
             ParameterBinding.create ParamKeys.sorterCountPerPoolKey 1
+            ParameterBinding.create ParamKeys.initialSorterModelCountKey (int (min (int64 Int32.MaxValue) capacity))
             ParameterBinding.create ParamKeys.selectedSorterCountPerPoolKey 1
             ParameterBinding.create ParamKeys.sorterChildCountKey 1
             ParameterBinding.create ParamKeys.mutationModKey 1
@@ -62,6 +74,7 @@ module internal SgdParameterContract =
             ParameterBinding.create ParamKeys.prioritizeNewMutantsKey false
             ParameterBinding.create ParamKeys.distinctSorterHashesKey false
             ParameterBinding.create ParamKeys.trackGenealogyKey true
+            ParameterBinding.create ParamKeys.initialSorterSelectionKey InitialSorterSelection.defaultValue
             ParameterBinding.create ParamKeys.sorterEvalMeasureKey (SorterEvalMeasure.toCompactString SorterEvalMeasure.stageBiasedFilterUnsorted)
             ParameterBinding.create ParamKeys.mutatorVariantKey "V1"
             ParameterBinding.create ParamKeys.seedModificationRateKey 0.
@@ -76,7 +89,10 @@ module internal SgdParameterContract =
             "Record survivor ancestry back to the previous permanent snapshot. False skips history tracking; snapshots still support continuation and member inspection." (fun _ -> true)
         for key in [ParamKeys.sorterPoolCountKey; ParamKeys.sorterCountPerPoolKey; ParamKeys.sorterChildCountKey; ParamKeys.adjustCeLengthFrequencyKey] do
             ParameterRules.minimum key 1
-        for key in [ParamKeys.selectedSorterCountPerPoolKey; ParamKeys.initialPoolSeedKey] do
+        ParameterRules.create ParamKeys.initialSorterModelCountKey []
+            "Number of distinct source models selected for generation zero. Must be at least SorterPoolCount and at most SorterPoolCount * SorterCountPerPool. Smaller populations are distributed round-robin across pools."
+            (fun value -> value >= 1)
+        for key in [ParamKeys.selectedSorterCountPerPoolKey] do
             ParameterRules.minimum key 0
         for key in [ParamKeys.seedModificationRateKey; ParamKeys.modificationRateKey] do
             ParameterRules.create key [] "Must be finite and between 0 and 1." (fun n -> Double.IsFinite n && n >= 0. && n <= 1.)
@@ -86,9 +102,9 @@ module internal SgdParameterContract =
         ParameterRules.create ParamKeys.mutatorVariantKey ["V1"; "V2"] "MSUF4 supports V1 and V2." (fun value -> value = "V1" || value = "V2")
         ParameterRules.create ParamKeys.sorterEvalMeasureKey [] "Enter a valid sorter evaluation measure."
             (fun value -> SorterEvalFunctions.fromCompactString value |> ignore; true)
-        ParameterRules.create ParamKeys.initialPoolSelectionKey ["Random"; "Best"]
-            "Random samples without replacement using InitialPoolSeed. Best ranks the full source with SorterEvalMeasure and ignores InitialPoolSeed; score ties use model ID."
-            (fun value -> InitialPoolSelection.fromString value |> ignore; true)
+        ParameterRules.create ParamKeys.initialSorterSelectionKey []
+            "Random uses its own RNG and seed. Best uses its own scoring measure and duplicate policy. These settings affect initial selection only."
+            (fun value -> InitialSorterSelection.validate value; true)
         for key in [ParamKeys.orthoRateKey; ParamKeys.paraRateKey; ParamKeys.selfSymRateKey] do
             ParameterRules.create key []
                 "Finite nonnegative relative mutation weight. OrthoRate, ParaRate, and SelfSymRate are normalized together to choose the destination mode; at least one must be positive. SeedModificationRate and ModificationRate control the attempt probability. Selecting the current mode leaves it unchanged."

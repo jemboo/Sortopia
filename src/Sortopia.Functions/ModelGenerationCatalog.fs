@@ -14,4 +14,4 @@ module internal ModelGenerationCatalog =
     let results () =
         variants "sorter-model-set.uniform" (ModelGenerationDefinitions.resultsModels modelPrefixMode.NoPrefix)
         @ variants "sorter-model-set.prefix" (ModelGenerationDefinitions.resultsModels modelPrefixMode.CatalogPrefix)
-        @ variants "sorter-eval-inputs.standard" ModelGenerationDefinitions.resultsStandardInputs
+        @ variants "sorter-sgd-gen_inputs.standard" ModelGenerationDefinitions.resultsStandardInputs

@@ -4,6 +4,7 @@ open System
 open System.Globalization
 open Sortopia.Sorting
 open Sortopia.Sorting.Catalog
+open Sortopia.Evaluation.Sgd
 
 type parameterValueType =
     | Text = 0
@@ -19,6 +20,7 @@ type parameterValueType =
     | Seed6Weights = 10
     | UnfoldingWeights = 11
     | SorterSuccessFraction = 12
+    | InitialSorterSelection = 13
 
 /// A typed parameter value, independent of its key or role in a run.
 type parameterValue =
@@ -35,6 +37,7 @@ type parameterValue =
     | Seed6WeightsValue of seed6Weights
     | UnfoldingWeightsValue of unfoldingWeights
     | SorterSuccessFractionValue of sorterSuccessFraction
+    | InitialSorterSelectionValue of initialSorterSelection
 
 module ParameterValue =
     let private invariant = CultureInfo.InvariantCulture
@@ -52,6 +55,7 @@ module ParameterValue =
         | Seed6WeightsValue _ -> parameterValueType.Seed6Weights
         | UnfoldingWeightsValue _ -> parameterValueType.UnfoldingWeights
         | SorterSuccessFractionValue _ -> parameterValueType.SorterSuccessFraction
+        | InitialSorterSelectionValue _ -> parameterValueType.InitialSorterSelection
     let typeFor (value: Type) =
         if value = typeof<string> then parameterValueType.Text
         elif value = typeof<int> then parameterValueType.Integer
@@ -66,6 +70,7 @@ module ParameterValue =
         elif value = typeof<seed6Weights> then parameterValueType.Seed6Weights
         elif value = typeof<unfoldingWeights> then parameterValueType.UnfoldingWeights
         elif value = typeof<sorterSuccessFraction> then parameterValueType.SorterSuccessFraction
+        elif value = typeof<initialSorterSelection> then parameterValueType.InitialSorterSelection
         else invalidArg "value" $"Unsupported parameter type: {value.Name}."
     let label = function
         | parameterValueType.Text -> "Text"
@@ -81,6 +86,7 @@ module ParameterValue =
         | parameterValueType.Seed6Weights -> "Six-channel seed weights"
         | parameterValueType.UnfoldingWeights -> "Unfolding-level weights"
         | parameterValueType.SorterSuccessFraction -> "Sorter success fraction"
+        | parameterValueType.InitialSorterSelection -> "Initial sorter selection"
         | _ -> "Unknown type"
     let choices = function
         | parameterValueType.SorterSuccessFraction -> SorterSuccessFraction.all |> List.map SorterSuccessFraction.toString |> List.toArray
@@ -100,6 +106,7 @@ module ParameterValue =
         | parameterValueType.Seed6Weights -> "Set finite nonnegative Ortho1–2, Para1–4, and SelfReflection weights, with at least one positive weight."
         | parameterValueType.UnfoldingWeights -> "Set OPS weights for each unfolding level, from the seed outwards. Each level needs a positive weight. The same levels repeat in every stage."
         | parameterValueType.SorterSuccessFraction -> "Choose 50%, 90%, or 99% of generated networks sorting every input. The stage budget is provisional; custom weights and inactive entries can change the actual success rate."
+        | parameterValueType.InitialSorterSelection -> "Choose Random with an RNG and a nonnegative seed, or Best with a scoring measure and duplicate policy."
         | _ -> "Choose a supported parameter type."
 
     /// Validate the typed value without formatting or reparsing it.
@@ -109,6 +116,7 @@ module ParameterValue =
         | OpsWeightsValue value -> GenerationWeights.validateOps value
         | Seed6WeightsValue value -> GenerationWeights.validateSeed6 value
         | UnfoldingWeightsValue value -> GenerationWeights.validateUnfolding value
+        | InitialSorterSelectionValue value -> InitialSorterSelection.validate value
         | SorterSuccessFractionValue value when isNull (box value) -> nullArg "value"
         | TextValue text when isNull text -> invalidArg "value" (hint parameterValueType.Text)
         | FloatingValue number when not (Double.IsFinite number) -> invalidArg "value" (hint parameterValueType.Floating)
@@ -142,6 +150,7 @@ module ParameterValue =
             | parameterValueType.Seed6Weights -> Seed6WeightsValue (unbox<seed6Weights> boxed)
             | parameterValueType.UnfoldingWeights -> UnfoldingWeightsValue (unbox<unfoldingWeights> boxed)
             | parameterValueType.SorterSuccessFraction -> SorterSuccessFractionValue (unbox<sorterSuccessFraction> boxed)
+            | parameterValueType.InitialSorterSelection -> InitialSorterSelectionValue (unbox<initialSorterSelection> boxed)
             | _ -> invalidArg "value" "Unsupported parameter type."
         validate result
         result
@@ -163,7 +172,11 @@ module ParameterValue =
             | Seed6WeightsValue value -> box value
             | UnfoldingWeightsValue value -> box value
             | SorterSuccessFractionValue value -> box value
-        if not (isNull boxed) && boxed.GetType() = typeof<'value> then Some (unbox<'value> boxed) else None
+            | InitialSorterSelectionValue value -> box value
+        // Payload-bearing F# cases have generated CLR subclasses; their declared
+        // parameter type is the union rather than the individual case class.
+        let storedType = match value with InitialSorterSelectionValue _ -> typeof<initialSorterSelection> | _ -> if isNull boxed then typeof<obj> else boxed.GetType()
+        if not (isNull boxed) && storedType = typeof<'value> then Some (unbox<'value> boxed) else None
 
     let private parsed wrap (success, value) = if success then Some (wrap value) else None
     let private catalog parse wrap text =
@@ -190,6 +203,7 @@ module ParameterValue =
             | parameterValueType.Seed6Weights -> catalog GenerationWeights.parseSeed6 Seed6WeightsValue text
             | parameterValueType.UnfoldingWeights -> catalog GenerationWeights.parseUnfolding UnfoldingWeightsValue text
             | parameterValueType.SorterSuccessFraction -> catalog SorterSuccessFraction.fromString SorterSuccessFractionValue text
+            | parameterValueType.InitialSorterSelection -> catalog InitialSorterSelection.fromString InitialSorterSelectionValue text
             | _ -> None
     let format = function
         | TextValue value -> value
@@ -205,6 +219,7 @@ module ParameterValue =
         | Seed6WeightsValue value -> GenerationWeights.formatSeed6 value
         | UnfoldingWeightsValue value -> GenerationWeights.formatUnfolding value
         | SorterSuccessFractionValue value -> SorterSuccessFraction.toString value
+        | InitialSorterSelectionValue value -> InitialSorterSelection.toString value
     let validationError kind text =
         if tryParse kind text |> Option.isSome then "" else hint kind
     let parse kind text =

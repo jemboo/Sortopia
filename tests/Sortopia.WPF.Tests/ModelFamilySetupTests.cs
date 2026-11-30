@@ -37,8 +37,7 @@ public sealed class ModelFamilySetupTests
         Assert.Contains(family, definition.Description);
         Assert.Contains(family, editor.SetupInputGuidance);
         var modelsType = sortopiaDataType.NewSorterModelSet("");
-        var uniform = SetupFunctionCatalog.require($"sorter-model-set.uniform.{algorithm}{ModelFamilyResultsTests.Suffix(family)}");
-        Assert.Equal(uniform.RequiredParameters.Select(key => key.Name), definition.DataTypes[modelsType]);
+        Assert.Equal(definition.RequiredParameters.Where(key => key.Name != "SortableDataFormat").Select(key => key.Name), definition.DataTypes[modelsType]);
         if (group != "sorter-model-set.uniform")
         {
             var library = group.EndsWith(".merge") ? "MergeLibId" : group.EndsWith(".prefix") ? "PrefixLibId" : "ChannelCount";

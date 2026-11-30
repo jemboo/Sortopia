@@ -86,8 +86,8 @@ for name, uf4, width, size, children, testCount, generations, intervals in cases
     let mutator =
         (if uf4 then SimpleSorterModelMutator.getMsuf4ModelMutator channels rngFactory.SmxFactory (UMX.tag true) (UMX.tag 0.4) (UMX.tag 0.4) (UMX.tag 1.) (UMX.tag 1.) (UMX.tag 1.) mutatorVariant.V1
          else SimpleSorterModelMutator.getMsrsModelMutator rngFactory.SmxFactory (UMX.tag true) (UMX.tag 0.4) (UMX.tag 1.) (UMX.tag 1.) (UMX.tag 1.) mutatorVariant.V1) |> sorterModelMutator.Simple
-    let settings = { PoolCount = 1; SortersPerPool = size; RetainedParentsPerPool = 0; ChildrenPerParent = children; Generations = generations
-                     MutationMod = 17; InitialPoolSeed = 42; InitialPoolSelection = initialPoolSelection.Random; AdjustCeLengthFrequency = Int32.MaxValue
+    let settings = { PoolCount = 1; SortersPerPool = size; InitialSorterModelCount = 1 * size; RetainedParentsPerPool = 0; ChildrenPerParent = children; Generations = generations
+                     MutationMod = 17; InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 42)); AdjustCeLengthFrequency = Int32.MaxValue
                      SortedFractionForSizeCutoff = 1.; PrioritizeNewMutants = true; DistinctSorterHashes = false; SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount; TrackGenealogy = true }
     let options = ParallelOptions(MaxDegreeOfParallelism = 1)
     let preparedTests = StandardSgd.prepareTests token tests

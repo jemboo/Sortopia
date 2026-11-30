@@ -14,16 +14,21 @@ namespace Sortopia.WPF.Tests;
 public sealed class WorkspaceSorterEvalMeasureTests
 {
     [Theory]
-    [InlineData("CeLen(fUnsorted=true, fRefl=false)", Tags.CeLength)]
-    [InlineData("StgLen(fUnsorted=false, fRefl=true)", Tags.StageLength)]
-    [InlineData("UnsortedCnt(fRefl=true)", Tags.UnsortedCount)]
-    [InlineData("CeSt(stW=-0.125, fUnsorted=true, fRefl=false, stcXW=2.5)", Tags.CeSt)]
-    [InlineData("CeStUc(stW=3.5, ucW=-2, fRefl=true)", Tags.CeStUc)]
-    public void Existing_defaults_and_span_values_round_trip_through_the_domain(string saved, int kind)
+    [InlineData("SorterEvalMeasure", "CeLen(fUnsorted=true, fRefl=false)", Tags.CeLength)]
+    [InlineData("InitialSorterEvalMeasure", "CeLen(fUnsorted=true, fRefl=false)", Tags.CeLength)]
+    [InlineData("SorterEvalMeasure", "StgLen(fUnsorted=false, fRefl=true)", Tags.StageLength)]
+    [InlineData("InitialSorterEvalMeasure", "StgLen(fUnsorted=false, fRefl=true)", Tags.StageLength)]
+    [InlineData("SorterEvalMeasure", "UnsortedCnt(fRefl=true)", Tags.UnsortedCount)]
+    [InlineData("InitialSorterEvalMeasure", "UnsortedCnt(fRefl=true)", Tags.UnsortedCount)]
+    [InlineData("SorterEvalMeasure", "CeSt(stW=-0.125, fUnsorted=true, fRefl=false, stcXW=2.5)", Tags.CeSt)]
+    [InlineData("InitialSorterEvalMeasure", "CeSt(stW=-0.125, fUnsorted=true, fRefl=false, stcXW=2.5)", Tags.CeSt)]
+    [InlineData("SorterEvalMeasure", "CeStUc(stW=3.5, ucW=-2, fRefl=true)", Tags.CeStUc)]
+    [InlineData("InitialSorterEvalMeasure", "CeStUc(stW=3.5, ucW=-2, fRefl=true)", Tags.CeStUc)]
+    public void Existing_defaults_and_span_values_round_trip_through_the_domain(string key, string saved, int kind)
     {
         var support = SgdFunctions.standardMsuf4Simple.ParameterSupport;
-        var row = new WorkspaceParameterBinding("SorterEvalMeasure", parameterValueType.Text, saved, _ => { }, support: () => support);
-        var span = new WorkspaceParameterSpan("SorterEvalMeasure", [saved], _ => { }, _ => null, support: () => support);
+        var row = new WorkspaceParameterBinding(key, parameterValueType.Text, saved, _ => { }, support: () => support);
+        var span = new WorkspaceParameterSpan(key, [saved], _ => { }, _ => null, support: () => support);
         foreach (var value in new[] { row.Value, span.Values.Single() })
         {
             var editor = value.Measure;

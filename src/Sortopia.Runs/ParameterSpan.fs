@@ -18,7 +18,8 @@ module ParameterSpan =
     let fromTexts name kind values : parameterSpan =
         if not (System.Enum.IsDefined kind) then invalidArg "kind" "Unknown parameter value type."
         match ParamKeys.tryFind name with
-        | Some key when key.ValueType <> kind -> invalidArg "kind" $"Parameter '{name}' requires type {ParameterValue.label key.ValueType}."
+        | Some key when key.ValueType <> kind && not (name = ParamKeys.initialSorterSelectionKey.Name && kind = parameterValueType.Text) ->
+            invalidArg "kind" $"Parameter '{name}' requires type {ParameterValue.label key.ValueType}."
         | _ -> ()
         { keyName = name; valueType = kind; values = values }
 

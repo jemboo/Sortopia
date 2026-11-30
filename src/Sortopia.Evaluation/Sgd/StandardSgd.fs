@@ -11,23 +11,13 @@ open Sortopia.Sorting.Networks
 open Sortopia.Models.Sorting
 open Sortopia.Evaluation
 
-[<RequireQualifiedAccess>]
-type initialPoolSelection = Random | Best
-
-module InitialPoolSelection =
-    let toString = function initialPoolSelection.Random -> "Random" | initialPoolSelection.Best -> "Best"
-    let fromString = function
-        | "Random" -> initialPoolSelection.Random
-        | "Best" -> initialPoolSelection.Best
-        | _ -> invalidArg "InitialPoolSelection" "Choose Random or Best."
-
 type standardSgdSettings = {
     PoolCount: int
     SortersPerPool: int
+    InitialSorterModelCount: int
     RetainedParentsPerPool: int
     ChildrenPerParent: int
-    InitialPoolSeed: int
-    InitialPoolSelection: initialPoolSelection
+    InitialSorterSelection: initialSorterSelection
     Generations: int
     MutationMod: int
     AdjustCeLengthFrequency: int
@@ -55,12 +45,14 @@ module StandardSgd =
     let validateSettings settings =
         if settings.PoolCount < 1 || settings.SortersPerPool < 1 || settings.ChildrenPerParent < 1 then
             invalidArg "settings" "Pool count, sorters per pool, and children per parent must be positive."
+        if settings.InitialSorterModelCount < settings.PoolCount
+           || int64 settings.InitialSorterModelCount > int64 settings.PoolCount * int64 settings.SortersPerPool then
+            invalidArg "settings" "InitialSorterModelCount must be at least SorterPoolCount and at most SorterPoolCount * SorterCountPerPool."
         if settings.RetainedParentsPerPool < 0 || settings.RetainedParentsPerPool > settings.SortersPerPool then
             invalidArg "settings" "Retained parents must be between zero and SorterCountPerPool."
         if settings.Generations < 0 || settings.AdjustCeLengthFrequency < 1 then
             invalidArg "settings" "GenerationCount must be nonnegative and AdjustCeLengthFrequency positive."
-        if settings.InitialPoolSeed < 0 then
-            invalidArg "settings" "InitialPoolSeed must be nonnegative."
+        InitialSorterSelection.validate settings.InitialSorterSelection
         if not (Double.IsFinite settings.SortedFractionForSizeCutoff) || settings.SortedFractionForSizeCutoff <= 0.0 || settings.SortedFractionForSizeCutoff > 1.0 then
             invalidArg "settings" "SortedFractionForSizeCutoff must be finite, greater than zero, and at most one."
         if int64 settings.PoolCount * int64 settings.SortersPerPool > int64 Int32.MaxValue
@@ -110,7 +102,7 @@ module StandardSgd =
     let private evaluationLimit rawCeLength =
         min (float Int32.MaxValue) (float rawCeLength * 1.1) |> int |> UMX.tag<ceLength> |> Some
 
-    let private evaluate (options: ParallelOptions) tests rawCeLength (models: sorterModel array) =
+    let evaluateModels (options: ParallelOptions) tests rawCeLength (models: sorterModel array) =
         options.CancellationToken.ThrowIfCancellationRequested()
         let padded = evaluationLimit rawCeLength
         let evaluateBatch batch =
@@ -141,17 +133,15 @@ module StandardSgd =
                 pending.Add index
         if pending.Count > 0 then
             let evaluations = pending |> Seq.map (fun index -> members[index].Model) |> Seq.toArray
-                              |> evaluate options tests rawCeLength
+                              |> evaluateModels options tests rawCeLength
             for index = 0 to pending.Count - 1 do
                 let slot = pending[index]
                 results[slot] <- { members[slot] with Evaluation = evaluations[index] }
         results
 
     let private initialConfiguration settings =
-        identity [box (InitialPoolSelection.toString settings.InitialPoolSelection); box settings.PoolCount; box settings.SortersPerPool
-                  box (if settings.InitialPoolSelection = initialPoolSelection.Random then settings.InitialPoolSeed else 0)
-                  box (if settings.InitialPoolSelection = initialPoolSelection.Best then SorterEvalFunctions.toCompactString settings.SelectionMeasure else "")
-                  box (settings.InitialPoolSelection = initialPoolSelection.Best && settings.DistinctSorterHashes)]
+        identity [box (InitialSorterSelection.toString settings.InitialSorterSelection); box settings.PoolCount; box settings.SortersPerPool
+                  box settings.InitialSorterModelCount]
 
     /// Prepare one immutable evaluation view; callers may share it across runs.
     let prepareTests (token: System.Threading.CancellationToken) tests =
@@ -177,31 +167,16 @@ module StandardSgd =
         let allModels = models.SorterModels
         for model in allModels do
             if SorterModel.getChannelCount model <> channels then invalidArg "models" "The models and tests must have the same channel count."
-        let required = settings.PoolCount * settings.SortersPerPool
-        if allModels.Length < required then invalidArg "models" $"SGD needs {required} starting models; the source contains {allModels.Length}."
+        let required = settings.InitialSorterModelCount
+        let evaluate = evaluateModels options evaluationTests (int models.RawCeLength)
+        let selected, evaluations = InitialSorterSelection.select settings.InitialSorterSelection required models evaluate
+        let selected = Array.zip selected (evaluations |> Option.defaultWith (fun () -> evaluate selected))
         let seeds =
-            match settings.InitialPoolSelection with
-            | initialPoolSelection.Random ->
-                // Partial Fisher-Yates with unbiased bounded draws; source order is canonical.
-                let samplingRng = randomSplitMix64(UMX.tag (uint64 settings.InitialPoolSeed)) :> IRando
-                for index in 0 .. required - 1 do
-                    let selected = index + samplingRng.NextIndex(allModels.Length - index)
-                    let temp = allModels[index]
-                    allModels[index] <- allModels[selected]
-                    allModels[selected] <- temp
-                allModels |> Array.take required |> Array.chunkBySize settings.SortersPerPool |> Array.map (fun selected ->
-                    Array.zip selected (evaluate options evaluationTests (int models.RawCeLength) selected))
-            | initialPoolSelection.Best ->
-                let evaluations = evaluate options evaluationTests (int models.RawCeLength) allModels
-                let eligible = SorterEvalFunctions.filterEvaluations settings.SelectionMeasure evaluations |> Seq.map SorterEval.getSorterId |> Set.ofSeq
-                let measure = SorterEvalFunctions.getFunctionForMeasure settings.SelectionMeasure
-                let ranked = Array.zip allModels evaluations
-                             |> Array.filter (fun (_, evaluation) -> Set.contains (SorterEval.getSorterId evaluation) eligible)
-                             |> Array.sortBy (fun (model, evaluation) -> float (measure evaluation), SorterModel.getId model)
-                let ranked = if settings.DistinctSorterHashes then ranked |> Array.distinctBy (snd >> SorterEval.getSequenceHash) else ranked
-                if ranked.Length < required then
-                    invalidArg "models" $"Best selection needs {required} eligible models; only {ranked.Length} remain after the evaluation and duplicate filters."
-                ranked |> Array.take required |> Array.chunkBySize settings.SortersPerPool
+            if required = settings.PoolCount * settings.SortersPerPool then
+                selected |> Array.chunkBySize settings.SortersPerPool
+            else
+                Array.init settings.PoolCount (fun poolIndex ->
+                    [| for index in poolIndex .. settings.PoolCount .. required - 1 -> selected[index] |])
         options.CancellationToken.ThrowIfCancellationRequested()
         { Configuration = initialConfiguration settings; SourceId = %models.Id; TestsId = %(SortableTests.getId tests)
           RawCeLength = int models.RawCeLength; Seeds = seeds }
@@ -212,6 +187,7 @@ module StandardSgd =
         SorterPoolSet.validate snapshot |> ignore
         if snapshot.Generation > settings.Generations || snapshot.TestsId <> SortableTests.getId tests
            || snapshot.Pools.Length <> settings.PoolCount
+           || (snapshot.Generation = 0 && (snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length)) <> settings.InitialSorterModelCount)
            || snapshot.Pools |> Array.exists (fun pool -> pool.Members.Length > settings.SortersPerPool
                                                          || pool.Members |> Array.exists (fun memberValue -> memberValue.MutationMod <> settings.MutationMod)) then
             invalidArg "snapshot" "The checkpoint does not match this run's target, tests or pool settings."
@@ -253,7 +229,7 @@ module StandardSgd =
                             let parent = parents[index / settings.ChildrenPerParent]
                             let cursor = parent.MutationIndex + index % settings.ChildrenPerParent
                             SorterModelMutator.makeMutantSorterModelFromIndexAndMod mutator parent.Model (UMX.tag cursor) (UMX.tag parent.MutationMod))
-                    let evaluations = evaluate options evaluationTests pool.RawCeLength childModels
+                    let evaluations = evaluateModels options evaluationTests pool.RawCeLength childModels
                     for index in 0 .. count - 1 do
                         let childIndex = offset + index
                         let parent = parents[childIndex / settings.ChildrenPerParent]
@@ -331,9 +307,10 @@ module StandardSgd =
             invalidArg "initial" "Prepared starting pools do not match the selection settings or tests."
         let pools = initial.Seeds |> Array.mapi (fun poolIndex seeds ->
             let poolId : Guid<sorterPoolId> =
-                match settings.InitialPoolSelection with
-                | initialPoolSelection.Random -> identity [box "Sortopia.StandardSgd/pool/v2"; box initial.SourceId; box settings.InitialPoolSeed; box poolIndex] |> UMX.tag
-                | initialPoolSelection.Best -> identity [box "Sortopia.StandardSgd/best-pool/v1"; box initial.SourceId; box initial.TestsId; box initial.Configuration; box poolIndex] |> UMX.tag
+                match settings.InitialSorterSelection with
+                | initialSorterSelection.Random (rngType.Smx, seed) -> identity [box "Sortopia.StandardSgd/pool/v2"; box initial.SourceId; box seed; box poolIndex] |> UMX.tag
+                | initialSorterSelection.Random _ -> identity [box "Sortopia.StandardSgd/random-pool/v3"; box initial.SourceId; box (InitialSorterSelection.toString settings.InitialSorterSelection); box poolIndex] |> UMX.tag
+                | initialSorterSelection.Best _ -> identity [box "Sortopia.StandardSgd/best-pool/v1"; box initial.SourceId; box initial.TestsId; box initial.Configuration; box poolIndex] |> UMX.tag
             let members = seeds |> Array.map (fun (model, evaluation) -> {
                 Id = identity [box poolId; box (SorterModel.getId model)] |> UMX.tag<sorterPoolMemberId>
                 Model = model; MutationIndex = 0; MutationMod = settings.MutationMod; Birthday = 0; ParentId = None; Evaluation = evaluation; History = SorterPoolHistory.empty })

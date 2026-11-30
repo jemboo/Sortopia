@@ -118,7 +118,7 @@ public sealed class ModelParameterEditorVisibilityTests
                 module.Editor!.ResultsFunctionName = Sortopia.Functions.ResultsFunctionNames.standardMsuf4SimpleSgd;
                 module.Editor.AddRequiredResultsDefaultsCommand.Execute(null);
                 var tracking = module.Editor.ResultsParameterDefaults.Single(row => row.Key == "TrackGenealogy").Value;
-                var selection = module.Editor.ResultsParameterDefaults.Single(row => row.Key == "InitialPoolSelection").Value;
+                var selection = module.Editor.ResultsParameterDefaults.Single(row => row.Key == "InitialSorterSelection").Value;
                 var view = new Sortopia.WPF.Views.Pages.Workspace.WorkspaceParameterValueEditor();
                 var booleanInput = (ComboBox)view.FindName("BooleanValueInput");
                 var choiceInput = (ComboBox)view.FindName("ChoiceValueInput");
@@ -136,9 +136,10 @@ public sealed class ModelParameterEditorVisibilityTests
                 Assert.Equal("False", tracking.Text); Assert.Empty(tracking.Error);
                 Show(selection);
                 Assert.Equal(Visibility.Collapsed, booleanInput.Visibility);
-                Assert.Equal(Visibility.Visible, choiceInput.Visibility);
-                choiceInput.SetCurrentValue(ComboBox.SelectedItemProperty, "Best");
-                Assert.Equal("Best", selection.Text); Assert.Empty(selection.Error);
+                Assert.Equal(Visibility.Collapsed, choiceInput.Visibility);
+                Assert.Equal(Visibility.Visible, ((ContentControl)view.FindName("InitialSelectionEditor")).Visibility);
+                selection.Selection.Mode = "Best";
+                Assert.StartsWith("Best(", selection.Text); Assert.Empty(selection.Error);
                 Show(tracking);
                 Assert.Equal(Visibility.Visible, booleanInput.Visibility);
                 Assert.Equal(Visibility.Collapsed, choiceInput.Visibility);

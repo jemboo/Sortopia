@@ -51,7 +51,7 @@ public sealed class SnapshotMembersTests : IDisposable
         var mutation = sorterModelMutator.NewSimple(uf4
             ? SimpleSorterModelMutator.getMsuf4ModelMutator(8, rngFactory.SmxFactory, true, 0.4, 0.4, 1, 1, 1, mutatorVariant.V1)
             : SimpleSorterModelMutator.getMsrsModelMutator(rngFactory.SmxFactory, true, 0.4, 1, 1, 1, mutatorVariant.V1));
-        var settings = new standardSgdSettings(poolCount, 3, 0, 3, 0, initialPoolSelection.Random, 4, 17, 2, 1, true, false,
+        var settings = new standardSgdSettings(poolCount, 3, poolCount * 3, 0, 3, InitialSorterSelection.defaultValue, 4, 17, 2, 1, true, false,
             SorterEvalMeasure.stageBiased_UnsortedCount, true);
         var observed = new List<sorterPoolSet>();
         StandardSgd.runObservedWithSnapshots(SetModule.OfSeq(new[] { 0, 2, 4 }), FuncConvert.FromAction<sorterPoolSet>(observed.Add),

@@ -83,7 +83,7 @@ public sealed partial class PreparedExecutionTests
     public void Snapshot_count_extension_preserves_files_and_matches_uninterrupted_evolution(string selection)
     {
         var (world, consumer) = SgdWorkspace(sgd: new(2, 2, null), reporting: new("Constant(2)", selection == "Best" ? "Constant(3)" : "Constant(1)"),
-            resultsSpans: [new() { keyName = "InitialPoolSelection", values = [selection] }, new() { keyName = "AdjustCeLengthFrequency", values = ["3"] }]);
+            resultsSpans: [new() { keyName = "InitialSorterSelection", values = [selection] }, new() { keyName = "AdjustCeLengthFrequency", values = ["3"] }]);
         var generated = Prepare(world, consumer); Completed(generated.Execution);
         var folder = Isolate(Path.Combine(Root, new WorkspaceDocumentIndex(world).FindProject(consumer.Definition.id).RelativeFolder));
         var path = Assert.Single(Directory.GetFiles(Path.Combine(folder, "runParameters"), "*.msgpack"));

@@ -21,7 +21,7 @@ public sealed class WorkspaceProjectSourcesTests : IDisposable
         var settings = Settings();
         settings.resultsDatabaseName = "Upstream results";
         settings.resultsFunctionName = Sortopia.Functions.ResultsFunctionNames.standardMssiSimpleEvaluationInputs;
-        settings.resultsParameterDefaults = [.. RunExecutionTests.UniformModelDefaults(8), RunExecutionTests.Binding("SortableDataFormat", "Bools")];
+        settings.resultsParameterDefaults = [.. RunExecutionTests.UniformModelDefaults(8), .. RunExecutionTests.InitialSelectionDefaults, RunExecutionTests.Binding("SortableDataFormat", "Bools")];
 
         return RunExecutionTests.MakeProject("Source", true, settings, seal: seal);
     }
@@ -30,7 +30,7 @@ public sealed class WorkspaceProjectSourcesTests : IDisposable
         var settings = FunctionOutputContractTests.Combined(true);
         settings.setupDatabaseName = "Produced setup";
         settings.setupFunctionName = Sortopia.Functions.SetupFunctionNames.evaluationSource;
-        settings.setupParameterDefaults = [.. RunExecutionTests.UniformModelDefaults(8), RunExecutionTests.Binding("SortableDataFormat", "Bools")];
+        settings.setupParameterDefaults = [.. RunExecutionTests.UniformModelDefaults(8), .. RunExecutionTests.InitialSelectionDefaults, RunExecutionTests.Binding("SortableDataFormat", "Bools")];
         settings.setupDataTypes = [new() { dataType = new() { kind = "SortableTests", value = "" }, sourceProjectId = source.Definition.id, queryParameterKeys = ["ChannelCount"] },
             new() { dataType = new() { kind = "SorterModelSet", value = "" }, sourceProjectId = source.Definition.id, queryParameterKeys = [] }];
         return RunExecutionTests.MakeProject("Consumer", true, settings, seal: seal);
@@ -139,7 +139,7 @@ public sealed class WorkspaceProjectSourcesTests : IDisposable
         var node = page.Roots[0].Children[0].Children[0];
         Assert.True(node.IsSealed);
         node.Editor!.ResultsFunctionName = "Changed"; node.Name = "Changed";
-        Assert.Equal("sorter-eval-inputs.standard.mssi.simple", node.Editor.ResultsFunctionName); Assert.Equal("Changed", node.Name);
+        Assert.Equal("sorter-sgd-gen_inputs.standard.mssi.simple", node.Editor.ResultsFunctionName); Assert.Equal("Changed", node.Name);
         Assert.Equal("Changed", node.Name);
         node.Children.Clear();
         await page.SaveWorkspaceAsync(); Assert.Empty(page.Error);
@@ -150,11 +150,11 @@ public sealed class WorkspaceProjectSourcesTests : IDisposable
         page.CreateProjectVersionCommand.Execute(null);
         var version = page.Selected!;
         Assert.False(version.IsSealed); Assert.NotEqual(source.Definition.id, version.Id); Assert.Empty(version.Children);
-        version.Parent!.Editor!.ResultsFunctionName = "sorter-eval-inputs.standard.mssi.simple";
+        version.Parent!.Editor!.ResultsFunctionName = "sorter-sgd-gen_inputs.standard.mssi.simple";
         await page.SaveWorkspaceAsync(); Assert.Empty(page.Error);
         var final = WorkspaceFileStore.LoadWorkspace(Root);
-        Assert.Equal("sorter-eval-inputs.standard.mssi.simple", WorkspaceDefinitionResolution.projectSnapshot(new WorkspaceDocumentIndex(final.CreateEditDocument()).FindProject(source.Definition.id).Document.Definition).Configuration.ResultsFunctionName);
-        Assert.Equal("sorter-eval-inputs.standard.mssi.simple", WorkspaceDefinitionResolution.projectSnapshot(new WorkspaceDocumentIndex(final.CreateEditDocument()).FindProject(version.Id).Document.Definition).Configuration.ResultsFunctionName);
+        Assert.Equal("sorter-sgd-gen_inputs.standard.mssi.simple", WorkspaceDefinitionResolution.projectSnapshot(new WorkspaceDocumentIndex(final.CreateEditDocument()).FindProject(source.Definition.id).Document.Definition).Configuration.ResultsFunctionName);
+        Assert.Equal("sorter-sgd-gen_inputs.standard.mssi.simple", WorkspaceDefinitionResolution.projectSnapshot(new WorkspaceDocumentIndex(final.CreateEditDocument()).FindProject(version.Id).Document.Definition).Configuration.ResultsFunctionName);
     }
 
     [Fact]

@@ -15,6 +15,7 @@ public sealed class WorkspaceTypedValue : WorkspaceFormItem
     private readonly Func<functionParameterSupport?>? support;
     private string text;
     private WorkspaceSorterEvalMeasure? measure;
+    private WorkspaceInitialSorterSelection? selection;
     public WorkspaceTypedValue(string text, Func<parameterValueType> valueType, Action<WorkspaceTypedValue>? remove = null, Func<string>? key = null, Func<bool>? canEdit = null,
         Func<functionParameterSupport?>? support = null)
     {
@@ -28,21 +29,27 @@ public sealed class WorkspaceTypedValue : WorkspaceFormItem
         get => text;
         set { if (canEdit() && SetProperty(ref text, value)) { RefreshType(); NotifyChanged(); } }
     }
+    internal void LoadText(string value)
+    {
+        if (SetProperty(ref text, value, nameof(Text))) RefreshType();
+    }
     public parameterValueType ValueType => valueType();
     public bool IsBoolean => ValueType == parameterValueType.Boolean;
     public string[] Choices => WorkspaceParameterRules.Choices(support?.Invoke(), key?.Invoke(), ValueType);
-    public bool HasChoices => !IsBoolean && !IsMeasure && Choices.Length > 0;
+    public bool HasChoices => !IsBoolean && !IsMeasure && !IsInitialSelection && Choices.Length > 0;
+    public bool IsInitialSelection => ValueType == parameterValueType.InitialSorterSelection;
+    public WorkspaceInitialSorterSelection Selection => selection ??= new(this);
     public bool IsLibraryId => ValueType is parameterValueType.SorterLibId or parameterValueType.PrefixLibId or parameterValueType.MergeLibId;
     public WorkspaceLibraryIdValue LibraryId { get; }
     public bool IsWeights => ValueType is parameterValueType.OpsWeights or parameterValueType.Seed6Weights or parameterValueType.UnfoldingWeights;
     public WorkspaceGenerationWeights Weights { get; }
     public bool IsMeasure => ValueType == parameterValueType.Text &&
-        key?.Invoke() is { } name && (name == ParamKeys.sorterEvalMeasureKey.Name || name == ParamKeys.sorterEvalMeasureInitialKey.Name);
+        key?.Invoke() is { } name && (name == ParamKeys.sorterEvalMeasureKey.Name || name == ParamKeys.initialSorterEvalMeasureKey.Name || name == ParamKeys.sorterEvalMeasureInitialKey.Name);
     public WorkspaceSorterEvalMeasure Measure => measure ??= new(this);
     internal bool CanEdit => canEdit();
-    public bool IsTextEditor => !IsBoolean && !HasChoices && !IsLibraryId && !IsWeights && !IsMeasure;
+    public bool IsTextEditor => !IsBoolean && !HasChoices && !IsLibraryId && !IsWeights && !IsMeasure && !IsInitialSelection;
     public bool IsMultiline => ValueType == parameterValueType.Text;
-    public bool UsesFullWidth => IsMeasure || IsLibraryId || IsWeights || (IsMultiline && IsTextEditor);
+    public bool UsesFullWidth => IsInitialSelection || IsMeasure || IsLibraryId || IsWeights || (IsMultiline && IsTextEditor);
     public bool IsNumeric => ValueType is parameterValueType.Integer or parameterValueType.Unsigned64 or parameterValueType.Floating;
     public bool[] BooleanChoices { get; } = [true, false];
     public bool? BooleanValue
@@ -58,12 +65,14 @@ public sealed class WorkspaceTypedValue : WorkspaceFormItem
         {
             if (IsLibraryId && LibraryId.Error is { Length: > 0 } libraryError) return libraryError;
             var error = WorkspaceParameterRules.Error(support?.Invoke(), key?.Invoke(), ValueType, Text);
+            if (IsInitialSelection && error.Length == 0) return Selection.Error;
             return IsMeasure && error.Length == 0 ? Measure.Error : error;
         }
     }
-    public string EditorError => IsMeasure && Measure.Error is { Length: > 0 } detail ? detail : Error;
+    public string EditorError => IsInitialSelection && Selection.Error is { Length: > 0 } selectionError ? selectionError
+        : IsMeasure && Measure.Error is { Length: > 0 } detail ? detail : Error;
     public RelayCommand RemoveCommand { get; }
-    internal void RefreshType() { LibraryId.Refresh(); Weights.Refresh(); measure?.Refresh(); OnPropertyChanged(""); }
+    internal void RefreshType() { LibraryId.Refresh(); Weights.Refresh(); measure?.Refresh(); selection?.Refresh(); OnPropertyChanged(""); }
 }
 
 public sealed class WorkspaceParameterBinding : WorkspaceFormItem

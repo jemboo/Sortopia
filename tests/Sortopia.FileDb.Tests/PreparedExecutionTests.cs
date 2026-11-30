@@ -20,6 +20,9 @@ public sealed partial class PreparedExecutionTests : IDisposable
     private static parameterBinding Bind(string key, string value, parameterValueType type = parameterValueType.Integer) => ParameterBinding.fromText(key, type, value);
     private static parameterBinding[] Models => [Bind("ChannelCount", "4"), ParameterBinding.create(ParamKeys.sorterSuccessFractionKey, sorterSuccessFraction.pct50), Bind("SorterCount", "3"), Bind("Repl", "0"),
         Bind("RngType", "SplitMix64", parameterValueType.Text)];
+    private static parameterBinding[] InitialSelection => [
+        Bind("InitialSorterSelection", SelectionText("Random"), parameterValueType.InitialSorterSelection),
+        Bind("InitialSorterModelCount", "3")];
     private static resultsConfig Results(string name, parameterBinding[] defaults) => new("Results", name, ResultsFunctionCatalog.require(name).Version, ResultsFunctionCatalog.outputs(name), ListModule.OfArray(defaults));
 
     private static ProjectDocument Project(string name, projectConfiguration configuration, parameterSpanDto[]? results = null, parameterSpanDto[]? setup = null)
@@ -48,7 +51,7 @@ public sealed partial class PreparedExecutionTests : IDisposable
         return WorkspaceFixtures.WithRuns(parent, [run]);
     }
 
-    private (WorkspaceDocument World, ProjectDocument Project) Create(bool branch, bool invalidSecondSetup = false, bool multipleOutputs = false, string model = "mssi", string family = "Simple")
+    private (WorkspaceDocument World, ProjectDocument Project) Create(bool branch, bool invalidSecondSetup = false, bool multipleOutputs = false, string model = "mssi", string family = "Simple", int initialCount = 3, string selection = "Random")
     {
         var width = model == "msuf6" ? 12 : 4;
         var models = Models.Select(binding => binding.KeyName == "ChannelCount" ? ParameterBinding.create(ParamKeys.channelCountKey, width) : binding).ToArray();
@@ -57,12 +60,16 @@ public sealed partial class PreparedExecutionTests : IDisposable
         var setupName = SetupFunctionNames.evaluationSource;
         var merge = Bind("MergeLibId", MergeLibId.toString(MergeLibId.availableForChannelCount(width).First(value => value.MergeDimension == 2)), parameterValueType.MergeLibId);
         var format = Bind("SortableDataFormat", "Bools", parameterValueType.Text);
+        var initial = InitialSelection.Select(binding => binding.KeyName switch {
+            "InitialSorterModelCount" => ParameterBinding.create(ParamKeys.initialSorterModelCountKey, initialCount),
+            "InitialSorterSelection" => Bind("InitialSorterSelection", SelectionText(selection, measure: "CeLen(fUnsorted=false, fRefl=false)", distinct: false), parameterValueType.InitialSorterSelection),
+            _ => binding }).ToArray();
         parameterBinding[] activators = family switch {
             "SimpleR" => [Bind("AMax", "2"), Bind("AInitial", "-1")],
             "SimpleS" => [Bind("ActivationProbability", "0.5", parameterValueType.Floating)],
             _ => [] };
         var source = Project("Source", new projectConfiguration("Source", branch || multipleOutputs
-            ? Results($"sorter-eval-inputs.standard.{model}.{suffix}", [.. models, .. activators, format])
+            ? Results($"sorter-sgd-gen_inputs.standard.{model}.{suffix}", [.. models, .. activators, .. initial, format])
             : Results(ResultsFunctionNames.mergeSortableTests, [merge, format]), null),
             branch ? [new() { keyName = "Repl", values = ["0", "1"] }] : null);
         var target = source;
@@ -70,7 +77,7 @@ public sealed partial class PreparedExecutionTests : IDisposable
         {
             var definition = SetupFunctionCatalog.functions[setupName];
             var outputs = ListModule.OfSeq(source.ResultsSnapshot().Results.DataTypes.Select(entry => new setupDataTypeConfig(entry.Key, source.Definition.id, entry.Value)));
-            var setup = new setupConfig("Setup", setupName, definition.Version, outputs, ListModule.OfArray<parameterBinding>([.. models, .. activators, format]));
+            var setup = new setupConfig("Setup", setupName, definition.Version, outputs, ListModule.OfArray<parameterBinding>([.. models, .. activators, .. initial, format]));
             var results = Results(ResultsFunctionNames.sorterEval, [Bind("SorterEvalType", "V1", parameterValueType.Text), Bind("CollectSortableTests", "false", parameterValueType.Boolean)]);
             target = Project("Consumer", new projectConfiguration("Consumer", results, FSharpOption<setupConfig>.Some(setup)),
                 [new() { keyName = "CollectSortableTests", values = ["false", "true"] }],
@@ -97,7 +104,7 @@ public sealed partial class PreparedExecutionTests : IDisposable
             ListModule.OfArray(new[] {
                 new setupDataTypeConfig(testsType, Guid.Empty, ListModule.Empty<string>()),
                 new setupDataTypeConfig(modelsType, Guid.Empty, ListModule.OfArray(new[] { "Repl" })) }),
-            ListModule.OfArray<parameterBinding>([.. Models, Bind("SortableDataFormat", "Bools", parameterValueType.Text)]));
+            ListModule.OfArray<parameterBinding>([.. Models, .. InitialSelection, Bind("SortableDataFormat", "Bools", parameterValueType.Text)]));
         var results = new resultsConfig("Results", ResultsFunctionNames.sorterEval, ResultsFunctionCatalog.require(ResultsFunctionNames.sorterEval).Version,
             ListModule.OfArray(new[] { new resultsDataTypeConfig(evalType, ListModule.Singleton("CollectSortableTests")) }),
             ListModule.OfArray(new[] { Bind("SorterEvalType", "V1", parameterValueType.Text), Bind("CollectSortableTests", "false", parameterValueType.Boolean) }));

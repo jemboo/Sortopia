@@ -68,8 +68,8 @@ for kind in [simpleSorterModelType.Msce; simpleSorterModelType.Msrs; simpleSorte
         |> sorterModelMutator.Simple
       for best, distinct in [false, false; true, false; false, true] do
         let settings = {
-            PoolCount = 2; SortersPerPool = 129; RetainedParentsPerPool = 129; ChildrenPerParent = 3
-            InitialPoolSeed = 7; InitialPoolSelection = if best then initialPoolSelection.Best else initialPoolSelection.Random
+            PoolCount = 2; SortersPerPool = 129; InitialSorterModelCount = 2 * 129; RetainedParentsPerPool = 129; ChildrenPerParent = 3
+            InitialSorterSelection = if best then (initialSorterSelection.Best (SorterEvalMeasure.stageBiased_UnsortedCount, distinct)) else (initialSorterSelection.Random (rngType.Smx, 7))
             Generations = 5; MutationMod = 3; AdjustCeLengthFrequency = 2; SortedFractionForSizeCutoff = 0.8
             PrioritizeNewMutants = distinct; DistinctSorterHashes = distinct
             SelectionMeasure = if best then SorterEvalMeasure.stageBiased_UnsortedCount else SorterEvalMeasure.stageBiasedFilterUnsorted }

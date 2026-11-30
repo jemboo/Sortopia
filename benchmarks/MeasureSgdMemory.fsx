@@ -44,8 +44,8 @@ let arrays = Array.init 65536 (fun mask ->
     sortableBoolArray.create(values, 16<channelCount>))
 let tests = SortableBitv512Tests.fromBoolArrays (UMX.tag (guid "memory-tests")) 16<channelCount> arrays |> sortableTests.Bitv512
 let settings = {
-    PoolCount = 1; SortersPerPool = population; RetainedParentsPerPool = population; ChildrenPerParent = 3
-    InitialPoolSeed = 7; InitialPoolSelection = initialPoolSelection.Random
+    PoolCount = 1; SortersPerPool = population; InitialSorterModelCount = 1 * population; RetainedParentsPerPool = population; ChildrenPerParent = 3
+    InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 7))
     Generations = 10; MutationMod = 0; AdjustCeLengthFrequency = 2; SortedFractionForSizeCutoff = 0.99
     PrioritizeNewMutants = false; DistinctSorterHashes = false
     SelectionMeasure = SorterEvalMeasure.stageBiasedFilterUnsorted }
@@ -62,7 +62,7 @@ let prepare configuration =
 // Source generation and seed evaluation are outside this focused measurement.
 // Warm the code paths, then release these models before establishing the heap baseline.
 do
-    let warm = { settings with SortersPerPool = 4; RetainedParentsPerPool = 4; Generations = 1 }
+    let warm = { settings with SortersPerPool = 4; InitialSorterModelCount = settings.PoolCount * 4; RetainedParentsPerPool = 4; Generations = 1 }
     StandardSgd.runObservedPrepared ignore options warm mutator (prepare warm) tests |> ignore
 let fixedMemory = GC.GetTotalMemory(true)
 // A separate frame makes releasing the prepared population explicit to the GC.

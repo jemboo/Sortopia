@@ -17,7 +17,10 @@ module ParameterBinding =
         ParameterValue.validate value
         let kind = ParameterValue.valueType value
         match ParamKeys.tryFind name with
-        | Some key when key.ValueType <> kind -> invalidArg "value" $"Parameter '{name}' requires type {ParameterValue.label key.ValueType}."
+        // Preserve historical text bindings and query identities. Current function
+        // contracts require the typed DU before allowing execution.
+        | Some key when key.ValueType <> kind && not (name = ParamKeys.initialSorterSelectionKey.Name && kind = parameterValueType.Text) ->
+            invalidArg "value" $"Parameter '{name}' requires type {ParameterValue.label key.ValueType}."
         | _ -> ()
 
     /// Bind an already typed value, validating the key's declared type.

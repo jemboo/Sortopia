@@ -42,6 +42,8 @@ public sealed class QueryMetadataTests : IDisposable
     [InlineData(parameterValueType.Seed6Weights, "1,1,1,1,1,1,1")]
     [InlineData(parameterValueType.UnfoldingWeights, "1,2,3;3,2,1")]
     [InlineData(parameterValueType.SorterSuccessFraction, "99%")]
+    [InlineData(parameterValueType.InitialSorterSelection, "Random(rng=LCG, seed=42)")]
+    [InlineData(parameterValueType.InitialSorterSelection, "Best(distinct=true, measure=CeStUc(stW=1.5, ucW=100, fRefl=false))")]
     public void Reads_exact_typed_query_values_without_decoding_payloads(parameterValueType type, string text)
     {
         var binding = ParameterBinding.fromText("QueryValue", type, text);
@@ -58,6 +60,23 @@ public sealed class QueryMetadataTests : IDisposable
     {
         var key = Key(); var store = Write(key);
         Assert.Empty(store.ReadQueryParameters(key.Reference, Token));
+    }
+
+    [Theory]
+    [InlineData("Random")]
+    [InlineData("Best")]
+    public void Historical_text_selection_queries_preserve_their_original_type_and_identity(string mode)
+    {
+        var binding = ParameterBinding.fromText("InitialSorterSelection", parameterValueType.Text, mode);
+        var key = Key(binding); var store = Write(key);
+        var saved = Assert.Single(store.ReadQueryParameters(key.Reference, Token));
+        Assert.Equal(binding, saved);
+        Assert.Equal(parameterValueType.Text, saved.ValueType);
+        var recreated = DataKey.create(key.Reference.ProjectId, "Setup", true, "copy", "1", key.Reference.DataType,
+            ListModule.Singleton("InitialSorterSelection"), parameterSet.fromBindings([saved]), []);
+        Assert.Equal(key.QueryBytes, recreated.QueryBytes);
+        Assert.Equal(key.Id, recreated.Id);
+        Assert.Null(parameterSet.fromBindings([saved]).TryFind(ParamKeys.initialSorterSelectionKey));
     }
 
     [Fact]

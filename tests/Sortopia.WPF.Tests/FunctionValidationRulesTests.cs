@@ -38,9 +38,10 @@ public sealed class FunctionValidationRulesTests
     }
 
     [Theory]
-    [InlineData("InitialPoolSeed", "-1")]
-    [InlineData("InitialPoolSelection", "unknown")]
+    [InlineData("InitialSorterSelection", "Random(rng=SplitMix64, seed=-1)")]
+    [InlineData("InitialSorterSelection", "unknown")]
     [InlineData("SorterPoolCount", "0")]
+    [InlineData("InitialSorterModelCount", "0")]
     [InlineData("SelectedSorterCountPerPool", "-1")]
     [InlineData("SortedFractionForSizeCutoff", "0")]
     [InlineData("ModificationRate", "1.1")]
@@ -48,13 +49,15 @@ public sealed class FunctionValidationRulesTests
     [InlineData("OrthoRate", "-1")]
     [InlineData("MutatorVariantKey", "V3")]
     [InlineData("SorterEvalMeasure", "unknown")]
+    [InlineData("InitialSorterSelection", "Best(distinct=false, measure=unknown)")]
     public void Sgd_fields_and_execution_validation_use_the_same_rules(string key, string invalid)
     {
         var definition = SgdFunctions.standardMsuf4Simple;
         var descriptor = definition.RequiredParameters.Single(value => value.Name == key);
         var field = new WorkspaceTypedValue(invalid, () => descriptor.ValueType, key: () => key, support: () => definition.ParameterSupport);
         Assert.NotEmpty(field.Error);
-        Assert.Equal(field.Error, definition.InputError.Invoke([ParameterBinding.fromText(key, descriptor.ValueType, invalid)]).Invoke([]));
+        if (ParameterValue.validationError(descriptor.ValueType, invalid).Length == 0)
+            Assert.Equal(field.Error, definition.InputError.Invoke([ParameterBinding.fromText(key, descriptor.ValueType, invalid)]).Invoke([]));
         Assert.Equal(field.Error, definition.InputError.Invoke([]).Invoke([ParameterSpan.fromTexts(key, descriptor.ValueType, [invalid])]));
     }
 

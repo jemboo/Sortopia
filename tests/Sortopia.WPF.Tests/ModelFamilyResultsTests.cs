@@ -17,7 +17,7 @@ public sealed class ModelFamilyResultsTests
         _ => parameters
     };
     public static IEnumerable<object[]> Choices =>
-        from functionGroup in new[] { "sorter-model-set.prefix", "sorter-model-set.uniform", "sorter-eval-inputs.standard" }
+        from functionGroup in new[] { "sorter-model-set.prefix", "sorter-model-set.uniform", "sorter-sgd-gen_inputs.standard" }
         from algorithm in new[] { "msce", "mssi", "msrs", "msuf4", "msuf6" }
         from family in new[] { "Simple", "SimpleR", "SimpleS" }
         select new object[] { functionGroup, algorithm, family };
@@ -41,8 +41,14 @@ public sealed class ModelFamilyResultsTests
         Assert.Equal(keys.Order(), editor.LocalResultsParameterDefaults.Select(row => row.Key).Order());
         Assert.Empty(editor.ResultsParameterDefaultsError);
         Assert.Equal(keys.Where(key => key != "SortableDataFormat").Order(), definition.DataTypes[sortopiaDataType.NewSorterModelSet("")].Order());
-        if (group == "sorter-eval-inputs.standard")
+        if (group == "sorter-sgd-gen_inputs.standard")
+        {
             Assert.Equal(new[] { "ChannelCount", "SortableDataFormat" }, definition.DataTypes[sortopiaDataType.NewSortableTests("")]);
+            var formerName = name.Replace("sorter-sgd-gen_inputs.", "sorter-eval-inputs.");
+            Assert.False(ResultsFunctionCatalog.functions.ContainsKey(formerName));
+            Assert.Throws<ArgumentException>(() => ResultsFunctionCatalog.require(formerName));
+            Assert.True(SetupFunctionCatalog.functions.ContainsKey(formerName));
+        }
         Assert.Contains(family, definition.Description);
         var parameters = parameterSet.fromBindings(editor.ToProjectSettings().resultsParameterDefaults.Select(ParameterBindingDto.toDomain));
         FunctionValidation.validate(definition, parameters);

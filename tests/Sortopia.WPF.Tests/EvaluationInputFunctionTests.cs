@@ -18,7 +18,8 @@ namespace Sortopia.WPF.Tests;
 public sealed class EvaluationInputFunctionTests
 {
     private static bool IsSetup(string group) => group == "setup";
-    private static string Function(string group, string model, string family = "Simple") => $"sorter-eval-inputs.standard.{model}" + ModelFamilyResultsTests.Suffix(family);
+    private static string Function(string group, string model, string family = "Simple") =>
+        $"{(IsSetup(group) ? "sorter-eval-inputs" : "sorter-sgd-gen_inputs")}.standard.{model}" + ModelFamilyResultsTests.Suffix(family);
     private static WorkspaceConfigurationViewModel Module(string group, string model, string family = "Simple")
     {
         var setup = IsSetup(group);
@@ -27,6 +28,7 @@ public sealed class EvaluationInputFunctionTests
         (setup ? editor.AddRequiredSetupDefaultsCommand : editor.AddRequiredResultsDefaultsCommand).Execute(null);
         var defaults = setup ? editor.SetupParameterDefaults : editor.ResultsParameterDefaults;
         defaults.Single(row => row.Key == "SorterCount").Value.Text = "2";
+        defaults.Single(row => row.Key == "InitialSorterModelCount").Value.Text = "2";
         defaults.Single(row => row.Key == "SorterSuccessFraction").Value.Text = "50%";
         return editor;
     }
@@ -57,7 +59,7 @@ public sealed class EvaluationInputFunctionTests
         var sourceTypes = setup ? SetupFunctionCatalog.require(name).SourceDataTypes : ResultsFunctionCatalog.require(name).SourceDataTypes;
         Assert.False(SetupFunctionCatalog.functions.ContainsKey(group));
         Assert.False(ResultsFunctionCatalog.functions.ContainsKey(group));
-        Assert.Equal((model == "msuf4" ? 7 : 2).ToString(), setup ? SetupFunctionCatalog.require(name).Version : ResultsFunctionCatalog.require(name).Version);
+        Assert.Equal((model == "msuf4" ? 9 : 4).ToString(), setup ? SetupFunctionCatalog.require(name).Version : ResultsFunctionCatalog.require(name).Version);
         Assert.DoesNotContain(required, key => key.Name == "SimpleSorterModelType");
         Assert.Equal(model == "msce", required.Any(key => key.Name == "ExcludeSelfCe"));
         Assert.Equal(model == "msrs", required.Any(key => key.Name == "StageWeights"));
@@ -69,8 +71,7 @@ public sealed class EvaluationInputFunctionTests
         Assert.Equal(new[] { testsType, modelsType }.Order(), dataTypes.Keys.Order());
         Assert.Empty(sourceTypes);
         if (setup) Assert.Empty(SetupFunctionCatalog.require(name).OutputDependencies[modelsType]);
-        Assert.Equal(setup ? SetupFunctionCatalog.require($"sorter-model-set.uniform.{model}{ModelFamilyResultsTests.Suffix(family)}").DataTypes[modelsType]
-            : ResultsFunctionCatalog.require($"sorter-model-set.uniform.{model}{ModelFamilyResultsTests.Suffix(family)}").DataTypes[modelsType], dataTypes[modelsType]);
+        Assert.Equal(required.Where(key => key.Name != "SortableDataFormat").Select(key => key.Name).Order(), dataTypes[modelsType].Order());
         Assert.Equal(new[] { "ChannelCount", "SortableDataFormat" }.Order(), dataTypes[testsType].Order());
         Assert.Equal(model == "msuf6" ? 12 : 8, parameters.TryFind(ParamKeys.channelCountKey).Value);
         Assert.Empty(setup ? editor.SetupParameterDefaultsError : editor.ResultsParameterDefaultsError);
@@ -168,7 +169,7 @@ public sealed class EvaluationInputFunctionTests
     {
         var module = new WorkspaceTreeNode(WorkspaceEntityKind.Module, "Module", family: hierarchyKind.Branch);
         module.Editor!.SetupFunctionName = $"sorter-eval-inputs.standard.{(setup ? "msuf6" : "mssi")}.simple";
-        module.Editor.ResultsFunctionName = $"sorter-eval-inputs.standard.{(setup ? "mssi" : "msuf6")}.simple";
+        module.Editor.ResultsFunctionName = $"sorter-sgd-gen_inputs.standard.{(setup ? "mssi" : "msuf6")}.simple";
         module.Editor.AddRequiredResultsDefaultsCommand.Execute(null); module.Editor.AddRequiredSetupDefaultsCommand.Execute(null);
         var project = new WorkspaceTreeNode(WorkspaceEntityKind.Project, "Project", family: hierarchyKind.Branch); module.Children.Add(project);
         var run = new WorkspaceTreeNode(WorkspaceEntityKind.Run, "Run", family: hierarchyKind.Branch); project.Children.Add(run);

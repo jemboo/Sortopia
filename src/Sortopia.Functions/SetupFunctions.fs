@@ -40,8 +40,8 @@ module SetupFunctions =
     let evaluationSource =
         let support =
             { FunctionParameterSupport.empty with
-                Defaults = ParameterDefaults.combine [ParameterDefaults.common; ModelGenerators.sourceDefaults]
-                EditorRules = ParameterRules.combine [ParameterRules.common; ModelGenerators.sourceRules]
+                Defaults = ParameterDefaults.combine [ParameterDefaults.common; ModelGenerators.sourceDefaults; EvaluationInputSelection.defaults]
+                EditorRules = ParameterRules.combine [ParameterRules.common; ModelGenerators.sourceRules; EvaluationInputSelection.rules]
                 Guidance = fun _ _ -> "Copy both evaluation inputs unchanged from the selected source projects. Their results query keys determine the required parameters. Supply every source key through a default or span; each local setup projection may select a subset of its source's keys. Model families, prefixes, suffix lengths, and activators are inherited from the source data." }
         FunctionDefinition.setup "2" setupParameterRequirements.FromSources
             [{ DataType = modelsType; ParameterKeys = []; Dependencies = [modelsType] }

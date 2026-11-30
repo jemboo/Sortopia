@@ -45,8 +45,8 @@ type referenceGenealogyBirthDto = {
 module SorterPoolGenealogyTests =
     let private guid name = GuidUtils.guidFromObjs [box name]
     let private settings = {
-        PoolCount = 2; SortersPerPool = 3; RetainedParentsPerPool = 0; ChildrenPerParent = 3
-        Generations = 6; MutationMod = 17; InitialPoolSeed = 42; InitialPoolSelection = initialPoolSelection.Random
+        PoolCount = 2; SortersPerPool = 3; InitialSorterModelCount = 2 * 3; RetainedParentsPerPool = 0; ChildrenPerParent = 3
+        Generations = 6; MutationMod = 17; InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 42))
         AdjustCeLengthFrequency = 2; SortedFractionForSizeCutoff = 1.0; PrioritizeNewMutants = true; DistinctSorterHashes = false
         SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount; TrackGenealogy = true }
     let private fixture kind activation (rate: float) =
@@ -237,7 +237,7 @@ module SorterPoolGenealogyTests =
     [<Fact>]
     let ``retained parents advance cursors and birth records use the actual cursor`` () =
         let models, tests, mutator = fixture "Msce" "" 0.0
-        let keep = { settings with PoolCount = 1; SortersPerPool = 1; RetainedParentsPerPool = 1; Generations = 3; PrioritizeNewMutants = false }
+        let keep = { settings with PoolCount = 1; SortersPerPool = 1; InitialSorterModelCount = 1 * 1; RetainedParentsPerPool = 1; Generations = 3; PrioritizeNewMutants = false }
         let observed = run keep mutator models tests
         let parent = observed[3].Pools[0].Members[0]
         Assert.Equal(9, parent.MutationIndex)
@@ -255,7 +255,7 @@ module SorterPoolGenealogyTests =
     [<Fact>]
     let ``shared dead ancestors stay once and extinct branches disappear`` () =
         let models, tests, mutator = fixture "Msce" "" 0.5
-        let initial = run { settings with PoolCount = 1; Generations = 0 } mutator models tests |> Array.exactlyOne
+        let initial = run { settings with PoolCount = 1; InitialSorterModelCount = 3; Generations = 0 } mutator models tests |> Array.exactlyOne
         let rootPool = initial.Pools[0]
         let born generation index (parent: sorterPoolMember) =
             let id = SorterPoolGenealogy.makeMemberId parent.Id index (SorterModelMutator.getId mutator)
@@ -329,7 +329,7 @@ module SorterPoolGenealogyTests =
     [<Fact>]
     let ``long survivor chains prune validate serialize and replay without recursion`` () =
         let models, tests, mutator = fixture "Msce" "" 0.0
-        let initial = run { settings with PoolCount = 1; SortersPerPool = 1; Generations = 0 } mutator models tests |> Array.exactlyOne
+        let initial = run { settings with PoolCount = 1; SortersPerPool = 1; InitialSorterModelCount = 1 * 1; Generations = 0 } mutator models tests |> Array.exactlyOne
         let rootPool = initial.Pools[0]
         let mutable parent = rootPool.Members[0]
         let count = 10000

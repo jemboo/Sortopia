@@ -122,12 +122,12 @@ public sealed class FunctionParameterEditorTests
     public void Sgd_supplies_its_selection_choices_seed_limit_and_mutation_hints()
     {
         var support = SgdFunctions.standardMsuf4Simple.ParameterSupport;
-        var selection = new WorkspaceTypedValue("Best", () => parameterValueType.Text, key: () => "InitialPoolSelection", support: () => support);
-        Assert.Equal(new[] { "Random", "Best" }, selection.Choices); Assert.Empty(selection.Error);
-        Assert.Contains("score ties use model ID", selection.Hint);
+        var selection = new WorkspaceTypedValue("Random(rng=SplitMix64, seed=0)", () => parameterValueType.InitialSorterSelection, key: () => "InitialSorterSelection", support: () => support);
+        Assert.Equal(new[] { "Random", "Best" }, selection.Selection.Modes); Assert.Empty(selection.Error);
+        Assert.Contains("initial selection only", selection.Hint);
         selection.Text = "unknown"; Assert.NotEmpty(selection.Error);
-        var seed = new WorkspaceTypedValue("-1", () => parameterValueType.Integer, key: () => "InitialPoolSeed", support: () => support);
-        Assert.NotEmpty(seed.Error);
+        selection.Selection.Mode = "Random"; selection.Selection.Seed = "-1";
+        Assert.NotEmpty(selection.Error);
         var rate = new WorkspaceTypedValue("0", () => parameterValueType.Floating, key: () => "OrthoRate", support: () => support);
         Assert.Contains("mutation weight", rate.Hint); Assert.Empty(rate.Error);
     }

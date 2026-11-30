@@ -183,7 +183,7 @@ public sealed class FileDataStoreTests : IDisposable
         var settings = RunExecutionTests.Settings(true);
         settings.setupFunctionName = SetupFunctionNames.evaluationStandardMssiSimple;
         settings.setupDataTypes = [];
-        settings.setupParameterDefaults = [.. RunExecutionTests.UniformModelDefaults(), RunExecutionTests.Binding("SortableDataFormat", "Bools")];
+        settings.setupParameterDefaults = [.. RunExecutionTests.UniformModelDefaults(), .. RunExecutionTests.InitialSelectionDefaults, RunExecutionTests.Binding("SortableDataFormat", "Bools")];
         var branch = RunExecutionTests.MakeRun(true, settings);
         var store = new SortopiaFileDb(temporary.FullName, branch.ParentProjectId);
         var testCalls = 0; var modelCalls = 0;

@@ -27,7 +27,7 @@ public sealed class FunctionOutputContractTests : IDisposable
         if (branch)
         {
             settings.setupFunctionName = SetupFunctionNames.evaluationStandardMssiSimple;
-            settings.setupParameterDefaults = [.. RunExecutionTests.UniformModelDefaults(), Format];
+            settings.setupParameterDefaults = [.. RunExecutionTests.UniformModelDefaults(), .. RunExecutionTests.InitialSelectionDefaults, Format];
             settings.setupDataTypes = [];
             settings.resultsFunctionName = ResultsFunctionNames.sorterEval;
             settings.resultsParameterDefaults = EvaluationDefaults;
@@ -35,7 +35,7 @@ public sealed class FunctionOutputContractTests : IDisposable
         else
         {
             settings.resultsFunctionName = ResultsFunctionNames.standardMssiSimpleEvaluationInputs;
-            settings.resultsParameterDefaults = [.. RunExecutionTests.UniformModelDefaults(), Format];
+            settings.resultsParameterDefaults = [.. RunExecutionTests.UniformModelDefaults(), .. RunExecutionTests.InitialSelectionDefaults, Format];
         }
         return settings;
     }

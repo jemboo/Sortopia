@@ -12,6 +12,7 @@ namespace Sortopia.WPF.Tests;
 
 public sealed class ModelGenerationDefinitionTests
 {
+    private static string ResultsName(string setupName) => setupName.Replace("sorter-eval-inputs.", "sorter-sgd-gen_inputs.");
     public static IEnumerable<object[]> PairedFunctions => SetupFunctionCatalog.functions
         .Where(entry => !entry.Value.ParametersFromSources && entry.Value.SortopiaDataTypes.Any(type => type.IsSorterModelSet))
         .Select(entry => new object[] { entry.Key });
@@ -24,9 +25,9 @@ public sealed class ModelGenerationDefinitionTests
     [InlineData("msuf6", "2", "6-channel seed unfolding (MSUF6)")]
     public void Algorithm_registrations_preserve_published_versions_and_descriptions(string algorithm, string version, string description)
     {
-        void Check<T>(functionDefinition<T> definition)
+        void Check<T>(functionDefinition<T> definition, bool selects)
         {
-            Assert.Equal(version, definition.Version);
+            Assert.Equal(selects ? (int.Parse(version) + 2).ToString() : version, definition.Version);
             Assert.Contains(description, definition.Description);
         }
 
@@ -35,8 +36,8 @@ public sealed class ModelGenerationDefinitionTests
         {
             // Names and versions participate in saved identities across every catalog variant.
             var name = $"{group}.{algorithm}.{constructor}";
-            Check(ResultsFunctionCatalog.require(name));
-            if (group != "sorter-model-set.prefix") Check(SetupFunctionCatalog.require(name));
+            Check(ResultsFunctionCatalog.require(ResultsName(name)), group == "sorter-eval-inputs.standard");
+            if (group != "sorter-model-set.prefix") Check(SetupFunctionCatalog.require(name), group == "sorter-eval-inputs.standard");
         }
     }
 
@@ -46,6 +47,7 @@ public sealed class ModelGenerationDefinitionTests
         editor.SetupFunctionName = name;
         editor.AddRequiredSetupDefaultsCommand.Execute(null);
         editor.SetupParameterDefaults.Single(row => row.Key == "SorterCount").Value.Text = "2";
+        if (editor.SetupParameterDefaults.FirstOrDefault(row => row.Key == "InitialSorterModelCount") is { } count) count.Value.Text = "2";
         editor.SetupParameterDefaults.Single(row => row.Key == "SorterSuccessFraction").Value.Text = "50%";
         if (editor.SetupParameterDefaults.FirstOrDefault(row => row.Key == "AInitial") is { } initial) initial.Value.Text = "1";
         return parameterSet.fromBindings(editor.ToProjectSettings().setupParameterDefaults.Select(ParameterBindingDto.toDomain));
@@ -56,7 +58,7 @@ public sealed class ModelGenerationDefinitionTests
     public void Matching_setup_and_results_entries_preserve_contracts_and_generate_identical_content(string name)
     {
         var setup = SetupFunctionCatalog.require(name);
-        var results = ResultsFunctionCatalog.require(name);
+        var results = ResultsFunctionCatalog.require(ResultsName(name));
         Assert.Equal(setup.Version, results.Version);
         Assert.Equal(setup.RequiredParameters, results.RequiredParameters);
         Assert.Equal(setup.DataTypes, results.DataTypes);
@@ -67,7 +69,7 @@ public sealed class ModelGenerationDefinitionTests
         Assert.Equal(setup.ParameterSupport.Guidance.Invoke(bindings).Invoke(ListModule.Empty<parameterSpan>()),
             results.ParameterSupport.Guidance.Invoke(bindings).Invoke(ListModule.Empty<parameterSpan>()));
         var setupOutputs = CatalogTestHost.Invoke(true, name, parameters).ToArray();
-        var resultsOutputs = CatalogTestHost.Invoke(false, name, parameters).ToArray();
+        var resultsOutputs = CatalogTestHost.Invoke(false, ResultsName(name), parameters).ToArray();
         Assert.Equal(setupOutputs.Select(SortopiaStorageData.kind), resultsOutputs.Select(SortopiaStorageData.kind));
         // Container IDs are new for each invocation; generated model content is reproducible.
         var setupModels = Assert.IsType<sortopiaStorageData.SorterModelSet>(setupOutputs[0]).Item;
@@ -104,7 +106,7 @@ public sealed class ModelGenerationDefinitionTests
         var host = new runHost(setup ? runExecutionPhase.Setup : runExecutionPhase.Results, parameters,
             target, target.Outputs, CancellationToken.None, 1, null, null, null, null, null, null);
         if (setup) SetupFunctionCatalog.require(name).Execute.Invoke(host).Invoke(MapModule.Empty<sortopiaDataType, Guid>());
-        else ResultsFunctionCatalog.require(name).Execute.Invoke(host);
+        else ResultsFunctionCatalog.require(ResultsName(name)).Execute.Invoke(host);
         Assert.Equal(new[] { models, tests }, target.Outputs.Stored.Select(output => output.Reference.DataType));
         Assert.Equal(new[] { modelsCached, testsCached }, target.Outputs.Stored.Select(output => output.Reused));
         Assert.Equal(new[] { models, tests }.Where(type => !target.Cached.Contains(type)), target.Generated);
@@ -127,7 +129,7 @@ public sealed class ModelGenerationDefinitionTests
         var error = Assert.Throws<ArgumentException>(() =>
         {
             if (setup) SetupFunctionCatalog.require(name).Execute.Invoke(host).Invoke(MapModule.Empty<sortopiaDataType, Guid>());
-            else ResultsFunctionCatalog.require(name).Execute.Invoke(host);
+            else ResultsFunctionCatalog.require(ResultsName(name)).Execute.Invoke(host);
         });
         Assert.Contains(invalidConstructor ? "between 0 and 1" : "Unknown rngType", error.Message);
         Assert.Empty(target.Outputs.Stored);

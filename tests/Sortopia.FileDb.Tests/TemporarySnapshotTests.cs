@@ -13,6 +13,40 @@ namespace Sortopia.FileDb.Tests;
 public sealed partial class PreparedExecutionTests
 {
     [Theory]
+    [InlineData("Random", false)]
+    [InlineData("Best", false)]
+    [InlineData("Random", true)]
+    [InlineData("Best", true)]
+    public void Smaller_initial_populations_persist_and_resume_with_identical_outputs(string selection, bool msrs)
+    {
+        var (world, consumer) = SgdWorkspace(msrs: msrs, sgd: new(2, 1, FSharpOption<int>.Some(1)),
+            resultsSpans: [new() { keyName = "InitialSorterModelCount", values = ["1"] },
+                new() { keyName = "InitialSorterSelection", values = [SelectionText(selection, measure: "CeLen(fUnsorted=false, fRefl=false)", distinct: false)] },
+                new() { keyName = "DistinctSorterHashes", values = ["false"] }]);
+        Completed(Prepare(world, consumer).Execution);
+        var folder = Isolate(Path.Combine(Root, new WorkspaceDocumentIndex(world).FindProject(consumer.Definition.id).RelativeFolder));
+        var path = Assert.Single(Directory.GetFiles(Path.Combine(folder, "runParameters"), "*.msgpack"));
+        var item = RunParameterFiles.loadFile(path);
+        var baseline = Path.Combine(temporary.FullName, "Uninterrupted smaller population");
+        foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            var destination = Path.Combine(baseline, Path.GetRelativePath(folder, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination);
+        }
+        using var cancellation = new CancellationTokenSource();
+        var interrupted = ExecuteWithGenerations(path, [], cancellation.Token, generation => { if (generation == 1) cancellation.Cancel(); });
+        Assert.True(interrupted.Status == runExecutionStatus.Cancelled, interrupted.Error);
+        var initial = RunOutputFiles.loadSnapshot(folder, item, 0, Token);
+        Assert.Single(Assert.Single(initial.Pools).Members);
+        Completed(ExecuteWithGenerations(path, [], Token));
+        Completed(RunParameterExecution.executeFile(Path.Combine(baseline, "runParameters", Path.GetFileName(path)), null!, Token));
+        foreach (var key in RunOutputFiles.keys(item))
+            Assert.Equal(File.ReadAllBytes(new SortopiaFileDb(baseline, item.ProjectId).GetPath(key.Reference)),
+                File.ReadAllBytes(new SortopiaFileDb(folder, item.ProjectId).GetPath(key.Reference)));
+    }
+
+    [Theory]
     [InlineData("Random", "Constant(1)", false, true, false)]
     [InlineData("Best", "Constant(3)", false, true, false)]
     [InlineData("Random", "Constant(1)", true, true, false)]
@@ -24,7 +58,7 @@ public sealed partial class PreparedExecutionTests
     public void Temporary_snapshots_replace_resume_and_preserve_all_report_bytes(string selection, string summarySchedule, bool msrs, bool trackGenealogy, bool chunked)
     {
         var (world, consumer) = SgdWorkspace(sgd: new(5, 2, FSharpOption<int>.Some(2)), reporting: new("Constant(5)", summarySchedule),
-            resultsSpans: [new() { keyName = "InitialPoolSelection", values = [selection] },
+            resultsSpans: [new() { keyName = "InitialSorterSelection", values = [selection] },
                 new() { keyName = "TrackGenealogy", values = [trackGenealogy ? "true" : "false"] }], msrs: msrs);
         Completed(Prepare(world, consumer).Execution);
         var folder = Isolate(Path.Combine(Root, new WorkspaceDocumentIndex(world).FindProject(consumer.Definition.id).RelativeFolder));

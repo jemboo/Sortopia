@@ -10,6 +10,12 @@ public partial class WorkspaceParameterValueEditor : UserControl
 {
     internal void FocusValue()
     {
+        if (value?.IsInitialSelection == true)
+        {
+            InitialSelectionEditor.BringIntoView();
+            InitialSelectionEditor.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.First));
+            return;
+        }
         Control input = value?.IsLibraryId == true ? LibraryCatalogInput
             : value?.IsMeasure == true ? MeasureKindInput
             : value?.HasChoices == true ? ChoiceValueInput

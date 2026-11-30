@@ -27,6 +27,9 @@ public sealed class RunExecutionTests
     internal static parameterBindingDto[] UniformModelDefaults(int channels = 4) => [
         Binding("ChannelCount", channels.ToString(), parameterValueType.Integer), Binding("SorterSuccessFraction", "50%", parameterValueType.SorterSuccessFraction),
         Binding("RngType", "SplitMix64"), Binding("SorterCount", "3", parameterValueType.Integer), Binding("Repl", "0", parameterValueType.Integer)];
+    internal static parameterBindingDto[] InitialSelectionDefaults => [
+        Binding("InitialSorterSelection", "Random(rng=SplitMix64, seed=0)", parameterValueType.InitialSorterSelection),
+        Binding("InitialSorterModelCount", "3", parameterValueType.Integer)];
     // Successful execution fixtures explicitly supply fixed query inputs as one-value spans.
     // Production run construction never fills these in implicitly.
     internal static parameterSpanDto[] QuerySpans(IEnumerable<string> keys, IEnumerable<parameterBinding> defaults, parameterSpanDto[]? supplied = null)
@@ -109,7 +112,7 @@ public sealed class RunExecutionTests
     {
         var settings = Settings(true);
         settings.setupFunctionName = SetupFunctionNames.evaluationStandardMssiSimple;
-        settings.setupParameterDefaults = [.. UniformModelDefaults(), Binding("SortableDataFormat", "Bools")];
+        settings.setupParameterDefaults = [.. UniformModelDefaults(), .. InitialSelectionDefaults, Binding("SortableDataFormat", "Bools")];
         settings.resultsFunctionName = ResultsFunctionNames.sorterEval;
         settings.resultsParameterDefaults = [Binding("SorterEvalType", "V1"), Binding("CollectSortableTests", "false", parameterValueType.Boolean)];
         var value = MakeRun(true, settings, [new() { keyName = "SorterEvalType", values = ["V1", "V2", "V3"] }],

@@ -5,6 +5,7 @@ open System.Globalization
 open FSharp.UMX
 open Sortopia.Sorting.Catalog
 open Sortopia.Sorting
+open Sortopia.Evaluation.Sgd
 
 [<Measure>] type paramKeyName
 
@@ -92,7 +93,9 @@ module ParamKeys =
     let generationsPerSubsetKey = ParamKey.integer "GenerationsPerSubset"
     let idKey = ParamKey.guid "Id"
     let initialPoolSeedKey = ParamKey.integer "InitialPoolSeed"
-    let initialPoolSelectionKey = ParamKey.text "InitialPoolSelection"
+    let initialSorterSelectionKey = ParamKey.create "InitialSorterSelection" InitialSorterSelection.tryParse InitialSorterSelection.toString
+    let initialSorterEvalMeasureKey = ParamKey.text "InitialSorterEvalMeasure"
+    let initialSorterModelCountKey = ParamKey.integer "InitialSorterModelCount"
     let insertionRateKey = ParamKey.floating "InsertionRate"
     let latticeDistanceKey = ParamKey.integer "LatticeDistance"
     let maxOrbitKey = ParamKey.integer "MaxOrbit"
@@ -191,7 +194,9 @@ module ParamKeys =
         ParamKey.describe generationsPerSubsetKey
         ParamKey.describe idKey
         ParamKey.describe initialPoolSeedKey
-        ParamKey.describe initialPoolSelectionKey
+        ParamKey.describe initialSorterSelectionKey
+        ParamKey.describe initialSorterEvalMeasureKey
+        ParamKey.describe initialSorterModelCountKey
         ParamKey.describe insertionRateKey
         ParamKey.describe latticeDistanceKey
         ParamKey.describe maxOrbitKey

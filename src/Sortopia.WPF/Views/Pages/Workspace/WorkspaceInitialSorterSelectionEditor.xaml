@@ -1,0 +1,32 @@
+<UserControl x:Class="Sortopia.WPF.Views.Pages.Workspace.WorkspaceInitialSorterSelectionEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Sortopia.WPF.Views.Pages.Workspace">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="/Sortopia.WPF;component/Styles/WorkspaceTheme.xaml" /></ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="VisibleWhen" />
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel IsEnabled="{Binding CanEdit}">
+        <WrapPanel>
+            <StackPanel Margin="0,0,12,4">
+                <TextBlock Text="Selection" Margin="0,0,0,3" Foreground="{DynamicResource Workspace.TextPrimary}" />
+                <ComboBox x:Name="SelectionModeInput" ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode, Mode=TwoWay}" MinWidth="110" AutomationProperties.Name="Initial selection mode" />
+            </StackPanel>
+            <StackPanel Margin="0,0,12,4" Visibility="{Binding IsRandom, Converter={StaticResource VisibleWhen}}">
+                <TextBlock Text="Random generator" Margin="0,0,0,3" Foreground="{DynamicResource Workspace.TextPrimary}" />
+                <ComboBox x:Name="SelectionRngInput" ItemsSource="{Binding RngChoices}" SelectedItem="{Binding Rng, Mode=TwoWay}" MinWidth="130" AutomationProperties.Name="Initial selection random generator" />
+            </StackPanel>
+            <StackPanel Margin="0,0,0,4" Visibility="{Binding IsRandom, Converter={StaticResource VisibleWhen}}">
+                <TextBlock Text="Seed" Margin="0,0,0,3" Foreground="{DynamicResource Workspace.TextPrimary}" />
+                <TextBox x:Name="SelectionSeedInput" Text="{Binding Seed, UpdateSourceTrigger=PropertyChanged}" InputScope="Number" MinWidth="110" AutomationProperties.Name="Initial selection seed" />
+            </StackPanel>
+        </WrapPanel>
+        <StackPanel x:Name="BestSelectionPanel" Visibility="{Binding IsBest, Converter={StaticResource VisibleWhen}}">
+            <CheckBox Content="Distinct networks" IsChecked="{Binding DistinctSorterHashes}" Margin="0,0,0,6" Foreground="{DynamicResource Workspace.TextPrimary}" ToolTip="Remove duplicate evaluated networks before selecting the best models." />
+            <local:WorkspaceParameterValueEditor DataContext="{Binding MeasureValue}" />
+        </StackPanel>
+        <TextBox Text="{Binding SavedText, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" MaxHeight="100" Visibility="{Binding ShowSavedText, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="Saved initial selection value" />
+    </StackPanel>
+</UserControl>

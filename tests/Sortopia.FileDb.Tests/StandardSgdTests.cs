@@ -21,9 +21,12 @@ namespace Sortopia.FileDb.Tests;
 
 public sealed partial class PreparedExecutionTests
 {
+    private static string SelectionText(string mode, int seed = 0, string? measure = null, bool distinct = true) =>
+        InitialSorterSelection.toString(InitialSorterSelection.fromLegacy(mode, seed,
+            measure is null ? SorterEvalMeasure.stageBiasedFilterUnsorted : SorterEvalMeasure.fromCompactString(measure), distinct));
     private static parameterBinding[] SgdParameters => [
-        Bind("SorterPoolCount", "1"), Bind("SorterCountPerPool", "2"),
-        Bind("InitialPoolSeed", "0"), Bind("InitialPoolSelection", "Random", parameterValueType.Text),
+        Bind("SorterPoolCount", "1"), Bind("SorterCountPerPool", "2"), Bind("InitialSorterModelCount", "2"),
+        Bind("InitialSorterSelection", SelectionText("Random"), parameterValueType.InitialSorterSelection),
         Bind("SelectedSorterCountPerPool", "2"), Bind("SorterChildCount", "1"), Bind("MutationMod", "0"),
         Bind("AdjustCeLengthFrequency", "2"), Bind("SortedFractionForSizeCutoff", "0.99", parameterValueType.Floating),
         Bind("PrioritizeNewMutants", "true", parameterValueType.Boolean), Bind("DistinctSorterHashes", "true", parameterValueType.Boolean),
@@ -36,6 +39,9 @@ public sealed partial class PreparedExecutionTests
 
     private (WorkspaceDocument World, ProjectDocument Consumer) SgdWorkspace(bool wrongFamily = false, parameterSpanDto[]? resultsSpans = null, sgdReportingConfig? reporting = null, sgdRunConfig? sgd = null, bool msrs = false, int sourceCount = 4, int width = 8)
     {
+        if (resultsSpans is not null)
+            foreach (var span in resultsSpans.Where(span => span.keyName == "InitialSorterSelection"))
+                span.values = span.values.Select(value => value is "Random" or "Best" ? SelectionText(value) : value).ToArray();
         var prefix = PrefixLibId.toString(PrefixLib.ids().First(id => id.ChannelCount == width && id.StageLength == 1));
         var prefixBinding = Bind("PrefixLibId", prefix, parameterValueType.PrefixLibId);
         var modelsType = sortopiaDataType.NewSorterModelSet("");
@@ -173,7 +179,7 @@ public sealed partial class PreparedExecutionTests
     public void Initial_pool_seed_sweeps_keep_shared_samples_and_distinct_results_and_report_columns()
     {
         var (world, consumer) = SgdWorkspace(resultsSpans: [
-            new() { keyName = "InitialPoolSeed", values = ["0", "1"] },
+            new() { keyName = "InitialSorterSelection", values = [SelectionText("Random", 0), SelectionText("Random", 1)] },
             new() { keyName = "MutationMod", values = ["0", "15"] }], reporting: new("Constant(100)", "Constant(1)"), sgd: new(100, 0, null));
         Completed(Prepare(world, consumer).Execution);
         var folder = Isolate(Path.Combine(Root, new WorkspaceDocumentIndex(world).FindProject(consumer.Definition.id).RelativeFolder));
@@ -185,7 +191,7 @@ public sealed partial class PreparedExecutionTests
         var references = executed.Results.SelectMany(result => result.StoredOutputs).Select(output => output.Reference).ToArray();
         Assert.Equal(references.Length, references.Distinct().Count());
         var samples = items.Select(item => new {
-            Seed = item.Parameters.TryFindText("InitialPoolSeed").Value,
+            Seed = item.Parameters.TryFindText("InitialSorterSelection").Value,
             Ids = RunOutputFiles.loadSnapshot(folder, item, 0, Token).Pools[0].Members.Select(member => SorterModel.getId(member.Model)).ToArray()
         }).ToArray();
         foreach (var group in samples.GroupBy(sample => sample.Seed))
@@ -193,21 +199,20 @@ public sealed partial class PreparedExecutionTests
             Assert.Equal(group.First().Ids, group.Last().Ids);
             Assert.Equal(2, group.First().Ids.Distinct().Count());
         }
-        Assert.False(samples.First(sample => sample.Seed == "0").Ids.SequenceEqual(samples.First(sample => sample.Seed == "1").Ids));
+        Assert.False(samples.First(sample => sample.Seed == SelectionText("Random", 0)).Ids.SequenceEqual(samples.First(sample => sample.Seed == SelectionText("Random", 1)).Ids));
         var report = SorterEvalReportExport.exportFolder(parameters, null!, Path.Combine(temporary.FullName, "Pool seed report"), Token);
         var rows = TypedReportTests.ReadCsv(report.EvolutionSummaryPath.Value);
         Assert.Equal(4, rows.Length);
-        Assert.Equal(4, rows.Select(row => (row["Results.InitialPoolSeed"], row["Results.MutationMod"])).Distinct().Count());
+        Assert.Equal(4, rows.Select(row => (row["Results.InitialSorterSelection"], row["Results.MutationMod"])).Distinct().Count());
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Best_initial_pools_are_shared_across_mutation_and_seed_settings_and_reported(bool msrs)
+    public void Best_initial_pools_are_shared_across_mutation_settings_and_reported(bool msrs)
     {
         var (world, consumer) = SgdWorkspace(resultsSpans: [
-            new() { keyName = "InitialPoolSelection", values = ["Best"] },
-            new() { keyName = "InitialPoolSeed", values = ["0", "99"] },
+            new() { keyName = "InitialSorterSelection", values = ["Best"] },
             new() { keyName = "MutationMod", values = ["0", "3"] }], reporting: new("Constant(100)", "Constant(1)"), sgd: new(100, 0, null), msrs: msrs);
         Completed(Prepare(world, consumer).Execution);
         var folder = Isolate(Path.Combine(Root, new WorkspaceDocumentIndex(world).FindProject(consumer.Definition.id).RelativeFolder));
@@ -223,7 +228,7 @@ public sealed partial class PreparedExecutionTests
             Assert.All(pool.Members, member => Assert.True(SorterEval.getIsSorted(member.Evaluation)));
         });
         var report = SorterEvalReportExport.exportFolder(parameters, null!, Path.Combine(temporary.FullName, "Best pool report"), Token);
-        Assert.All(TypedReportTests.ReadCsv(report.EvolutionSummaryPath.Value), row => Assert.Equal("Best", row["Results.InitialPoolSelection"]));
+        Assert.All(TypedReportTests.ReadCsv(report.EvolutionSummaryPath.Value), row => Assert.Equal(SelectionText("Best"), row["Results.InitialSorterSelection"]));
     }
 
     [Theory]
@@ -241,9 +246,12 @@ public sealed partial class PreparedExecutionTests
     }
 
     [Theory]
-    [InlineData("InitialPoolSeed", "-1")]
-    [InlineData("InitialPoolSelection", "Invalid")]
+    [InlineData("InitialSorterSelection", "Random(rng=SplitMix64, seed=-1)")]
+    [InlineData("InitialSorterSelection", "Invalid")]
+    [InlineData("InitialSorterSelection", "Best(distinct=false, measure=Invalid)")]
     [InlineData("SorterCountPerPool", "0")]
+    [InlineData("InitialSorterModelCount", "0")]
+    [InlineData("InitialSorterModelCount", "3")]
     [InlineData("SelectedSorterCountPerPool", "3")]
     [InlineData("AdjustCeLengthFrequency", "0")]
     [InlineData("SortedFractionForSizeCutoff", "0")]
@@ -251,6 +259,11 @@ public sealed partial class PreparedExecutionTests
     [InlineData("MutatorVariantKey", "V3")]
     public void Standard_SGD_validates_parameter_values_before_planning_outputs(string key, string text)
     {
+        if (ParameterValue.validationError(ParamKeys.valueType(key), text).Length > 0)
+        {
+            Assert.Throws<ArgumentException>(() => Bind(key, text, ParamKeys.valueType(key)));
+            return;
+        }
         var defaults = SgdParameters.Select(value => value.KeyName == key ? Bind(key, text, value.ValueType) : value);
         var error = SgdFunctions.standardMsuf4Simple.InputError.Invoke(ListModule.OfSeq(defaults)).Invoke(ListModule.Empty<parameterSpan>());
         Assert.False(string.IsNullOrWhiteSpace(error));

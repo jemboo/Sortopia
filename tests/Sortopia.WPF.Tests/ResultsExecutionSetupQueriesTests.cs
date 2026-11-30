@@ -38,13 +38,14 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
         module.ResultsFunctionName = sgd ? ResultsFunctionNames.standardMsuf4SimpleSgd : ResultsFunctionNames.sorterEval;
         module.AddRequiredSetupDefaultsCommand.Execute(null); module.AddRequiredResultsDefaultsCommand.Execute(null);
         module.SetupParameterDefaults.Single(row => row.Key == "SorterCount").Value.Text = "1";
+        module.SetupParameterDefaults.Single(row => row.Key == "InitialSorterModelCount").Value.Text = "1";
         if (sgd)
         {
             module.SetupParameterDefaults.Single(row => row.Key == "ChannelCount").Value.Text = "8";
             var values = new Dictionary<string, string> {
                 ["SorterPoolCount"] = "1", ["SorterCountPerPool"] = "1", ["SelectedSorterCountPerPool"] = "1",
-                ["InitialPoolSeed"] = "0",
-                ["InitialPoolSelection"] = "Random",
+                ["InitialSorterModelCount"] = "1",
+                ["InitialSorterSelection"] = "Random(rng=SplitMix64, seed=0)",
                 ["TrackGenealogy"] = "true",
                 ["SorterChildCount"] = "1", ["MutationMod"] = "0", ["AdjustCeLengthFrequency"] = "2", ["SortedFractionForSizeCutoff"] = "0.99",
                 ["PrioritizeNewMutants"] = "true", ["DistinctSorterHashes"] = "true", ["RngType"] = "LCG", ["MutatorVariantKey"] = "V2",

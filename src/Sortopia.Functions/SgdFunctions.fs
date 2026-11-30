@@ -30,8 +30,8 @@ module SgdFunctions =
         let parameters = host.Parameters
         { PoolCount = required ParamKeys.sorterPoolCountKey parameters
           SortersPerPool = required ParamKeys.sorterCountPerPoolKey parameters
-          InitialPoolSeed = required ParamKeys.initialPoolSeedKey parameters
-          InitialPoolSelection = required ParamKeys.initialPoolSelectionKey parameters |> InitialPoolSelection.fromString
+          InitialSorterModelCount = required ParamKeys.initialSorterModelCountKey parameters
+          InitialSorterSelection = required ParamKeys.initialSorterSelectionKey parameters
           RetainedParentsPerPool = required ParamKeys.selectedSorterCountPerPoolKey parameters
           ChildrenPerParent = required ParamKeys.sorterChildCountKey parameters
           Generations = EvolutionSampling.target host.Sgd
@@ -73,11 +73,10 @@ module SgdFunctions =
             // Both sampled and ranked seeds depend on sources and selection settings,
             // not mutation parameters. Cache only selected models and evaluations.
             let references = [host.Database.Find modelsType; host.Database.Find testsType]
-            let key = GuidUtils.guidFromObjs [box "StandardSgd/preparation/v2"; box (familyName family); box (sprintf "%A" references);
-                                             box (InitialPoolSelection.toString settings.InitialPoolSelection);
-                                             box (if settings.InitialPoolSelection = initialPoolSelection.Random then settings.InitialPoolSeed else 0);
-                                             box settings.PoolCount; box settings.SortersPerPool; box settings.DistinctSorterHashes;
-                                             box (SorterEvalFunctions.toCompactString settings.SelectionMeasure)] |> string
+            let key = GuidUtils.guidFromObjs [box "StandardSgd/preparation/v5"; box (familyName family); box (sprintf "%A" references);
+                                             box (InitialSorterSelection.toString settings.InitialSorterSelection);
+                                             box settings.PoolCount; box settings.SortersPerPool;
+                                             box settings.InitialSorterModelCount] |> string
             cache.GetOrAdd(key, fun () -> box (prepare ())) :?> preparedSgdPopulation
         | _ -> prepare ()
 
@@ -157,10 +156,11 @@ module SgdFunctions =
         |> fun definition -> { definition with Prepare = prepare family }
         |> FunctionDefinition.describe (String.concat " " [
             $"Run GeneSort's fixed-pool Standard SGD on copied Simple {familyName family} models and sortable tests."
-            "InitialPoolSelection chooses Random (uniform sampling without replacement using InitialPoolSeed) or Best (rank the source using SorterEvalMeasure and DistinctSorterHashes; ties use model ID)."
-            "Best ignores InitialPoolSeed."
+            "InitialSorterSelection is a typed choice: Random carries its own RNG and seed; Best carries its scoring measure and duplicate policy. Ties use model ID."
+            "SorterEvalMeasure and DistinctSorterHashes control selection during evolution, independently of initial selection."
             "Source ranking is shared across mutation combinations."
             "Pools use disjoint initial models."
+            "InitialSorterModelCount selects the total starting models. It must be between SorterPoolCount and SorterPoolCount * SorterCountPerPool. Smaller initial populations are distributed round-robin; SorterCountPerPool remains the evolution capacity."
             "Mutate, evaluate, adjust CE limits, and select survivors."
             "SortedFractionForSizeCutoff sets the fraction of successful pool members covered by the comparator size cutoff at each adjustment."
             "Channel count comes from the tests."
@@ -173,7 +173,7 @@ module SgdFunctions =
 
     // Persisted contract versions participate in output identities.
     let standardMsuf4Simple =
-        definition Msuf4 "10" SgdParameterContract.requiredParameters SgdParameterContract.support
+        definition Msuf4 "14" SgdParameterContract.requiredParameters SgdParameterContract.support
 
     let standardMsrsSimple =
-        definition Msrs "4" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
+        definition Msrs "8" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
