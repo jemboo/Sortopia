@@ -111,6 +111,50 @@ public sealed class WorkspaceRunParameterFilesTests : IDisposable
     }
 
     [Fact]
+    public async Task Table_refresh_checks_integrity_without_decoding_result_payloads()
+    {
+        var page = await GenerateAsync(false);
+        var files = page.SelectedExecution!.Files;
+        var path = files.Rows[0].Path;
+        Assert.Equal(runExecutionStatus.Completed, RunParameterExecution.executeFile(path, null!, TestContext.Current.CancellationToken).Status);
+        var item = RunParameterFiles.loadFile(path);
+        var store = new SortopiaFileDb(Path.GetDirectoryName(page.RunParametersFolder)!, item.ProjectId);
+        var output = store.GetPath(Assert.Single(RunOutputFiles.keys(item)).Reference);
+        var envelope = MessagePackSetup.deserialize<dataEnvelopeDto>(File.ReadAllBytes(output));
+        // Valid identity/checksum, but deliberately undecodable content: status browsing
+        // must not materialize populations; full execution validation still rejects it.
+        byte[] payload = [0xc1];
+        var undecodable = new dataEnvelopeDto(1, envelope.ProjectId, envelope.Id, envelope.QueryId, envelope.IsSetup,
+            envelope.Kind, envelope.Label, envelope.QueryBytes, envelope.IdentityBytes, "messagepack-lz4-array/1",
+            1, SHA256.HashData(payload), payload);
+        File.WriteAllBytes(output, MessagePackSetup.serialize(undecodable));
+        Assert.Equal(outputState.Invalid, RunParameterExecution.inspectFile(path, TestContext.Current.CancellationToken).Outputs.State);
+        await files.RefreshAsync(page.RunParametersFolder, item.ProjectId, item.RunId, token: TestContext.Current.CancellationToken);
+        Assert.Equal("Complete", files.Rows.Single(row => row.Path == path).ResultsStatus);
+        Assert.Contains("Full validation", files.Rows.Single(row => row.Path == path).Details);
+        Assert.Equal(runExecutionStatus.Failed, RunParameterExecution.executeFile(path, null!, TestContext.Current.CancellationToken).Status);
+        payload[0] ^= 1; // Leave the checksum unchanged: corruption must still be detected.
+        File.WriteAllBytes(output, MessagePackSetup.serialize(undecodable));
+        await files.RefreshAsync(page.RunParametersFolder, item.ProjectId, item.RunId, token: TestContext.Current.CancellationToken);
+        Assert.Equal("Invalid", files.Rows.Single(row => row.Path == path).ResultsStatus);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_refresh_preserves_the_previous_rows_and_clears_the_busy_state()
+    {
+        var page = await GenerateAsync(false);
+        var files = page.SelectedExecution!.Files;
+        var previous = files.Rows;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        files.PropertyChanged += (_, _) => { if (files.IsRefreshing) cancellation.Cancel(); };
+        await files.RefreshAsync(page.RunParametersFolder, page.Selected!.Parent!.Id, page.Selected.Id, token: cancellation.Token);
+        Assert.True(cancellation.IsCancellationRequested);
+        Assert.False(files.IsRefreshing);
+        Assert.Same(previous, files.Rows);
+        Assert.Empty(files.Error);
+    }
+
+    [Fact]
     public async Task Refresh_retains_missing_files_and_identifies_corrupt_files_without_claiming_their_results_are_complete()
     {
         var page = await GenerateAsync(false);
@@ -294,10 +338,10 @@ public sealed class WorkspaceRunParameterFilesTests : IDisposable
             if (mode == "prefix") Assert.Equal(new[] { 19, 21, 30, 32, 46, 48 }, files.Rows.Select(row => RunParameterFiles.loadFile(row.Path).ResultsSuffixStages.Value).Order());
             if (mode != "setup") run.Editor!.ResultsParameters.Single(row => row.Key == "SorterSuccessFraction").Values[0].Text = "invalid";
             var reopened = new WorkspaceRunParameterFiles();
-            await reopened.RefreshAsync(page.RunParametersFolder, project.Id, run.Id);
+            await reopened.RefreshAsync(page.RunParametersFolder, project.Id, run.Id, token: TestContext.Current.CancellationToken);
             Assert.Equal(files.Rows, reopened.Rows);
             var missing = files.Rows[0]; File.Delete(missing.Path);
-            await reopened.RefreshAsync(page.RunParametersFolder, project.Id, run.Id);
+            await reopened.RefreshAsync(page.RunParametersFolder, project.Id, run.Id, token: TestContext.Current.CancellationToken);
             var retained = reopened.Rows.Single(row => row.Path == missing.Path);
             Assert.Equal("Missing", retained.FileStatus); Assert.Equal(missing.SuffixStages, retained.SuffixStages);
             Assert.Contains("last successful read", retained.SuffixStagesDetails);
@@ -313,16 +357,16 @@ public sealed class WorkspaceRunParameterFilesTests : IDisposable
                 var saved = File.ReadAllBytes(path);
                 File.Delete(path);
                 var fresh = new WorkspaceRunParameterFiles();
-                await fresh.RefreshAsync(page.RunParametersFolder, project.Id, run.Id);
+                await fresh.RefreshAsync(page.RunParametersFolder, project.Id, run.Id, token: TestContext.Current.CancellationToken);
                 var unavailable = fresh.Rows.Single(value => value.Path == row.Path);
                 Assert.Equal("Ready", unavailable.FileStatus);
                 Assert.Contains("SorterModelSet: Unavailable", unavailable.InheritedSetupQueryValues);
                 Assert.Contains("SortableTests: SorterSuccessFraction =", unavailable.InheritedSetupQueryValues);
                 File.WriteAllBytes(path, [1, 2, 3]);
-                await fresh.RefreshAsync(page.RunParametersFolder, project.Id, run.Id);
+                await fresh.RefreshAsync(page.RunParametersFolder, project.Id, run.Id, token: TestContext.Current.CancellationToken);
                 Assert.Contains("SorterModelSet: Unavailable", fresh.Rows.Single(value => value.Path == row.Path).InheritedSetupQueryValues);
                 File.WriteAllBytes(path, saved);
-                await fresh.RefreshAsync(page.RunParametersFolder, project.Id, run.Id);
+                await fresh.RefreshAsync(page.RunParametersFolder, project.Id, run.Id, token: TestContext.Current.CancellationToken);
                 Assert.Equal(row.InheritedSetupQueryValues, fresh.Rows.Single(value => value.Path == row.Path).InheritedSetupQueryValues);
             }
             if (mode == "uniform")
@@ -331,7 +375,7 @@ public sealed class WorkspaceRunParameterFilesTests : IDisposable
                 var saved = files.Rows[1];
                 var legacy = WriteWithoutStageMetadata(saved.Path);
                 Assert.Contains("Unsupported runParameters schema", Assert.Throws<InvalidOperationException>(() => RunParameterFiles.loadFile(legacy)).Message);
-                await reopened.RefreshAsync(page.RunParametersFolder, project.Id, run.Id);
+                await reopened.RefreshAsync(page.RunParametersFolder, project.Id, run.Id, token: TestContext.Current.CancellationToken);
                 var legacyRow = reopened.Rows.Single(row => row.Path == legacy);
                 Assert.Equal("Invalid", legacyRow.FileStatus);
                 Assert.Equal("—", legacyRow.SuffixStages);

@@ -31,10 +31,10 @@ public sealed class WorkspaceRunParameterFiles : ViewModelBase
         : $"{Rows.Count:N0} files · {Rows.Count(row => row.FileStatus == "Ready"):N0} ready · {Rows.Count(row => row.ResultsStatus == "Complete"):N0} with complete results"
             + (Rows.Any(row => row.RunId is null) ? ". Unreadable files from the shared project folder are included; their run cannot be identified." : "");
 
-    public async Task RefreshAsync(string folder, Guid projectId, Guid runId, IEnumerable<Guid>? generatedIds = null)
+    public async Task RefreshAsync(string folder, Guid projectId, Guid runId, IEnumerable<Guid>? generatedIds = null, CancellationToken token = default)
     {
         refresh?.Cancel();
-        using var source = new CancellationTokenSource();
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(token);
         refresh = source;
         var next = (folder, projectId, runId);
         if (context != next) { context = next; Rows = []; HasLoaded = false; }
@@ -129,9 +129,11 @@ public sealed class WorkspaceRunParameterFiles : ViewModelBase
             var (setupValues, setupDetails, queries) = setupQueries.Read(parameters, token);
             try
             {
-                var outputs = RunParameterExecution.inspectFile(path, token).Outputs;
+                // Status refreshes must not decode every retained SGD population.
+                // Execution still performs full payload validation before reusing results.
+                var outputs = RunParameterExecution.inspectFileIntegrity(path, token).Outputs;
                 rows.Add(new(path, runId, values, "Ready", outputs.State == outputState.Pending ? "Not generated" : outputs.State.ToString(),
-                    outputs.Error.Length > 0 ? outputs.Error : $"{outputs.Available.Length}/{outputs.ExpectedCount} result outputs available.")
+                    outputs.Error.Length > 0 ? outputs.Error : $"{outputs.Available.Length}/{outputs.ExpectedCount} result output files available. Full validation runs before execution.")
                     { SuffixStages = suffixStages, SuffixStagesDetails = suffixDetails,
                       InheritedSetupQueryValues = setupValues, InheritedSetupQueryDetails = setupDetails, SetupQueries = queries });
             }

@@ -53,7 +53,7 @@ public sealed partial class WorkspacePageViewModel
         var updated = await Task.Run(() => WorkspaceFileStore.RemoveRunParameterFiles(previous, node.Parent!.Id, node.Id, token));
         ApplySavedLifecycleChanges(updated);
         SelectedExecution!.Files.ForgetRemovedFiles();
-        await SelectedExecution.Files.RefreshAsync(RunParametersFolder, node.Parent!.Id, node.Id);
+        await SelectedExecution.Files.RefreshAsync(RunParametersFolder, node.Parent!.Id, node.Id, token: token);
         Status = $"Removed parameter files for '{node.Name}' and generated data no longer used by remaining files. Ancestors unlock when no descendant run has parameter files.";
     });
     public string RunParametersFolder
@@ -115,7 +115,7 @@ public sealed partial class WorkspacePageViewModel
                 Error = state.Error;
                 Status = "Parameter generation failed.";
             }
-            finally { await fileState.RefreshAsync(filesFolder, value.ParentProjectId, value.Id, generatedIds); }
+            finally { await fileState.RefreshAsync(filesFolder, value.ParentProjectId, value.Id, generatedIds, token); }
         });
     }
 }

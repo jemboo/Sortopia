@@ -455,6 +455,10 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
                 Assert.Equal(3, RunParameterFiles.loadFile(file.Key).Sgd.Value.SnapshotCount);
                 Assert.Equal(3, Sortopia.Runs.SgdRun.tempInterval(RunParameterFiles.loadFile(file.Key).Sgd.Value));
             }
+            await page.GenerateRunParametersAsync(); Assert.Empty(page.Error);
+            Assert.False(page.IsBusy);
+            Assert.False(page.SelectedExecution!.Files.IsRefreshing);
+            Assert.Equal("Partial", page.SelectedExecution.Files.Rows.Single(row => row.Path == completedPath).ResultsStatus);
             using var execution = await WorkspaceRunExecutionTests.OpenExecutionAsync(page);
             Assert.All(execution.Rows, row => Assert.Equal(6, row.TotalGenerations));
             var extended = execution.Rows.Single(row => row.Path == completedPath);
