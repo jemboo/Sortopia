@@ -133,7 +133,7 @@
                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate><DataTemplate>
                                     <StackPanel Width="100" Margin="0,0,8,4">
-                                        <Label Content="{Binding Name}" Target="{Binding ElementName=ModeWeightInput}" Padding="0,0,0,3" />
+                                        <Label Content="{Binding Name}" Target="{Binding ElementName=ModeWeightInput}" Padding="0,0,0,3" Foreground="{DynamicResource Workspace.TextPrimary}" />
                                         <TextBox x:Name="ModeWeightInput" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" InputScope="Number" AutomationProperties.Name="{Binding Name}" />
                                     </StackPanel>
                                 </DataTemplate></ItemsControl.ItemTemplate>

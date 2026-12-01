@@ -4,7 +4,7 @@ using Sortopia.WPF.Commands;
 namespace Sortopia.WPF.ViewModels.Pages.Workspace;
 
 public sealed record WorkspaceItemSnapshot(string Key, string Group, string Title, string Value, string Status, string Error = "",
-    WorkspaceConfigurationViewModel? Source = null);
+    WorkspaceConfigurationViewModel? Source = null, bool? IsLocked = null, string LockHint = "");
 
 public sealed class WorkspaceInspectorItem : ViewModelBase
 {
@@ -14,7 +14,13 @@ public sealed class WorkspaceInspectorItem : ViewModelBase
     public string Group => item.Group;
     public string Title => item.Title;
     public string Value => string.IsNullOrWhiteSpace(item.Value) ? "Not set" : item.Value;
-    public string Status => HasError ? "Needs attention" : HasSource ? "Inherited" : item.Status;
+    public string Status => HasError ? "Needs attention" : item.Status;
+    public bool HasStatus => Status.Length > 0;
+    public bool HasLockState => item.IsLocked.HasValue;
+    public bool IsLocked => item.IsLocked == true;
+    public string LockStatus => IsLocked ? "Locked" : "Unlocked";
+    public string LockHint => item.LockHint.Length > 0 ? item.LockHint
+        : IsLocked ? "Locked while generated run parameter files exist" : "Unlocked";
     public string Error => item.Error;
     public bool HasError => Error.Length > 0;
     public WorkspaceConfigurationViewModel? Source => item.Source;

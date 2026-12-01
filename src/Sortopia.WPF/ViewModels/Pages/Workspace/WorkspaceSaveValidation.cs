@@ -20,14 +20,13 @@ public sealed partial class WorkspacePageViewModel
 {
     public RelayCommand ReviewSaveIssueCommand { get; private set; } = null!;
     public RelayCommand ReviewNodeErrorsCommand { get; private set; } = null!;
-    public IReadOnlyList<WorkspaceSaveIssue> SaveIssues
+    private IReadOnlyList<WorkspaceSaveIssue>? saveIssues;
+    public IReadOnlyList<WorkspaceSaveIssue> SaveIssues => saveIssues ??= CollectSaveIssues();
+    private IReadOnlyList<WorkspaceSaveIssue> CollectSaveIssues()
     {
-        get
-        {
-            var issues = Roots.SelectMany(root => root.DescendantsAndSelf()).SelectMany(IssuesFor).ToArray();
-            return issues.Length == 0 && savedConfigurationError.Length > 0 && Roots.Count > 0
-                ? [new(Roots[0], "Configuration", savedConfigurationError)] : issues;
-        }
+        var issues = Roots.SelectMany(root => root.DescendantsAndSelf()).SelectMany(IssuesFor).ToArray();
+        return issues.Length == 0 && savedConfigurationError.Length > 0 && Roots.Count > 0
+            ? [new(Roots[0], "Configuration", savedConfigurationError)] : issues;
     }
     private static IEnumerable<WorkspaceSaveIssue> IssuesFor(WorkspaceTreeNode node)
     {

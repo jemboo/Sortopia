@@ -68,6 +68,25 @@ public sealed class WorkspaceGeneratedLocksTests : IDisposable
         var dataFolder = Path.Combine(project.GetFolderPath(page.WorkspaceFolder), "data");
         Assert.NotEmpty(Directory.GetFiles(dataFolder, "*.msgpack", SearchOption.AllDirectories));
         foreach (var node in new[] { project, child, ancestor }) { Assert.True(node.Editor!.IsReadOnly); Assert.False(node.CanRename); }
+        foreach (var node in new[] { project, run })
+        {
+            page.Selected = node;
+            foreach (var key in branch ? new[] { "resultsFunction", "setupFunction" } : new[] { "resultsFunction" })
+            {
+                var item = page.InspectorItems.Single(item => item.Key == key);
+                Assert.Same(ancestor.Editor, item.Source);
+                Assert.Equal(ancestor.Name, item.SourceName);
+                Assert.True(item.IsLocked);
+                Assert.False(item.HasStatus);
+                page.SelectInspectorSourceCommand.Execute(item);
+                Assert.Same(ancestor, page.Selected);
+                Assert.Equal(key, page.ActiveItemKey);
+                page.Selected = node;
+            }
+            var database = page.InspectorItems.Single(item => item.Key == "resultsDatabase");
+            Assert.Same(project.Editor, database.Source);
+            Assert.True(database.IsLocked);
+        }
         var function = ancestor.Editor!.ResultsFunctionName;
         ancestor.Editor.ResultsFunctionName = ResultsFunctionNames.mergeSortableTests;
         Assert.Equal(function, ancestor.Editor.ResultsFunctionName);
@@ -84,6 +103,11 @@ public sealed class WorkspaceGeneratedLocksTests : IDisposable
         page.Selected = Find(page, runs[2]); await page.RefreshRunParameterFilesAsync();
         await page.RemoveRunParameterFilesAsync(); Assert.Empty(page.Error);
         Assert.True(ancestor.Editor.IsEditable);
+        page.Selected = project;
+        var unlockedFunction = page.InspectorItems.Single(item => item.Key == "resultsFunction");
+        Assert.Same(ancestor.Editor, unlockedFunction.Source);
+        Assert.False(unlockedFunction.IsLocked);
+        Assert.Equal("Unlocked", unlockedFunction.LockStatus);
         ancestor.Editor.ResultsParameterDefaults.Single(row => row.Key == "ChannelCount").Value.Text = "8";
         Assert.Equal("8", run.Editor!.InheritedOutputDefaults.Single(row => row.Key == "ChannelCount").Value);
         await page.SaveWorkspaceAsync(); Assert.Empty(page.Error);

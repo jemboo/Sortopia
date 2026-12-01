@@ -13,14 +13,14 @@ public abstract class WorkspaceFormItem : ViewModelBase
 {
     internal event Action? Changed;
     protected void NotifyChanged() => Changed?.Invoke();
-    internal static void Watch<T>(ObservableCollection<T> items, Action changed) where T : WorkspaceFormItem
+    internal static void Watch<T>(ObservableCollection<T> items, Action changed, Action? collectionChanged = null) where T : WorkspaceFormItem
     {
         var tracked = new HashSet<T>();
         items.CollectionChanged += (_, _) =>
         {
             foreach (var item in tracked.Where(item => !items.Contains(item)).ToArray()) { item.Changed -= changed; tracked.Remove(item); }
             foreach (var item in items.Where(item => !tracked.Contains(item))) { item.Changed += changed; tracked.Add(item); }
-            changed();
+            (collectionChanged ?? changed)();
         };
     }
 }
@@ -140,9 +140,9 @@ public abstract class WorkspaceOverrideState : WorkspaceFormItem
     public bool IsInherited => !IsOverridden;
     public bool CanEditValue => IsOverridden && !IsReadOnly && FixedByFunction?.Invoke() != true && ParentFunctionDefinition is null && !HasDescendantFunctionDefinitions;
     public bool ShowPreview => !CanEditValue;
-    public WorkspaceConfigurationViewModel? InheritedSource => ParentFunctionDefinition ?? (IsInherited || FixedByFunction?.Invoke() == true ? inheritedSource() : null);
+    public WorkspaceConfigurationViewModel? InheritedSource => ParentFunctionDefinition ?? (IsInherited || IsFunctionDefinition && ownerKind != "module" || FixedByFunction?.Invoke() == true ? inheritedSource() : null);
     public bool HasInheritedSource => InheritedSource is not null;
-    public string SourceLabel => IsReadOnly ? "Locked while generated run parameter files exist" : ParentFunctionDefinition is { } definition ? $"{(IsOverridden ? "Also defined on" : "Defined on")} {definition.Name}" : FixedByFunction?.Invoke() == true ? "Defined by the selected function" : IsOverridden ? IsFunctionDefinition ? "Defined on this module" : ownerKind == "run" ? "Overridden for this run" : $"Local override on this {ownerKind}"
+    public string SourceLabel => IsFunctionDefinition && ownerKind != "module" && InheritedSource is { } functionSource ? $"Inherited from {functionSource.Name}" : ParentFunctionDefinition is { } definition ? $"{(IsOverridden ? "Also defined on" : "Defined on")} {definition.Name}" : FixedByFunction?.Invoke() == true ? "Defined by the selected function" : IsOverridden ? IsFunctionDefinition ? "Defined on this module" : ownerKind == "run" ? "Overridden for this run" : $"Local override on this {ownerKind}"
         : InheritedSource is { } source ? $"Inherited from {source.Name}" : HasDescendantFunctionDefinitions ? "This module leaves the function to its descendants." : IsFunctionDefinition ? "Not defined on the module path" : "Default value · no ancestor override";
     protected abstract void SeedOverride();
     internal void MarkLocal() { isOverridden = hasDraft = true; RefreshInherited(); }
@@ -369,7 +369,8 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
         AddSetupParameterDefaultCommand = new RelayCommand(() => { SetupParameterDefaultsOverride.IsOverridden = true; AddDefault(SetupParameterDefaults, new() { keyName = "", valueType = 0, value = "" }); }, () => CanEditDefaults && IsBranch);
         AddRequiredResultsDefaultsCommand = new RelayCommand(() => AddRequiredDefaults(false), () => CanAddRequiredDefaults(false));
         AddRequiredSetupDefaultsCommand = new RelayCommand(() => AddRequiredDefaults(true), () => CanAddRequiredDefaults(true));
-        WorkspaceFormItem.Watch(ResultsParameters, NotifyChanged); WorkspaceFormItem.Watch(SetupParameters, NotifyChanged);
+        WorkspaceFormItem.Watch(ResultsParameters, () => SpanChanged(false), NotifyChanged);
+        WorkspaceFormItem.Watch(SetupParameters, () => SpanChanged(true), NotifyChanged);
         RefreshInherited();
     }
     private WorkspaceConfigurationViewModel? Parent => parent();
@@ -377,6 +378,8 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     private WorkspaceConfigurationViewModel? ValueSource(string property)
     {
         if (HasResultsContract && property is nameof(OutputTypesOverride)) property = nameof(ResultsFunctionName);
+        // A sealed project's function snapshot retains the module's provenance.
+        if (!IsModule && property is nameof(ResultsFunctionName) or nameof(SetupFunctionName)) return Parent?.ValueSource(property);
         var field = properties[property];
         var definesValue = field.IsOverridden && (field is not WorkspaceOverrideField { IsFunctionDefinition: true } function || !string.IsNullOrWhiteSpace(function.OverrideValue));
         return definesValue ? this : Parent?.ValueSource(property);
@@ -672,6 +675,27 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
         local.MarkLocal(); NotifyChanged();
     }
     private void NotifyChanged() { if (!loading) { RefreshInherited(); Changed?.Invoke(); } }
+    private void SpanChanged(bool setup)
+    {
+        if (loading) return;
+        // Editing run inputs cannot change inherited functions, defaults, or source choices.
+        // Keep their controls and the other phase's preview intact while updating live feedback.
+        if (setup) setupPreview = null; else resultsPreview = null;
+        SynchronizeQuerySpans();
+        foreach (var span in ParameterSpans(setup)) span.RefreshInherited();
+        var properties = setup ? new[] {
+            nameof(SetupParametersError), nameof(SetupRequiredInputs), nameof(SetupFunctionParameters), nameof(SetupFunctionInputs),
+            nameof(SetupInputGuidance), nameof(HasSetupInputGuidance), nameof(SetupParameterSetsSummary), nameof(SetupParameterSetsPreview),
+            nameof(SetupQueryOutputs), nameof(SetupProjectionNotice), nameof(DeclaredSetupParameters), nameof(RepairSetupParameters), nameof(HasSetupParameterRepairs)
+        } : new[] {
+            nameof(ResultsParametersError), nameof(ResultsRequiredInputs), nameof(ResultsFunctionParameters),
+            nameof(ResultsInputGuidance), nameof(HasResultsInputGuidance), nameof(ResultsParameterSetsSummary), nameof(ResultsParameterSetsPreview),
+            nameof(ResultsQueryOutputs), nameof(ResultsProjectionNotice), nameof(DeclaredResultsParameters), nameof(RepairResultsParameters), nameof(HasResultsParameterRepairs)
+        };
+        foreach (var property in properties) OnPropertyChanged(property);
+        OnPropertyChanged(nameof(ValidationError));
+        Changed?.Invoke();
+    }
     internal void RefreshInherited()
     {
         resultsPreview = setupPreview = null;

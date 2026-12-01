@@ -63,6 +63,4 @@ public sealed partial class WorkspaceConfigurationViewModel
         if (CanEditDefaults && (DeclaredSetup ?? []).Any(row => SameType(row.dataType, type)) && NeedsSource(type))
             SetupSourceOverride(type).IsOverridden = true;
     }
-    private string SetupSourcesStatus => IsReadOnly ? "Locked · generated parameters" : IsRun ? "Inherited from project"
-        : $"{InheritedSetupDataTypes.Count(row => row.RequiresSource) - LocalSetupSources.Length} inherited · {LocalSetupSources.Length} local";
 }

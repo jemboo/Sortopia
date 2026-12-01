@@ -23,6 +23,8 @@
             <Geometry x:Key="BranchModuleFill">M9,2 H15 V8 H9 Z M2,16 H8 V22 H2 Z M16,16 H22 V22 H16 Z</Geometry>
             <Geometry x:Key="ProjectIcon">M2,4 H9 L12,8 H22 V20 H2 Z M2,8 H12</Geometry>
             <Geometry x:Key="RunIcon">M7,3 L21,12 L7,21 Z</Geometry>
+            <Geometry x:Key="ConfigurationLockedIcon">M5,10 H19 V21 H5 Z M8,10 V6 A4,4 0 0 1 16,6 V10 M12,14 V17</Geometry>
+            <Geometry x:Key="ConfigurationUnlockedIcon">M5,10 H19 V21 H5 Z M8,10 V6 A4,4 0 0 1 16,6 M12,14 V17</Geometry>
             <HierarchicalDataTemplate DataType="{x:Type vm:WorkspaceTreeNode}" ItemsSource="{Binding Children}">
                 <Border Padding="3" CornerRadius="3" ToolTip="{Binding DiskStatusDetail}" AutomationProperties.ItemStatus="{Binding DiskStatus}">
                     <Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding IsSelected}" Value="True"><Setter Property="Background" Value="{StaticResource Workspace.Primary}" /></DataTrigger><DataTrigger Binding="{Binding IsCut}" Value="True"><Setter Property="Opacity" Value="0.5" /></DataTrigger></Style.Triggers></Style></Border.Style>
@@ -261,9 +263,23 @@
                                     <Border Padding="7,6" BorderThickness="2,0,0,1" BorderBrush="{StaticResource Workspace.StrokeSubtle}">
                                         <Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding IsActive}" Value="True"><Setter Property="Background" Value="{StaticResource Workspace.SurfaceSelected}" /></DataTrigger></Style.Triggers></Style></Border.Style>
                                         <StackPanel>
-                                            <TextBlock TextWrapping="Wrap"><Hyperlink x:Name="ConfigurationItemLink" Click="OnConfigurationItemClick" Command="{Binding DataContext.SelectConfigurationItemCommand, RelativeSource={RelativeSource AncestorType={x:Type local:WorkspacePage}}}" CommandParameter="{Binding}" Foreground="{StaticResource Workspace.Accent}"><Run Text="{Binding Title, Mode=OneWay}" /></Hyperlink></TextBlock>
+                                            <DockPanel>
+                                                <Viewbox x:Name="ConfigurationLockIcon" DockPanel.Dock="Right" Width="16" Height="16" Margin="8,0,0,0" VerticalAlignment="Top"
+                                                         Visibility="{Binding HasLockState, Converter={StaticResource WorkspaceBoolVisibility}}"
+                                                         ToolTip="{Binding LockHint}" AutomationProperties.Name="{Binding LockStatus}">
+                                                    <Canvas Width="24" Height="24">
+                                                        <Path Stroke="{StaticResource Workspace.TextSecondary}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                                                            <Path.Style><Style TargetType="Path">
+                                                                <Setter Property="Data" Value="{StaticResource ConfigurationUnlockedIcon}" />
+                                                                <Style.Triggers><DataTrigger Binding="{Binding IsLocked}" Value="True"><Setter Property="Data" Value="{StaticResource ConfigurationLockedIcon}" /></DataTrigger></Style.Triggers>
+                                                            </Style></Path.Style>
+                                                        </Path>
+                                                    </Canvas>
+                                                </Viewbox>
+                                                <TextBlock TextWrapping="Wrap"><Hyperlink x:Name="ConfigurationItemLink" Click="OnConfigurationItemClick" Command="{Binding DataContext.SelectConfigurationItemCommand, RelativeSource={RelativeSource AncestorType={x:Type local:WorkspacePage}}}" CommandParameter="{Binding}" Foreground="{StaticResource Workspace.Accent}"><Run Text="{Binding Title, Mode=OneWay}" /></Hyperlink></TextBlock>
+                                            </DockPanel>
                                             <TextBlock Text="{Binding Value}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="44" ToolTip="{Binding Value}" Margin="0,3,0,0" />
-                                            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" FontSize="11" Margin="0,3,0,0">
+                                            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" FontSize="11" Margin="0,3,0,0" Visibility="{Binding HasStatus, Converter={StaticResource WorkspaceBoolVisibility}}">
                                                 <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource Workspace.TextSecondary}" /><Style.Triggers><DataTrigger Binding="{Binding HasError}" Value="True"><Setter Property="Foreground" Value="{StaticResource Workspace.Warning}" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                                             </TextBlock>
                                             <TextBlock TextWrapping="Wrap" FontSize="11" Visibility="{Binding HasSource, Converter={StaticResource WorkspaceBoolVisibility}}"><Run Text="Source: " /><Hyperlink Command="{Binding DataContext.SelectInspectorSourceCommand, RelativeSource={RelativeSource AncestorType={x:Type local:WorkspacePage}}}" CommandParameter="{Binding}" Foreground="{StaticResource Workspace.Accent}"><Run Text="{Binding SourceName, Mode=OneWay}" /></Hyperlink></TextBlock>

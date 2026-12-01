@@ -60,6 +60,25 @@ public sealed class WorkspaceSaveValidationTests : IDisposable
     }
 
     [Fact]
+    public void Validation_results_are_reused_until_the_draft_changes()
+    {
+        var page = Open(); page.AddModuleCommand.Execute(null);
+        page.Selected!.Editor!.LoadFixtureSettings(RunExecutionTests.Settings(false));
+        page.AddProjectCommand.Execute(null); var project = page.Selected!;
+        project.Editor!.ResultsDatabaseName = "";
+        var issues = page.SaveIssues;
+        Assert.Contains(issues, issue => issue.Message.Contains("results database"));
+        _ = page.HasSaveIssues; _ = page.SelectedSaveIssues; _ = page.SelectedSaveIssueSummary; _ = page.SaveHint;
+        Assert.Same(issues, page.SaveIssues);
+        project.Editor.ResultsDatabaseName = "Results";
+        Assert.Empty(page.SaveIssues);
+        Assert.NotSame(issues, page.SaveIssues);
+        project.NameInput = " ";
+        Assert.Contains(page.SaveIssues, issue => issue.Section == "Name");
+        Assert.False(page.SaveWorkspaceCommand.CanExecute(null));
+    }
+
+    [Fact]
     public void Missing_functions_name_the_section_action_and_affected_project()
     {
         var page = Open(); page.AddBranchModuleCommand.Execute(null);

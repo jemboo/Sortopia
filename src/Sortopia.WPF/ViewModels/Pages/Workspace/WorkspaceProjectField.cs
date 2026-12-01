@@ -16,8 +16,7 @@ public sealed class WorkspaceProjectField : WorkspaceFormItem
     public bool ShowPreview => !CanEditValue;
     public WorkspaceConfigurationViewModel? InheritedSource => owner.IsRun ? source() : null;
     public bool HasInheritedSource => InheritedSource is not null;
-    public string SourceLabel => owner.IsReadOnly ? "Locked while generated run parameter files exist"
-        : InheritedSource is { } parent ? $"Inherited from {parent.Name}" : "Defined on this project";
+    public string SourceLabel => InheritedSource is { } parent ? $"Inherited from {parent.Name}" : "Defined on this project";
     public string EffectiveValue
     {
         get => owner.IsRun ? inherited() : value;

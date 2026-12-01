@@ -503,6 +503,7 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
     }
     private void NotifyDraftProperties()
     {
+        saveIssues = null;
         OnPropertyChanged(nameof(SelectedFolderPath));
         OnPropertyChanged(nameof(SelectedConfigurationPath));
         OnPropertyChanged(nameof(WorkspaceName));
@@ -544,6 +545,7 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
     }
     private void NotifyCommands()
     {
+        saveIssues = null;
         RefreshInspector();
         NotifySaveValidation();
         NotifyMoveValidation();

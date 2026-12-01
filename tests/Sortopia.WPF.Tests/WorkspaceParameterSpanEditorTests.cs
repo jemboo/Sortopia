@@ -123,5 +123,43 @@ public sealed class WorkspaceParameterSpanEditorTests : IDisposable
         var restored = reopened.Roots[0].Children[0].Children[0].Children[0].Editor!;
         Assert.True((setup ? restored.SetupParameters : restored.ResultsParameters).Single(row => row.Key == "RngType").Values[0].HasChoices);
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Span_edits_refresh_errors_coverage_and_preview_without_rebuilding_the_other_phase(bool setup)
+    {
+        var page = Open(true); var run = page.Selected!; var editor = run.Editor!;
+        WorkspaceParameterSetsPreviewTests.ConfigureExplicitInputs(run, false);
+        WorkspaceParameterSetsPreviewTests.ConfigureExplicitInputs(run, true);
+        var span = (setup ? editor.SetupParameters : editor.ResultsParameters).Single(row => row.Key == "Repl");
+        var otherPreview = setup ? editor.ResultsParameterSetsPreview : editor.SetupParameterSetsPreview;
+        Assert.Empty(otherPreview.Error);
+        var notifications = new List<string?>();
+        editor.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+        WorkspaceParameterSetsPreview Preview() => setup ? editor.SetupParameterSetsPreview : editor.ResultsParameterSetsPreview;
+        WorkspaceOutputQuery Output() => (setup ? editor.SetupQueryOutputs : editor.ResultsQueryOutputs).First(row => row.Keys.Any(key => key.Key == "Repl"));
+
+        span.Values[0].Text = "invalid";
+        Assert.NotEmpty(Preview().Error);
+        Assert.Contains(page.SelectedSaveIssues, issue => issue.Section == (setup ? "Setup parameter spans" : "Results parameter spans"));
+        Assert.Equal("Missing explicit span", Output().Keys.Single(key => key.Key == "Repl").Status);
+        Assert.True(run.HasValidationIssues);
+        span.Values[0].Text = "2";
+        Assert.Empty(Preview().Error);
+        Assert.Empty(page.SelectedSaveIssues);
+        Assert.Equal("Explicit span supplied", Output().Keys.Single(key => key.Key == "Repl").Status);
+        Assert.False(run.HasValidationIssues);
+        span.AddValueCommand.Execute(null);
+        Assert.NotEmpty(Preview().Error);
+        span.Values[^1].Text = "3";
+        Assert.Equal(2, Preview().Rows.Length);
+        span.Values[^1].RemoveCommand.Execute(null);
+        Assert.Single(Preview().Rows);
+        Assert.Same(otherPreview, setup ? editor.ResultsParameterSetsPreview : editor.SetupParameterSetsPreview);
+        Assert.DoesNotContain(notifications, string.IsNullOrEmpty);
+        Assert.Contains(setup ? nameof(editor.SetupQueryOutputs) : nameof(editor.ResultsQueryOutputs), notifications);
+        Assert.DoesNotContain(setup ? nameof(editor.ResultsParameterSetsPreview) : nameof(editor.SetupParameterSetsPreview), notifications);
+    }
+
     public void Dispose() => temporary.Delete(recursive: true);
 }
