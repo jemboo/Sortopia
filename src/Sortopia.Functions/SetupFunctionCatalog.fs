@@ -9,6 +9,7 @@ module SetupFunctionCatalog =
         Map.ofList [
             SetupFunctionNames.standardTests, SetupFunctions.standardTests
             SetupFunctionNames.evaluationSource, SetupFunctions.evaluationSource
+            SetupFunctionNames.poolSource, PoolSourceFunctions.source
             yield! ModelGenerationCatalog.setup () |> List.map (fun (name, definition) -> UMX.tag name, definition)
         ]
 

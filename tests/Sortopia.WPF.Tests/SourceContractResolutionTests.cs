@@ -8,6 +8,23 @@ namespace Sortopia.WPF.Tests;
 public sealed class SourceContractResolutionTests
 {
     [Fact]
+    public void Pool_snapshot_sources_expose_all_parameters_and_exact_generation_controls()
+    {
+        var source = SourceEvaluationInputsTests.Source("SorterPoolSet", "MutationMod");
+        source.Settings.resultsFunctionName = ResultsFunctionNames.standardMsrsSimpleSgd;
+        var contract = WorkspaceSourceContracts.Resolve(source, "SorterPoolSet", "");
+        Assert.Contains("GenerationCurrent", contract.QueryKeys);
+        Assert.Contains("SnapshotInterval", contract.QueryKeys);
+        Assert.Contains("InitialSorterSelection", contract.QueryKeys);
+        Assert.Contains("SorterCountPerPool", contract.QueryKeys);
+        Assert.DoesNotContain("SnapshotCount", contract.QueryKeys);
+        Assert.Empty(contract.UnknownKeys);
+        Assert.Empty(WorkspaceSourceContracts.Resolve(source, "SorterPoolSet", "missing").QueryKeys);
+        source.Settings.resultsFunctionName = ResultsFunctionNames.fromPoolsMsuf4SimpleSgd;
+        Assert.Contains("InitialPoolSelection", WorkspaceSourceContracts.Resolve(source, "SorterPoolSet", "").QueryKeys);
+    }
+
+    [Fact]
     public void Required_parameters_include_source_only_keys_in_first_occurrence_order()
     {
         var models = SourceContracts.resolve(["Repl", "ChannelCount", "Repl"]);

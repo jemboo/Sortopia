@@ -127,7 +127,7 @@ module internal RunParameterCodec =
             | BooleanValue v -> MessagePackSetup.serialize v
             | GuidValue v -> MessagePackSetup.serialize v
             | SorterLibIdValue _ | PrefixLibIdValue _ | MergeLibIdValue _
-            | OpsWeightsValue _ | Seed6WeightsValue _ | UnfoldingWeightsValue _ | SorterSuccessFractionValue _ | InitialSorterSelectionValue _ -> MessagePackSetup.serialize value.FormattedValue
+            | OpsWeightsValue _ | Seed6WeightsValue _ | UnfoldingWeightsValue _ | SorterSuccessFractionValue _ | InitialSorterSelectionValue _ | InitialPoolSelectionValue _ -> MessagePackSetup.serialize value.FormattedValue
         { Key = string value.KeyName; Type = int value.ValueType; Value = bytes }
     let readBinding (value: preparedBindingDto) =
         let typed =
@@ -139,7 +139,7 @@ module internal RunParameterCodec =
             | parameterValueType.Boolean -> MessagePackSetup.deserialize<bool> value.Value |> BooleanValue
             | parameterValueType.Guid -> MessagePackSetup.deserialize<Guid> value.Value |> GuidValue
             | parameterValueType.SorterLibId | parameterValueType.PrefixLibId | parameterValueType.MergeLibId
-            | parameterValueType.OpsWeights | parameterValueType.Seed6Weights | parameterValueType.UnfoldingWeights | parameterValueType.SorterSuccessFraction | parameterValueType.InitialSorterSelection as kind ->
+            | parameterValueType.OpsWeights | parameterValueType.Seed6Weights | parameterValueType.UnfoldingWeights | parameterValueType.SorterSuccessFraction | parameterValueType.InitialSorterSelection | parameterValueType.InitialPoolSelection as kind ->
                 MessagePackSetup.deserialize<string> value.Value |> ParameterValue.parse kind
             | _ -> invalidOp "Unknown prepared parameter value type."
         ParameterBinding.fromValue (UMX.tag value.Key) typed

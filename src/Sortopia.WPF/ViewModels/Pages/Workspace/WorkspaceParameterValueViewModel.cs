@@ -37,7 +37,8 @@ public sealed class WorkspaceTypedValue : WorkspaceFormItem
     public bool IsBoolean => ValueType == parameterValueType.Boolean;
     public string[] Choices => WorkspaceParameterRules.Choices(support?.Invoke(), key?.Invoke(), ValueType);
     public bool HasChoices => !IsBoolean && !IsMeasure && !IsInitialSelection && Choices.Length > 0;
-    public bool IsInitialSelection => ValueType == parameterValueType.InitialSorterSelection;
+    public bool IsInitialSelection => ValueType is parameterValueType.InitialSorterSelection or parameterValueType.InitialPoolSelection;
+    public bool IsPoolSelection => ValueType == parameterValueType.InitialPoolSelection;
     public WorkspaceInitialSorterSelection Selection => selection ??= new(this);
     public bool IsLibraryId => ValueType is parameterValueType.SorterLibId or parameterValueType.PrefixLibId or parameterValueType.MergeLibId;
     public WorkspaceLibraryIdValue LibraryId { get; }

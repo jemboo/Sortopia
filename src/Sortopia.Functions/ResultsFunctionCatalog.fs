@@ -12,6 +12,8 @@ module ResultsFunctionCatalog =
             ResultsFunctionNames.sorterEval, ResultsFunctions.evaluateSorters
             ResultsFunctionNames.standardMsuf4SimpleSgd, SgdFunctions.standardMsuf4Simple
             ResultsFunctionNames.standardMsrsSimpleSgd, SgdFunctions.standardMsrsSimple
+            ResultsFunctionNames.fromPoolsMsuf4SimpleSgd, SgdFunctions.fromPoolsMsuf4Simple
+            ResultsFunctionNames.fromPoolsMsrsSimpleSgd, SgdFunctions.fromPoolsMsrsSimple
             ResultsFunctionNames.standardSortableTests, ResultsFunctions.standardSortableTests
             yield! ModelGenerationCatalog.results () |> List.map (fun (name, definition) -> UMX.tag name, definition)
             ResultsFunctionNames.mutantEval, ResultsFunctions.evaluateMutants

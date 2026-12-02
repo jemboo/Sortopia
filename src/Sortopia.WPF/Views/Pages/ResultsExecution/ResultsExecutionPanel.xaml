@@ -79,7 +79,7 @@
    <TextBlock Text="{Binding Error}" Style="{StaticResource InlineError}" TextWrapping="Wrap" />
   </StackPanel>
   <DataGrid x:Name="RunParametersGrid" Grid.Row="3" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedFile}" AutoGenerateColumns="False" IsReadOnly="True"
-            shared:SetupQueryColumns.InsertIndex="5" shared:SetupQueryColumns.Rows="{Binding Rows}" CanUserSortColumns="True"
+            shared:SetupQueryColumns.InsertIndex="6" shared:SetupQueryColumns.Rows="{Binding Rows}" CanUserSortColumns="True"
             CanUserAddRows="False" CanUserDeleteRows="False" SelectionMode="Extended" SelectionUnit="FullRow"
             HeadersVisibility="All" FrozenColumnCount="5" MinHeight="140"
             AreRowDetailsFrozen="True"

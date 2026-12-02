@@ -33,7 +33,7 @@ module FunctionConfiguration =
     let validateSetupSource (config: setupConfig) (entry: setupDataTypeConfig) (source: sourceProjectSnapshot) =
         match SetupFunctionCatalog.functions |> Map.tryFind config.FunctionName with
         | Some definition when definition.ParametersFromSources && config.FunctionVersion = definition.Version ->
-            let contract = SourceContracts.resolve source.Results.DataTypes[entry.DataType]
+            let contract = ResultsSourceContracts.resolve source.Results.FunctionName entry.DataType source.Results.DataTypes[entry.DataType]
             SourceContracts.requireParameters contract |> ignore
             let outside = SourceContracts.missingQueryKeys entry.QueryParameterKeys contract
             if not outside.IsEmpty then
@@ -84,7 +84,8 @@ module FunctionConfiguration =
                     let contract =
                         if resolved then
                             settings.Outputs |> List.map (fun entry ->
-                                let contract = SourceContracts.resolve value.ResolvedSources[entry.DataType].Results.DataTypes[entry.DataType]
+                                let source = value.ResolvedSources[entry.DataType].Results
+                                let contract = ResultsSourceContracts.resolve source.FunctionName entry.DataType source.DataTypes[entry.DataType]
                                 let outside = SourceContracts.missingQueryKeys entry.QueryParameterKeys contract
                                 let outsideNames = System.String.Join(", ", outside)
                                 if not outside.IsEmpty then invalidArg "queryParameterKeys" $"Setup query keys for '{entry.DataType}' must be a subset of its source results query keys. Unsupported keys: {outsideNames}."

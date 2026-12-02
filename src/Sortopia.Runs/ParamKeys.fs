@@ -94,6 +94,7 @@ module ParamKeys =
     let idKey = ParamKey.guid "Id"
     let initialPoolSeedKey = ParamKey.integer "InitialPoolSeed"
     let initialSorterSelectionKey = ParamKey.create "InitialSorterSelection" InitialSorterSelection.tryParse InitialSorterSelection.toString
+    let initialPoolSelectionKey = ParamKey.create "InitialPoolSelection" InitialPoolSelection.tryParse InitialPoolSelection.toString
     let initialSorterEvalMeasureKey = ParamKey.text "InitialSorterEvalMeasure"
     let initialSorterModelCountKey = ParamKey.integer "InitialSorterModelCount"
     let insertionRateKey = ParamKey.floating "InsertionRate"
@@ -195,6 +196,7 @@ module ParamKeys =
         ParamKey.describe idKey
         ParamKey.describe initialPoolSeedKey
         ParamKey.describe initialSorterSelectionKey
+        ParamKey.describe initialPoolSelectionKey
         ParamKey.describe initialSorterEvalMeasureKey
         ParamKey.describe initialSorterModelCountKey
         ParamKey.describe insertionRateKey

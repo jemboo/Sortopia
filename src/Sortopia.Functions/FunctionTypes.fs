@@ -71,6 +71,10 @@ type IRunDatabase =
     abstract Find: Guid<projectId> * sortopiaDataType * parameterSet -> storedDataReference
     abstract Load: storedDataReference -> sortopiaStorageData
 
+/// Optional bounded-memory selection from an authorized saved pool input.
+type ISelectedPoolSource =
+    abstract SelectPools: storedDataReference * Sortopia.Evaluation.Sgd.initialPoolSelection * int -> Sortopia.Evaluation.Sgd.sorterPoolSet
+
 /// A replaceable checkpoint also retains samples waiting for their immutable summary batch.
 type temporaryEvolutionSnapshot = {
     Snapshot: Sortopia.Evaluation.Sgd.sorterPoolSet

@@ -7,13 +7,16 @@
     <Compile Include="ChunkedStorage.fs" />
     <Compile Include="DataCodec.fs" />
     <Compile Include="DataEnvelope.fs" />
+    <Compile Include="PoolSourceFile.fs" />
     <Compile Include="SortopiaFileDb.fs" />
     <Compile Include="WorkspaceData.fs" />
     <Compile Include="OutputPlan.fs" />
+    <Compile Include="FilePoolSetup.fs" />
     <Compile Include="TemporarySnapshots.fs" />
     <Compile Include="FileRunHost.fs" />
     <Compile Include="RunParameterFiles.fs" />
     <Compile Include="RunOutputFiles.fs" />
+    <Compile Include="RunExecutionTiming.fs" />
     <Compile Include="RunDataCleanup.fs" />
     <Compile Include="FileInspection.fs" />
     <Compile Include="ExecutionResources.fs" />

@@ -123,3 +123,24 @@ module internal SgdParameterContract =
                     "Finite nonnegative relative mutation weight. OrthoRate, ParaRate, and SelfSymRate are normalized together to choose the mutation action; at least one must be positive. ModificationRate controls the attempt probability."
                     (fun value -> Double.IsFinite value && value >= 0.) ]
         { support with EditorRules = ParameterRules.combine [support.EditorRules; rules] }
+
+    let poolParameters parameters =
+        parameters |> List.filter (fun key -> key.Name <> ParamKeys.initialSorterSelectionKey.Name && key.Name <> ParamKeys.initialSorterModelCountKey.Name)
+        |> fun keys -> keys @ [ParamKey.describe ParamKeys.initialPoolSelectionKey]
+
+    let poolSupport (original: functionParameterSupport) =
+        let rules = Map.ofList [
+            ParameterRules.create ParamKeys.initialPoolSelectionKey []
+                "Select whole pools without replacement. Best ranks eligible members using Mean or BestMember; pools with no members passing the measure's filters are excluded. Ties use pool ID."
+                (fun value -> InitialPoolSelection.validate value; true)
+            ParameterRules.create ParamKeys.sorterCountPerPoolKey []
+                "Evolution capacity per pool. Must accommodate every member of each selected source pool; members are never silently discarded." (fun value -> value > 0) ]
+        { original with
+            EditorRules = ParameterRules.combine [original.EditorRules; rules]
+            Defaults = fun context ->
+                let capacity = context.Related |> List.tryPick (fun binding ->
+                    if binding.KeyName = ParamKeys.sorterCountPerPoolKey.Name then ParameterValue.tryGet<int> binding.Value else None)
+                               |> Option.filter (fun value -> value > 0) |> Option.defaultValue 100
+                original.Defaults context @ [ParameterBinding.create ParamKeys.initialPoolSelectionKey InitialPoolSelection.defaultValue
+                                             ParameterBinding.create ParamKeys.sorterCountPerPoolKey capacity]
+                |> ParameterDefaults.select context }

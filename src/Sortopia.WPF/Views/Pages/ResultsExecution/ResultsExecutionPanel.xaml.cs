@@ -38,6 +38,10 @@ public partial class ResultsExecutionPanel : UserControl
         RunParametersGrid.Columns.Add(new DataGridTextColumn { Header = "Status", Binding = new Binding("Status"), Width = 90 });
         RunParametersGrid.Columns.Add(new DataGridTextColumn { Header = "Generations", Binding = new Binding("GenerationsText"), SortMemberPath = "CompletedGenerations",
             Width = 135 });
+        var elapsedStyle = new Style(typeof(TextBlock));
+        elapsedStyle.Setters.Add(new Setter(ToolTipProperty, "Accumulated execution time (hours:minutes:seconds), including resumed runs. Excludes queueing and preparation. A dash means no timing was recorded."));
+        RunParametersGrid.Columns.Add(new DataGridTextColumn { Header = "Time elapsed", Binding = new Binding(nameof(WorkItemStatusRow.ElapsedTimeText)),
+            SortMemberPath = nameof(WorkItemStatusRow.ElapsedTime), Width = 115, ElementStyle = elapsedStyle });
         RunParametersGrid.Columns.Add(new DataGridTextColumn { Header = "Outputs", Binding = new Binding("OutputSummary"), Width = 100 });
         RunParametersGrid.Columns.Add(new DataGridTextColumn { Header = "Executor", Binding = new Binding("FunctionName"), Width = 230 });
         SetupQueryColumns.Refresh(RunParametersGrid);

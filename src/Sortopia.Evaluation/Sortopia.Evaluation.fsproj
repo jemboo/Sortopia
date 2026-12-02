@@ -23,6 +23,7 @@
     <Compile Include="Sgd/SorterPoolGenealogy.fs" />
     <Compile Include="Sgd/EvolutionReports.fs" />
     <Compile Include="Sgd/InitialSorterSelection.fs" />
+    <Compile Include="Sgd/InitialPoolSelection.fs" />
     <Compile Include="Sgd/StandardSgd.fs" />
   </ItemGroup>
   <ItemGroup>

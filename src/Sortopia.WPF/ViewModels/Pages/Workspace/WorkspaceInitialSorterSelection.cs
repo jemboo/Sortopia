@@ -16,7 +16,8 @@ public sealed class WorkspaceInitialSorterSelection : ViewModelBase
     private string rng = "SplitMix64";
     private string seed = "0";
     private bool distinct;
-    private sealed record Draft(string? Mode, string? Rng, string? Seed, string? Measure, bool Distinct);
+    private string aggregation = "Mean";
+    private sealed record Draft(string? Mode, string? Rng, string? Seed, string? Measure, bool Distinct, string? Aggregation = null);
 
     internal WorkspaceInitialSorterSelection(WorkspaceTypedValue owner)
     {
@@ -36,6 +37,10 @@ public sealed class WorkspaceInitialSorterSelection : ViewModelBase
     public bool DistinctSorterHashes { get => distinct; set { if (CanEdit && SetProperty(ref distinct, value)) Save(); } }
     public bool IsRandom => Mode == "Random";
     public bool IsBest => Mode == "Best";
+    public bool IsModelBest => IsBest && !owner.IsPoolSelection;
+    public bool IsPoolBest => IsBest && owner.IsPoolSelection;
+    public string[] Aggregations { get; } = ["Mean", "BestMember"];
+    public string Aggregation { get => aggregation; set { if (CanEdit && Aggregations.Contains(value) && SetProperty(ref aggregation, value)) Save(); } }
     public WorkspaceTypedValue MeasureValue { get; }
     public bool ShowSavedText => Mode is null && owner.Text.Length > 0;
     public string SavedText { get => owner.Text; set => owner.Text = value; }
@@ -43,16 +48,20 @@ public sealed class WorkspaceInitialSorterSelection : ViewModelBase
         ? !RngChoices.Contains(Rng) ? "Choose a random number generator."
             : !int.TryParse(Seed, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value < 0
                 ? "Seed must be a whole number from 0 to 2147483647." : ""
+        : IsPoolBest && !Aggregations.Contains(Aggregation) ? "Choose Mean or BestMember aggregation."
         : IsBest ? MeasureValue.Error : "Choose Random or Best.";
 
     private void Save()
     {
         if (refreshing || !CanEdit) return;
         lastText = Error.Length == 0
-            ? InitialSorterSelection.toString(IsRandom
+            ? owner.IsPoolSelection ? InitialPoolSelection.toString(IsRandom
+                ? initialPoolSelection.NewRandom(RngType.fromString(Rng), int.Parse(Seed, CultureInfo.InvariantCulture))
+                : initialPoolSelection.NewBest(SorterEvalMeasure.fromCompactString(MeasureValue.Text), Aggregation == "Mean" ? poolScoreAggregation.Mean : poolScoreAggregation.BestMember))
+            : InitialSorterSelection.toString(IsRandom
                 ? initialSorterSelection.NewRandom(RngType.fromString(Rng), int.Parse(Seed, CultureInfo.InvariantCulture))
                 : initialSorterSelection.NewBest(SorterEvalMeasure.fromCompactString(MeasureValue.Text), DistinctSorterHashes))
-            : JsonSerializer.Serialize(new Draft(Mode, IsRandom ? Rng : null, IsRandom ? Seed : null, IsBest ? MeasureValue.Text : null, IsBest && DistinctSorterHashes));
+            : JsonSerializer.Serialize(new Draft(Mode, IsRandom ? Rng : null, IsRandom ? Seed : null, IsBest ? MeasureValue.Text : null, IsModelBest && DistinctSorterHashes, IsPoolBest ? Aggregation : null));
         owner.Text = lastText;
         OnPropertyChanged("");
     }
@@ -64,13 +73,19 @@ public sealed class WorkspaceInitialSorterSelection : ViewModelBase
         try
         {
             lastText = owner.Text;
-            switch (InitialSorterSelection.tryParse(lastText)?.Value)
+            switch (owner.IsPoolSelection ? (object?)InitialPoolSelection.tryParse(lastText)?.Value : InitialSorterSelection.tryParse(lastText)?.Value)
             {
                 case initialSorterSelection.Random value:
                     mode = "Random"; rng = RngType.toString(value.RngType); seed = value.Seed.ToString(CultureInfo.InvariantCulture);
                     break;
                 case initialSorterSelection.Best value:
                     mode = "Best"; distinct = value.DistinctSorterHashes; MeasureValue.LoadText(SorterEvalMeasure.toCompactString(value.EvalMeasure));
+                    break;
+                case initialPoolSelection.Random value:
+                    mode = "Random"; rng = RngType.toString(value.RngType); seed = value.Seed.ToString(CultureInfo.InvariantCulture);
+                    break;
+                case initialPoolSelection.Best value:
+                    mode = "Best"; aggregation = value.Aggregation.ToString(); MeasureValue.LoadText(SorterEvalMeasure.toCompactString(value.EvalMeasure));
                     break;
                 default:
                     mode = null;
@@ -81,7 +96,7 @@ public sealed class WorkspaceInitialSorterSelection : ViewModelBase
                             if (draft is { Mode: "Random", Rng: not null, Seed: not null })
                             { mode = draft.Mode; rng = draft.Rng; seed = draft.Seed; }
                             else if (draft is { Mode: "Best", Measure: not null })
-                            { mode = draft.Mode; distinct = draft.Distinct; MeasureValue.LoadText(draft.Measure); }
+                            { mode = draft.Mode; distinct = draft.Distinct; aggregation = draft.Aggregation ?? "Mean"; MeasureValue.LoadText(draft.Measure); }
                         }
                     }
                     catch (JsonException) { /* Preserve unknown saved text for explicit repair. */ }

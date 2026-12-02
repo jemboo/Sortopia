@@ -359,12 +359,16 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
                     Assert.Equal(5, row.CompletedGenerations);
                     Assert.True(row.IsSelected);
                     Assert.All(model.Rows.Skip(1), other => Assert.Null(other.CompletedGenerations));
+                    await model.UpdateProgressAsync();
+                    var elapsed = row.ElapsedTime;
+                    Assert.True(elapsed > TimeSpan.Zero);
                     model.StopSnapshotMonitoring();
                     report = await Task.Run(() => RunParameterExecution.executeFile(row.Path, null!, token), token);
                     Assert.Equal(runExecutionStatus.Completed, report.Status);
                     Assert.Equal(5, row.CompletedGenerations);
                     await model.UpdateProgressAsync();
                     Assert.Equal(10, row.CompletedGenerations);
+                    Assert.True(row.ElapsedTime > elapsed);
                     Assert.Equal(outputState.Complete, row.State);
                     Assert.Empty(model.Error);
                 }
@@ -394,11 +398,13 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
             await WorkspaceRunExecutionTests.ExecuteCheckedFilesAsync(model); Assert.Empty(model.Error);
             var completed = model.Rows.Single(row => row.Path == selected.Path);
             Assert.Equal("6 / 6", completed.GenerationsText);
+            Assert.True(completed.ElapsedTime > TimeSpan.Zero);
             Assert.All(model.Rows.Where(row => row.Path != selected.Path), row => Assert.Equal("— / 6", row.GenerationsText));
             await model.RefreshAsync();
             Assert.Equal("6 / 6", model.Rows.Single(row => row.Path == selected.Path).GenerationsText);
             using var reopened = await WorkspaceRunExecutionTests.OpenExecutionAsync(workspace);
             Assert.Equal("6 / 6", reopened.Rows.Single(row => row.Path == selected.Path).GenerationsText);
+            Assert.Equal(completed.ElapsedTime, reopened.Rows.Single(row => row.Path == selected.Path).ElapsedTime);
         }
         finally { workspace.Cancel(); }
     }

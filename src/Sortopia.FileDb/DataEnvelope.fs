@@ -27,7 +27,7 @@ type dataEnvelopeDto = {
     [<Key(12)>] Payload: byte array
 }
 
-type internal dataHeader = { Envelope: dataEnvelopeDto; PayloadLength: int64 }
+type internal dataHeader = { Envelope: dataEnvelopeDto; PayloadLength: int64; PayloadOffset: int64 }
 
 /// Query lookup and inspection share a bounded envelope reader. Payloads stay on disk.
 module internal DataEnvelope =
@@ -49,9 +49,9 @@ module internal DataEnvelope =
         if stream.Position <> stream.Length then invalidOp "Unexpected stored dependency metadata."
         inputs
 
-    let readHeader path (token: CancellationToken) =
+    let private readHeaderCore path (stream: Stream) (token: CancellationToken) =
         token.ThrowIfCancellationRequested()
-        use stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)
+        stream.Position <- 0L
         let bytes = Array.zeroCreate<byte> (int (min stream.Length (1024L * 1024L)))
         stream.ReadExactly bytes
         let chunked = bytes.Length > 0 && bytes[0] = 0x94uy
@@ -87,7 +87,14 @@ module internal DataEnvelope =
         { Envelope = { Version = version; ProjectId = projectId; Id = id; QueryId = queryId; IsSetup = setup
                        Kind = kind; Label = label; QueryBytes = query; IdentityBytes = identity
                        Compression = compression; RawLength = rawLength; Checksum = checksum; Payload = [||] }
-          PayloadLength = if chunked then chunkedLength else int64 length }
+          PayloadLength = if chunked then chunkedLength else int64 length
+          PayloadOffset = if chunked then stream.Length - chunkedLength else reader.Consumed + int64 headerLength }
+
+    let readStreamHeader stream token = readHeaderCore "stored data" stream token
+
+    let readHeader path token =
+        use stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)
+        readHeaderCore path stream token
 
     let read (stream: Stream) token =
         let bytes = ChunkedStorage.read stream token

@@ -127,6 +127,78 @@ type SortopiaFileDb(projectFolder: string, projectId: Guid<projectId>) =
     member _.ProjectFolder = projectFolder
     member _.GetPath reference = filePath reference
 
+    member internal _.ValidatePoolSource(reference, token) =
+        use stream = new FileStream(filePath reference, FileMode.Open, FileAccess.Read, FileShare.Read)
+        PoolSourceFile.inspect stream (DataEnvelope.readStreamHeader stream token) reference token
+
+    member internal _.SelectPoolSource(reference, selection, count, token) =
+        use stream = new FileStream(filePath reference, FileMode.Open, FileAccess.Read, FileShare.Read)
+        PoolSourceFile.select stream (DataEnvelope.readStreamHeader stream token) reference selection count token
+
+    /// Resolve immutable identities without decoding their model populations.
+    member _.FindResultReferences(key: dataKey, token: CancellationToken) = protect (fun () ->
+        if key.Reference.Phase <> runExecutionPhase.Results then invalidArg "key" "Source queries address results data."
+        let folder = typeFolder key.Reference
+        checkPath folder
+        if not (Directory.Exists folder) then [] else
+        Directory.EnumerateFiles(folder, "*.msgpack") |> Seq.sort |> Seq.choose (fun path ->
+            token.ThrowIfCancellationRequested()
+            checkPath path
+            let header = (DataEnvelope.readHeader path token).Envelope
+            let id = Guid.Parse(Path.GetFileNameWithoutExtension path)
+            if header.ProjectId <> UMX.untag projectId || header.IsSetup || header.Id <> id
+               || header.Kind <> SortopiaDataType.kindName key.Reference.DataType then
+                invalidOp $"Stored data does not match its type folder: {path}"
+            if header.QueryId <> UMX.untag key.QueryId then None else
+            if header.QueryBytes <> key.QueryBytes then invalidOp "Stored source query key collision."
+            Some { key.Reference with Id = UMX.tag<sortopiaDataId> id }) |> Seq.toList)
+
+    /// Validate one pool at a time and atomically copy its saved payload. Cached
+    /// copies receive the same bounded validation and semantic replay check.
+    member internal _.CopyPoolSource(key: dataKey, sourcePath: string, sourceReference: storedDataReference,
+                                     testsId: Guid, channelCount: int, generation: int, token: CancellationToken) =
+        if key.Reference.Phase <> runExecutionPhase.Setup || not key.Reference.DataType.IsSorterPoolSet
+           || key.Reference.DataType <> sourceReference.DataType then invalidArg "key" "Expected a copied setup pool output."
+        use source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read)
+        let sourceHeader = DataEnvelope.readStreamHeader source token
+        let expected = PoolSourceFile.validate source sourceHeader sourceReference (Some testsId) (Some channelCount) token
+        if expected.Generation <> generation then invalidArg "source" "Source pool generation does not match the requested snapshot."
+        let destination = filePath key.Reference
+        let validateExisting () =
+            use existing = new FileStream(destination, FileMode.Open, FileAccess.Read, FileShare.Read)
+            let header = DataEnvelope.readStreamHeader existing token
+            PoolSourceFile.validateReference key.Reference header
+            if header.Envelope.QueryBytes <> key.QueryBytes || header.Envelope.IdentityBytes <> key.IdentityBytes then
+                invalidOp "Stored setup pool key collision."
+            // Byte-identical saved payloads have already passed the source's full
+            // semantic validation. Reuse them after a bounded byte/hash check.
+            let sameEncoding = header.Envelope.Version = sourceHeader.Envelope.Version
+                               && header.Envelope.RawLength = sourceHeader.Envelope.RawLength
+                               && header.Envelope.Checksum = sourceHeader.Envelope.Checksum
+                               && header.PayloadLength = sourceHeader.PayloadLength
+            if not (sameEncoding && PoolSourceFile.payloadHash existing header token = expected.PayloadHash) then
+                let actual = PoolSourceFile.validate existing header key.Reference (Some testsId) (Some channelCount) token
+                if actual.ContentHash <> expected.ContentHash then invalidOp "Saved setup pools differ from their source snapshot."
+            { Reference = key.Reference; Reused = true }
+        if File.Exists destination then validateExisting () else
+        let reused =
+            use writer = acquireWriter token
+            if File.Exists destination then true else
+            Directory.CreateDirectory(Path.GetDirectoryName destination) |> ignore
+            let temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp"
+            try
+                do
+                    use output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None)
+                    PoolSourceFile.copy source output sourceHeader key expected.PayloadHash token
+                    if output.Length > DataCodec.maxBytes then invalidOp "Copied pools exceed the storage size limit."
+                    output.Flush(true)
+                token.ThrowIfCancellationRequested()
+                File.Move(temporary, destination, false)
+            finally
+                if File.Exists temporary then File.Delete temporary
+            false
+        if reused then validateExisting () else { Reference = key.Reference; Reused = false }
+
     /// Fast, read-only file integrity check for status displays. This verifies
     /// the envelope and compressed payload checksum, without decoding models.
     /// Consumers must still use TryLoad/Load for full payload validation.

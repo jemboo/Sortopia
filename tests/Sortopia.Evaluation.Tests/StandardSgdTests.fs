@@ -46,6 +46,24 @@ module StandardSgdTests =
             (UMX.tag 0.0) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.Simple
     let private run settings models tests = StandardSgd.run (ParallelOptions(MaxDegreeOfParallelism = 1)) settings mutator models tests
 
+    [<Fact>]
+    let ``pool forks reject incompatible tests capacity and exhausted mutation cursors`` () =
+        let tests = inputs prefix
+        let initial = run { settings with Generations = 0; TrackGenealogy = false } (models prefix suffix) tests
+        let options = ParallelOptions(MaxDegreeOfParallelism = 1)
+        let fork configuration source tests = StandardSgd.runObservedPoolsWithSnapshots Set.empty ignore options configuration mutator source tests |> ignore
+        let wrongTests = sortableBinaryTests.create (UMX.tag (guid "different-pool-tests")) 4<channelCount> [||] |> sortableTests.Bools
+        Assert.Throws<ArgumentException>(fun () -> fork settings initial wrongTests) |> ignore
+        Assert.Throws<ArgumentException>(fun () -> fork { settings with SortersPerPool = 1 } initial tests) |> ignore
+        let exhaustedPools =
+            initial.Pools |> Array.map (fun pool ->
+                { pool with Members = pool.Members |> Array.map (fun memberValue -> { memberValue with MutationIndex = Int32.MaxValue }) })
+        let exhausted = { initial with Pools = exhaustedPools }
+        let error = Assert.Throws<ArgumentException>(fun () -> fork settings exhausted tests)
+        Assert.Contains("mutation cursor", error.Message)
+        let resumed = Assert.Throws<ArgumentException>(fun () -> StandardSgd.resumeObserved ignore options settings mutator exhausted tests |> ignore)
+        Assert.Contains("mutation cursor", resumed.Message)
+
     let private samplingSource () =
         Array.init 40 (fun index ->
             msce.create (UMX.tag (guid ("sample-" + string index))) 4<channelCount> prefix (suffix |> Array.map Ce.toIndex)

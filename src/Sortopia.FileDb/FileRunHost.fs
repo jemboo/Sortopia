@@ -16,7 +16,8 @@ module internal HostStorage =
 type FileRunDatabase internal (store: ISortopiaDb, plan: Map<runDataOutput, plannedOutput>, token: CancellationToken,
                                inputs: Map<storedDataReference, unit -> sortopiaStorageData>,
                                findSource: Guid<projectId> * sortopiaDataType * parameterSet -> storedData,
-                               ?temporarySnapshots: ITemporaryEvolutionSnapshots) =
+                               ?temporarySnapshots: ITemporaryEvolutionSnapshots,
+                               ?selectPools: storedDataReference * Sortopia.Evaluation.Sgd.initialPoolSelection * int -> Sortopia.Evaluation.Sgd.sorterPoolSet) =
     let saved = ResizeArray<storedOutput>()
     let outputs = RunOutputs(plan |> Map.toList |> List.map fst, fun () -> saved |> Seq.toList)
     let sources = Collections.Generic.Dictionary<storedDataReference, storedData>()
@@ -44,6 +45,16 @@ type FileRunDatabase internal (store: ISortopiaDb, plan: Map<runDataOutput, plan
         if previous.IsNone then saved.Add { Reference = value.Reference; Reused = reused }
     new(store, plan, token) = FileRunDatabase(store, plan, token, Map.empty, fun _ -> HostStorage.noSources ())
     member _.Outputs = outputs
+    interface ISelectedPoolSource with
+        member _.SelectPools(reference, selection, count) =
+            token.ThrowIfCancellationRequested()
+            let read = Map.tryFind reference inputs |> Option.defaultWith (fun () -> invalidArg "reference" "Pool selection requires an authorized input.")
+            match selectPools with
+            | Some select -> select (reference, selection, count)
+            | None ->
+                match read () with
+                | sortopiaStorageData.SorterPoolSet value -> { value with Pools = Sortopia.Evaluation.Sgd.InitialPoolSelection.select selection count value }
+                | _ -> invalidOp "Expected source sorter pools."
     interface ITemporaryEvolutionSnapshots with
         member _.Resume = temporarySnapshots |> Option.bind _.Resume
         member _.SaveTemporary value = temporarySnapshots |> Option.iter (fun store -> store.SaveTemporary value)
@@ -134,7 +145,8 @@ module FileResultsHost =
         // Setup can produce more types than results consumes; freeze only those needed.
         let inputs = outputs |> List.map _.Reference |> List.filter (fun reference -> List.contains reference.DataType definition.SourceDataTypes)
         let plan = planForRun projectId config parameters inputs reporting sgd
-        let store = SortopiaFileDb(folder, projectId) :> ISortopiaDb
+        let fileStore = SortopiaFileDb(folder, projectId)
+        let store = fileStore :> ISortopiaDb
         let reads = inputs |> List.map (fun reference ->
             reference, fun () ->
                 match prepared |> Map.tryFind reference with
@@ -156,7 +168,8 @@ module FileResultsHost =
                     | _ -> None
                 TemporarySnapshots.create folder id parameters resume token)
         let resume = temporary |> Option.bind _.Resume |> Option.map _.Snapshot |> Option.orElse permanent
-        let database = FileRunDatabase(store, plan, token, reads, (fun _ -> HostStorage.noSources ()), ?temporarySnapshots = temporary)
+        let database = FileRunDatabase(store, plan, token, reads, (fun _ -> HostStorage.noSources ()), ?temporarySnapshots = temporary,
+                                       selectPools = (fun (reference, selection, count) -> fileStore.SelectPoolSource(reference, selection, count, token)))
         { Phase = runExecutionPhase.Results; Parameters = parameters; CancellationToken = token; EvaluationParallelism = evaluationParallelism; Reporting = reporting; PreparationCache = None
           Database = database; Outputs = database.Outputs; GenerationProgress = None; EvaluationBudget = None; Sgd = sgd; ResumeSnapshot = resume }
 
@@ -176,16 +189,26 @@ type FileRunHost(scope: RunExecutionScope, workspaceRoot: string, token: Cancell
     member _.Run = value
     member _.ProjectFolder = folder
     member _.CancellationToken = token
+    member internal _.PreparePoolSource parameters = FilePoolSetup.prepare scope workspaceRoot parameters token
     member _.ForSetup parameters =
         match value.Setup with
         | None -> invalidOp "A root run has no setup database."
         | Some setup ->
             let entries = setup.Outputs |> List.filter (fun entry -> FunctionConfiguration.requiresSource setup.FunctionName entry.DataType)
+            // Planning and execution must share the same frozen source payloads.
+            // Re-reading large pools here duplicates their entire model graph.
+            let sourceCache = Collections.Generic.Dictionary<struct (Guid<projectId> * sortopiaDataType * parameterSet), storedData>()
             let findSource (projectId, dataType, parameters) =
                 token.ThrowIfCancellationRequested()
-                let entry = entries |> List.tryFind (fun entry -> entry.SourceProjectId = projectId && entry.DataType = dataType)
-                            |> Option.defaultWith (fun () -> invalidArg "sourceProjectId" "This project and data type are not configured as a source for this setup function.")
-                WorkspaceData.loadScopedSource scope workspaceRoot entry parameters token
+                let key = struct (projectId, dataType, parameters)
+                match sourceCache.TryGetValue key with
+                | true, source -> source
+                | _ ->
+                    let entry = entries |> List.tryFind (fun entry -> entry.SourceProjectId = projectId && entry.DataType = dataType)
+                                |> Option.defaultWith (fun () -> invalidArg "sourceProjectId" "This project and data type are not configured as a source for this setup function.")
+                    let source = WorkspaceData.loadScopedSource scope workspaceRoot entry parameters token
+                    sourceCache.Add(key, source)
+                    source
             let definition = SetupFunctionCatalog.require setup.FunctionName
             let sources = entries |> List.map (fun entry -> findSource (entry.SourceProjectId, entry.DataType, parameters))
             let inputs = sources |> List.map _.Reference

@@ -279,6 +279,9 @@ public sealed class ResultsExecutionTests : IDisposable
         Assert.DoesNotContain("--parameters-folder", page.CommandLine);
         var report = await WorkspaceRunExecutionTests.ExecuteCheckedFilesAsync(page); Assert.Empty(page.Error); Assert.Single(report.Results);
         Assert.Equal(outputState.Complete, page.Rows.Single(row => row.Path == chosen.Path).State);
+        var elapsed = page.Rows.Single(row => row.Path == chosen.Path).ElapsedTime;
+        Assert.True(elapsed > TimeSpan.Zero);
+        Assert.All(page.Rows.Where(row => row.State == outputState.Pending), row => Assert.Null(row.ElapsedTime));
         Assert.Equal(2, page.Rows.Count(row => row.State == outputState.Pending));
         Assert.Single(Directory.GetFiles(Path.Combine(Path.GetDirectoryName(folder)!, "data", "results", "SortableTests"), "*.msgpack"));
         Assert.Single(page.Rows, row => row.IsSelected);
@@ -289,9 +292,54 @@ public sealed class ResultsExecutionTests : IDisposable
         Assert.Equal(3, page.FileCount); Assert.Equal(0, page.SelectedCount);
         page.SelectAllCommand.Execute(null); report = await WorkspaceRunExecutionTests.ExecuteCheckedFilesAsync(page); Assert.Empty(page.Error);
         Assert.All(report.Results.SelectMany(call => call.StoredOutputs), output => Assert.True(output.Reused));
+        Assert.Equal(elapsed, page.Rows.Single(row => row.Path == chosen.Path).ElapsedTime);
         await page.SetFolderAsync(Path.Combine(temporary.FullName, "Missing", "runParameters"));
         Assert.Empty(page.Rows); Assert.Empty(page.ParameterColumns); Assert.False(page.CanExecuteCommandLine);
         workspace.Cancel();
+    }
+
+    [Fact]
+    public async Task Elapsed_time_updates_from_terminal_checkpoints_without_snapshot_inspection()
+    {
+        var workspace = await GenerateFiles();
+        var token = TestContext.Current.CancellationToken;
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+            dispatcher.BeginInvoke(async () =>
+            {
+                try
+                {
+                    using var model = await WorkspaceRunExecutionTests.OpenExecutionAsync(workspace);
+                    var row = model.Rows[0];
+                    Assert.Null(row.Parameters!.Sgd);
+                    var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    row.PropertyChanged += (_, change) =>
+                    {
+                        if (change.PropertyName == nameof(row.ElapsedTime) && row.ElapsedTime >= TimeSpan.FromSeconds(1)) ready.TrySetResult();
+                    };
+                    var inspections = 0;
+                    model.PropertyChanged += (_, change) => { if (change.PropertyName == nameof(model.IsBusy) && model.IsBusy) inspections++; };
+                    model.StartSnapshotMonitoring(action => dispatcher.BeginInvoke(action));
+                    using (RunExecutionTiming.start(Path.GetDirectoryName(model.Folder)!, row.Parameters))
+                        await ready.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+                    Assert.Equal(0, inspections);
+                    Assert.Equal(outputState.Pending, row.State);
+                    Assert.All(model.Rows.Skip(1), other => Assert.Null(other.ElapsedTime));
+                    model.StopSnapshotMonitoring();
+                }
+                catch (Exception e) { failure = e; }
+                finally { dispatcher.InvokeShutdown(); }
+            });
+            Dispatcher.Run();
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await Task.Run(thread.Join, token);
+        workspace.Cancel();
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
     [Fact]
@@ -343,7 +391,8 @@ public sealed class ResultsExecutionTests : IDisposable
                 Assert.Same(model.OpenRunCommand, ((Button)panel.FindName("OpenRunButton")).Command);
                 Assert.False(terminalButton.IsEnabled);
                 var grid = (DataGrid)panel.FindName("RunParametersGrid");
-                Assert.Equal(new[] { "Details", "Run", "File name", "Status", "Generations", "Outputs", "Executor", "MergeLibId", "SortableDataFormat" }, grid.Columns.Select(column => column.Header));
+                Assert.Equal(new[] { "Details", "Run", "File name", "Status", "Generations", "Time elapsed", "Outputs", "Executor", "MergeLibId", "SortableDataFormat" }, grid.Columns.Select(column => column.Header));
+                Assert.Equal(nameof(WorkItemStatusRow.ElapsedTime), grid.Columns.Single(column => Equals(column.Header, "Time elapsed")).SortMemberPath);
                 Assert.Equal(5, grid.FrozenColumnCount);
                 Assert.Equal(24, grid.Items.Count); Assert.True(grid.IsReadOnly); Assert.True(grid.EnableRowVirtualization);
                 Assert.Null(grid.ItemContainerGenerator.ContainerFromItem(model.Rows[^1]));

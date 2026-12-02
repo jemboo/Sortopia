@@ -22,6 +22,31 @@ public sealed class InitialSorterSelectionEditorTests
     private static WorkspaceTypedValue Value(string text = Random, bool editable = true) => new(text,
         () => parameterValueType.InitialSorterSelection, key: () => "InitialSorterSelection", canEdit: () => editable);
 
+    [Fact]
+    public void Pool_selection_editor_round_trips_modes_aggregation_and_invalid_drafts()
+    {
+        WorkspaceTypedValue Pool(string text) => new(text, () => parameterValueType.InitialPoolSelection, key: () => "InitialPoolSelection");
+        var value = Pool(Random);
+        Assert.True(value.IsPoolSelection); Assert.True(value.IsInitialSelection);
+        var editor = value.Selection;
+        editor.Mode = "Best"; editor.Aggregation = "BestMember";
+        editor.MeasureValue.Text = "CeLen(fUnsorted=false, fRefl=false)";
+        Assert.True(editor.IsPoolBest); Assert.False(editor.IsModelBest); Assert.Empty(value.Error);
+        var best = Assert.IsType<initialPoolSelection.Best>(InitialPoolSelection.fromString(value.Text));
+        Assert.Equal(poolScoreAggregation.BestMember, best.Aggregation);
+        var binding = ParameterBinding.create(ParamKeys.initialPoolSelectionKey, best);
+        Assert.Equal(binding, ParameterBindingDto.toDomain(MessagePackSetup.deserialize<parameterBindingDto>(MessagePackSetup.serialize(ParameterBindingDto.fromDomain(binding)))));
+        var reopened = Pool(value.Text);
+        Assert.Equal("BestMember", reopened.Selection.Aggregation);
+        editor.Mode = "Random"; editor.Rng = "Net"; editor.Seed = "-";
+        Assert.NotEmpty(value.Error);
+        var draft = Pool(value.Text);
+        Assert.Equal("-", draft.Selection.Seed); Assert.NotEmpty(draft.Error);
+        draft.Selection.Seed = "42";
+        Assert.Equal("Random(rng=Net, seed=42)", draft.Text);
+        Assert.Empty(draft.Error);
+    }
+
     [Theory]
     [InlineData("Random(rng=SplitMix64, seed=2147483647)")]
     [InlineData("Random(rng=LCG, seed=42)")]
@@ -115,14 +140,16 @@ public sealed class InitialSorterSelectionEditorTests
         Assert.Equal("1.5", readOnly.Selection.MeasureValue.Measure.StageWeight);
     }
 
-    [Fact]
-    public void Custom_control_shows_only_the_active_mode_and_edits_the_binding()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Custom_control_shows_only_the_active_mode_and_edits_the_binding(bool pools)
     {
         Exception? failure = null;
         var thread = new Thread(() => {
             try
             {
-                var value = Value();
+                var value = pools ? new WorkspaceTypedValue(Random, () => parameterValueType.InitialPoolSelection, key: () => "InitialPoolSelection") : Value();
                 var view = new WorkspaceInitialSorterSelectionEditor { DataContext = value.Selection };
                 var host = new Border { Child = view, Width = 620, Padding = new Thickness(16), Background = new SolidColorBrush(Color.FromRgb(25, 31, 40)) };
                 void Layout(string mode)
@@ -147,7 +174,12 @@ public sealed class InitialSorterSelectionEditorTests
                 Layout("Best");
                 Assert.Equal(Visibility.Visible, ((StackPanel)view.FindName("BestSelectionPanel")).Visibility);
                 Assert.Equal(Visibility.Collapsed, ((FrameworkElement)((TextBox)view.FindName("SelectionSeedInput")).Parent).Visibility);
-                Assert.True(InitialSorterSelection.fromString(value.Text).IsBest);
+                if (pools)
+                {
+                    ((ComboBox)view.FindName("PoolAggregationInput")).SelectedItem = "BestMember";
+                    Assert.Equal(poolScoreAggregation.BestMember, Assert.IsType<initialPoolSelection.Best>(InitialPoolSelection.fromString(value.Text)).Aggregation);
+                }
+                else Assert.True(InitialSorterSelection.fromString(value.Text).IsBest);
             }
             catch (Exception error) { failure = error; }
             finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); }

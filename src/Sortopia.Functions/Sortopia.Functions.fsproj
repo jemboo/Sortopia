@@ -18,8 +18,10 @@
     <Compile Include="ResultsFunctions.fs" />
     <Compile Include="SgdParameterContract.fs" />
     <Compile Include="SgdFunctions.fs" />
+    <Compile Include="PoolSourceFunctions.fs" />
     <Compile Include="SetupFunctionCatalog.fs" />
     <Compile Include="ResultsFunctionCatalog.fs" />
+    <Compile Include="ResultsSourceContracts.fs" />
     <Compile Include="FunctionConfiguration.fs" />
     <Compile Include="RunExecution.fs" />
   </ItemGroup>

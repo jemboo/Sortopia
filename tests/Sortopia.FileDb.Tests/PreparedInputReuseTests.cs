@@ -1,11 +1,53 @@
 using Sortopia.Workspaces.Serialization;
 using Sortopia.FileDb;
+using Sortopia.Functions;
+using Sortopia.Runs;
+using Sortopia.Workspaces.Persistence;
 using Xunit;
 
 namespace Sortopia.FileDb.Tests;
 
 public sealed partial class PreparedExecutionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Setup_execution_reuses_sources_loaded_for_output_planning(bool pools)
+    {
+        WorkspaceDocument world;
+        ProjectDocument project;
+        if (pools)
+        {
+            var branch = PoolBranch(false, "Random(rng=LCG, seed=17)");
+            world = WorkspaceFileStore.LoadWorkspace(Root).CreateEditDocument();
+            project = new WorkspaceDocumentIndex(world).Projects.Single(entry => Path.Combine(Root, entry.RelativeFolder) == branch.Folder).Document;
+        }
+        else (world, project) = Create(true);
+        var scope = WorkspaceRunDocument.resolveByRunId(world, project.Runs[0].id);
+        var parameters = RunParameterSets.create(scope.Run).Setup.Value[0];
+        var host = new FileRunHost(scope, Root, Token).ForSetup(parameters);
+        var settings = scope.Run.Setup.Value;
+        var locks = new List<FileStream>();
+        try
+        {
+            foreach (var sourceId in settings.SourceProjectIds.Values.Distinct())
+            {
+                var folder = WorkspaceData.scopedProjectFolder(scope, Root, sourceId);
+                foreach (var path in Directory.GetFiles(Path.Combine(folder, "data", "results"), "*.msgpack", SearchOption.AllDirectories))
+                    locks.Add(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None));
+            }
+            // Planning already resolved the exact inputs. Exclusive locks detect
+            // redundant source queries or decodes without changing stored bytes.
+            SetupFunctionCatalog.require(settings.FunctionName).Execute.Invoke(host).Invoke(settings.SourceProjectIds);
+            Assert.NotEmpty(locks);
+            Assert.Equal(2, host.Outputs.Stored.Length);
+        }
+        finally
+        {
+            foreach (var stream in locks) stream.Dispose();
+        }
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

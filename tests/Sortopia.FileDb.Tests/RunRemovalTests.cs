@@ -34,6 +34,7 @@ public sealed partial class PreparedExecutionTests
         m.Projects[0] = new(p.Definition, [other]);
         var result = WorkspaceFileStore.SaveDocument(edit, saved, Token);
         Assert.Empty(result.CleanupWarnings);
+        Assert.Empty(Directory.GetFiles(Path.Combine(folder, "runParameters", ".timing"), "*.msgpack"));
         Assert.Equal(generateSurvivor ? 2 : 0, DataFiles(folder, "setup").Length);
         Assert.Equal(generateSurvivor ? 2 : 0, DataFiles(folder, "results").Length);
         Assert.Equal(generateSurvivor ? 2 : 0, RunParameterFiles.listWorkItems(Path.Combine(folder, "runParameters"), Token).Length);

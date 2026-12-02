@@ -8,6 +8,22 @@ namespace Sortopia.WPF.Tests;
 
 public sealed class ResultsExecutionProgressTests
 {
+    [Fact]
+    public void Elapsed_time_is_unknown_until_recorded_and_keeps_hours_beyond_one_day()
+    {
+        var row = new WorkItemStatusRow("test.msgpack", null, null);
+        Assert.Null(row.ElapsedTime);
+        Assert.Equal("—", row.ElapsedTimeText);
+        var notifications = new List<string?>();
+        row.PropertyChanged += (_, change) => notifications.Add(change.PropertyName);
+        row.SetElapsedTime(TimeSpan.FromSeconds(25 * 3600 + 2 * 60 + 3));
+        Assert.Equal("25:02:03", row.ElapsedTimeText);
+        Assert.Contains(nameof(row.ElapsedTime), notifications);
+        Assert.Contains(nameof(row.ElapsedTimeText), notifications);
+        row.SetElapsedTime(TimeSpan.Zero);
+        Assert.Equal("00:00:00", row.ElapsedTimeText);
+    }
+
     private static runParameters SgdItem(int generations) => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
         new resultsConfig("Results", ResultsFunctionNames.standardMsuf4SimpleSgd, SgdFunctions.standardMsuf4Simple.Version, [], []),
         parameterSet.fromBindings([]), [], 1, null, null, null, null, Microsoft.FSharp.Core.FSharpOption<sgdRunConfig>.Some(new(1, generations, null)));

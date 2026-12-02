@@ -40,7 +40,7 @@ module internal ParameterDefaults =
                 | "SorterSuccessFraction" -> Some "99%"
                 | "SorterCount" -> Some "100"
                 | "Repl" | "InitialPoolSeed" -> Some "0"
-                | "InitialSorterSelection" -> Some "Random(rng=SplitMix64, seed=0)"
+                | "InitialSorterSelection" | "InitialPoolSelection" -> Some "Random(rng=SplitMix64, seed=0)"
                 | "SortableDataFormat" -> Some "Bools"
                 | "RngType" -> Some "SplitMix64"
                 | "SorterEvalType" -> Some "V1"

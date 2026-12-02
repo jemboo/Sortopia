@@ -24,7 +24,11 @@
             </StackPanel>
         </WrapPanel>
         <StackPanel x:Name="BestSelectionPanel" Visibility="{Binding IsBest, Converter={StaticResource VisibleWhen}}">
-            <CheckBox Content="Distinct networks" IsChecked="{Binding DistinctSorterHashes}" Margin="0,0,0,6" Foreground="{DynamicResource Workspace.TextPrimary}" ToolTip="Remove duplicate evaluated networks before selecting the best models." />
+            <CheckBox Content="Distinct networks" IsChecked="{Binding DistinctSorterHashes}" Margin="0,0,0,6" Foreground="{DynamicResource Workspace.TextPrimary}" ToolTip="Remove duplicate evaluated networks before selecting the best models." Visibility="{Binding IsModelBest, Converter={StaticResource VisibleWhen}}" />
+            <StackPanel Visibility="{Binding IsPoolBest, Converter={StaticResource VisibleWhen}}" Margin="0,0,0,6">
+                <TextBlock Text="Pool score aggregation" Foreground="{DynamicResource Workspace.TextPrimary}" Margin="0,0,0,3" />
+                <ComboBox x:Name="PoolAggregationInput" ItemsSource="{Binding Aggregations}" SelectedItem="{Binding Aggregation, Mode=TwoWay}" MinWidth="130" HorizontalAlignment="Left" AutomationProperties.Name="Pool score aggregation" ToolTip="Mean averages eligible member scores; BestMember uses the best eligible member. Whole pools are retained." />
+            </StackPanel>
             <local:WorkspaceParameterValueEditor DataContext="{Binding MeasureValue}" />
         </StackPanel>
         <TextBox Text="{Binding SavedText, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" MaxHeight="100" Visibility="{Binding ShowSavedText, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="Saved initial selection value" />

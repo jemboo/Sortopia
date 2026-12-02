@@ -26,7 +26,7 @@ module internal DataCodec =
     let compressedOptions = MessagePackSetup.options
                                 .WithSecurity(MessagePackSetup.options.Security.WithMaximumDecompressedSize(Int32.MaxValue))
                                 .WithCompression(MessagePackCompression.Lz4BlockArray)
-    let private chunkOptions = compressedOptions.WithSecurity(MessagePackSetup.options.Security.WithMaximumDecompressedSize(ChunkedStorage.chunkSize + 16))
+    let chunkOptions = compressedOptions.WithSecurity(MessagePackSetup.options.Security.WithMaximumDecompressedSize(ChunkedStorage.chunkSize + 16))
     let supported kind = List.contains kind ["SortableTests"; "SorterModelSet"; "SorterSetEval"; "SorterPoolSet"; "SorterPoolSummarySet"]
 
     // The envelope is [Version, Kind, binary Data]. Count its small header without
@@ -74,20 +74,24 @@ module internal DataCodec =
             Legacy (MessagePackSerializer.Serialize(dto, compressedOptions)), payloadLength dto
         | None -> Chunked (chunks.ToArray()), writer.Length
 
-    let private decodePayload kind rawLength (bytes: byte array) =
+    let legacyBytes kind rawLength (bytes: byte array) =
         if rawLength < 0L || rawLength > maxRawBytes then invalidOp "Invalid uncompressed data length."
         let options = compressedOptions.WithSecurity(MessagePackSetup.options.Security.WithMaximumDecompressedSize(int (min rawLength (int64 Int32.MaxValue))))
         let dto = MessagePackSerializer.Deserialize<sortopiaStorageDataDto>(ReadOnlyMemory<byte>(bytes), options)
         if isNull (box dto) || dto.Version <> 2 then invalidOp "Unsupported data payload schema."
         if dto.Kind <> kind || isNull dto.Data then invalidOp "Invalid data payload."
         if payloadLength dto <> int64 rawLength then invalidOp "Data payload length does not match its envelope."
+        dto.Data
+
+    let private decodePayload kind rawLength (bytes: byte array) =
+        let data = legacyBytes kind rawLength bytes
         match kind with
         | "SortableTests" ->
-            dto.Data |> MessagePackSetup.deserialize<sortableTestsDto> |> SortableTestsDto.toDomain |> sortopiaStorageData.SortableTests
-        | "SorterModelSet" -> dto.Data |> MessagePackSetup.deserialize<sorterModelSetDto> |> SorterModelSetDto.toDomain |> sortopiaStorageData.SorterModelSet
-        | "SorterSetEval" -> dto.Data |> MessagePackSetup.deserialize<sorterSetEvalDto> |> SorterSetEvalDto.toDomain |> sortopiaStorageData.SorterSetEval
-        | "SorterPoolSet" -> dto.Data |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain |> sortopiaStorageData.SorterPoolSet
-        | "SorterPoolSummarySet" -> dto.Data |> SorterPoolSummarySetCodec.decode |> sortopiaStorageData.SorterPoolSummarySet
+            data |> MessagePackSetup.deserialize<sortableTestsDto> |> SortableTestsDto.toDomain |> sortopiaStorageData.SortableTests
+        | "SorterModelSet" -> data |> MessagePackSetup.deserialize<sorterModelSetDto> |> SorterModelSetDto.toDomain |> sortopiaStorageData.SorterModelSet
+        | "SorterSetEval" -> data |> MessagePackSetup.deserialize<sorterSetEvalDto> |> SorterSetEvalDto.toDomain |> sortopiaStorageData.SorterSetEval
+        | "SorterPoolSet" -> data |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain |> sortopiaStorageData.SorterPoolSet
+        | "SorterPoolSummarySet" -> data |> SorterPoolSummarySetCodec.decode |> sortopiaStorageData.SorterPoolSummarySet
         | _ -> invalidOp $"Unsupported stored data kind '{kind}'."
 
     // Large model graphs coexist with their DTOs and uncompressed buffers during

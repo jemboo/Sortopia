@@ -10,8 +10,9 @@ internal static class WorkspaceSourceContracts
 
     internal static sourceQueryContract Resolve(WorkspaceSourceProject? source, string kind, string text)
     {
-        var keys = source?.Settings.resultsDataTypes
-            .FirstOrDefault(output => output.dataType.kind == kind && output.dataType.value == text)?.queryParameterKeys ?? [];
-        return SourceContracts.resolve(keys);
+        var output = source?.Settings.resultsDataTypes
+            .FirstOrDefault(output => output.dataType.kind == kind && output.dataType.value == text);
+        return output is null ? SourceContracts.resolve([])
+            : ResultsSourceContracts.resolve(source!.Settings.resultsFunctionName, Sortopia.Runs.SortopiaDataType.create(kind, text), output.queryParameterKeys);
     }
 }

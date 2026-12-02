@@ -101,6 +101,7 @@ module RunParameterExecution =
         let setup = ResizeArray<runFunctionResult>()
         let setupSuffixStages = ResizeArray<int option>()
         let ids = ResizeArray<Guid<workItemId>>()
+        let verifiedInputs = Collections.Generic.HashSet<storedDataReference>()
         let mutable context = "Preparing run"
         let finish status error = report status (setup.ToArray()) [||] error
         try
@@ -134,25 +135,32 @@ module RunParameterExecution =
                     token.ThrowIfCancellationRequested()
                     context <- $"Setup set {i + 1} · {settings.FunctionName}"
                     notify progress context (int64 i) (int64 setupCount + resultsCount)
-                    let host = factory.ForSetup parameters[i]
-                    definition.Execute host sources
-                    let suffixStages =
-                        if definition.ParametersFromSources then
-                            let output = host.Outputs.Output (sortopiaDataType.SorterModelSet "")
-                            match host.Database.Load(host.Database.Find output) with
-                            | sortopiaStorageData.SorterModelSet models ->
-                                models.SorterModels |> Array.map (function
-                                    | Sortopia.Models.Sorting.sorterModel.Simple model -> Some model
-                                    | Sortopia.Models.Sorting.sorterModel.SimpleR model -> Some model.Model
-                                    | Sortopia.Models.Sorting.sorterModel.SimpleS model -> Some model.Model
-                                    | _ -> None)
-                                |> Array.map (Option.map (SimpleSorterModel.getStageLength >> int))
-                                |> Array.distinct |> function [| Some stages |] -> Some stages | _ -> None
-                            | _ -> invalidOp "Expected copied sorter models."
-                        else FunctionDefinition.tryPreviewValue "SuffixStages" definition parameters[i] |> Option.bind ParameterValue.tryGet<int>
+                    let stored, suffixStages =
+                        if settings.FunctionName = SetupFunctionNames.poolSource then
+                            let stored = factory.PreparePoolSource parameters[i]
+                            for output in stored do verifiedInputs.Add output.Reference |> ignore
+                            stored, None
+                        else
+                            let host = factory.ForSetup parameters[i]
+                            definition.Execute host sources
+                            let suffixStages =
+                                if definition.ParametersFromSources && List.contains (sortopiaDataType.SorterModelSet "") definition.SortopiaDataTypes then
+                                    let output = host.Outputs.Output (sortopiaDataType.SorterModelSet "")
+                                    match host.Database.Load(host.Database.Find output) with
+                                    | sortopiaStorageData.SorterModelSet models ->
+                                        models.SorterModels |> Array.map (function
+                                            | Sortopia.Models.Sorting.sorterModel.Simple model -> Some model
+                                            | Sortopia.Models.Sorting.sorterModel.SimpleR model -> Some model.Model
+                                            | Sortopia.Models.Sorting.sorterModel.SimpleS model -> Some model.Model
+                                            | _ -> None)
+                                        |> Array.map (Option.map (SimpleSorterModel.getStageLength >> int))
+                                        |> Array.distinct |> function [| Some stages |] -> Some stages | _ -> None
+                                    | _ -> invalidOp "Expected copied sorter models."
+                                else FunctionDefinition.tryPreviewValue "SuffixStages" definition parameters[i] |> Option.bind ParameterValue.tryGet<int>
+                            host.Outputs.Stored, suffixStages
                     setupSuffixStages.Add suffixStages
                     setup.Add { Phase = runExecutionPhase.Setup; FunctionName = string settings.FunctionName
-                                SetupSetNumber = None; SetNumber = i + 1; Parameters = parameters[i]; StoredOutputs = host.Outputs.Stored }
+                                SetupSetNumber = None; SetNumber = i + 1; Parameters = parameters[i]; StoredOutputs = stored }
             | None, None ->
                 token.ThrowIfCancellationRequested()
                 beforeWrite ()
@@ -164,7 +172,7 @@ module RunParameterExecution =
                                          |> List.filter (fun reference -> List.contains reference.DataType resultsDefinition.SourceDataTypes),
                     setupSuffixStages[i]) |> Seq.toArray
             context <- "Verifying project-local setup data"
-            verifyInputs projectFolder value.ParentProjectId (batches |> Seq.collect (fun (_, inputs, _) -> inputs)) token
+            verifyInputs projectFolder value.ParentProjectId (batches |> Seq.collect (fun (_, inputs, _) -> inputs) |> Seq.filter (verifiedInputs.Contains >> not)) token
             for setupNumber, inputs, setupStages in batches do
                 for i = 0 to sets.Results.Length - 1 do
                     token.ThrowIfCancellationRequested()
@@ -275,9 +283,12 @@ module RunParameterExecution =
                         estimates[item.Id] <- max generationEstimate (max (max (64L * 1024L * 1024L) (raw * 3L)) (ExecutionTuning.populationReservationBytes item.Parameters))
                     let references = item.SetupInputs |> List.filter checkedInputs.Add
                     for reference in references do
-                        let value = (store.Load(reference, token) |> HostStorage.require).Value
-                        if Set.contains reference sharedReferences then
-                            preparedInputs <- Map.add reference value preparedInputs
+                        if reference.DataType.IsSorterPoolSet then
+                            database.ValidatePoolSource(reference, token)
+                        else
+                            let value = (store.Load(reference, token) |> HostStorage.require).Value
+                            if Set.contains reference sharedReferences then
+                                preparedInputs <- Map.add reference value preparedInputs
                 item, plan
             let items = workItems |> Array.map (fun item ->
                 currentItem <- Some item.Id
@@ -345,6 +356,7 @@ module RunParameterExecution =
                             | outputState.Invalid -> invalidOp inspection.Error
                             | outputState.Complete -> skip inspection
                             | _ ->
+                                use timing = RunExecutionTiming.start folder item
                                 use allocation = cpu.Register()
                                 let inputs = item.SetupInputs |> List.map (fun reference -> { Reference = reference; Reused = true })
                                 let host = FileResultsHost.createWithPreparedInputs options.MaxWorkersPerFile folder item.ProjectId item.Results item.Parameters inputs preparedInputs item.Reporting item.Sgd token

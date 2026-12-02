@@ -9,8 +9,28 @@ namespace Sortopia.WPF.Tests;
 public sealed class SgdInitialSelectionTests
 {
     public static IEnumerable<object[]> SgdFunctions => ResultsFunctionCatalog.functions
-        .Where(entry => entry.Key.StartsWith("sorter-sgd.", StringComparison.Ordinal))
+        .Where(entry => entry.Key.StartsWith("sorter-sgd.standard.", StringComparison.Ordinal))
         .Select(entry => new object[] { entry.Key });
+
+    [Theory]
+    [InlineData("sorter-sgd.from-pools.msrs.simple")]
+    [InlineData("sorter-sgd.from-pools.msuf4.simple")]
+    public void Pool_seeded_defaults_use_whole_pool_selection_and_independent_evolution_settings(string function)
+    {
+        var editor = new WorkspaceTreeNode(WorkspaceEntityKind.Module, "Pools", family: hierarchyKind.Branch).Editor!;
+        editor.ResultsFunctionName = function;
+        editor.AddRequiredResultsDefaultsCommand.Execute(null);
+        Assert.DoesNotContain(editor.ResultsParameterDefaults, row => row.Key is "InitialSorterSelection" or "InitialSorterModelCount");
+        var selection = Assert.Single(editor.ResultsParameterDefaults, row => row.Key == "InitialPoolSelection");
+        Assert.True(selection.Value.IsPoolSelection);
+        Assert.Equal("Random", selection.Value.Selection.Mode);
+        selection.Value.Selection.Mode = "Best";
+        selection.Value.Selection.Aggregation = "BestMember";
+        Assert.Empty(editor.ResultsParameterDefaultsError);
+        Assert.Contains("aggregation=BestMember", selection.Value.Text);
+        Assert.Contains(editor.ResultsParameterDefaults, row => row.Key == "SorterEvalMeasure");
+        Assert.Equal(function.Contains("msuf4"), editor.ResultsParameterDefaults.Any(row => row.Key == "SeedModificationRate"));
+    }
 
     [Theory]
     [MemberData(nameof(SgdFunctions))]

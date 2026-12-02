@@ -27,6 +27,11 @@ module RunDataCleanup =
                 if item.ProjectId <> projectId then invalidOp $"Parameter file belongs to another project: {path}"
                 if Set.contains item.RunId removed then
                     deleted.Add path
+                    let timing = RunExecutionTiming.path folder item
+                    if File.Exists timing then
+                        check (Path.GetDirectoryName timing)
+                        check timing
+                        deleted.Add timing
                 else
                     for key in RunOutputFiles.keys item do references.Add key.Id |> ignore
                     if item.Sgd.IsSome then temporaryReferences.Add(RunOutputFiles.temporarySnapshotPath folder item) |> ignore

@@ -17,6 +17,10 @@ public sealed class WorkItemStatusRow(string path, runParameters? parameters, wo
     private string inspectionError = error;
     private string inspectionStatus = checking ? "Checking" : "";
     private int? generation;
+    private TimeSpan? elapsedTime;
+    public TimeSpan? ElapsedTime => elapsedTime;
+    public string ElapsedTimeText => elapsedTime is { } elapsed
+        ? $"{(long)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}" : "—";
     public int? TotalGenerations => GenerationTotal(parameters);
     public int? CompletedGenerations => generation;
     public string GenerationsText => TotalGenerations is { } total ? $"{(CompletedGenerations is { } completed ? completed.ToString("N0") : "—")} / {total:N0}" : "—";
@@ -65,6 +69,10 @@ public sealed class WorkItemStatusRow(string path, runParameters? parameters, wo
         if (generation == value) return;
         generation = value;
         NotifyInspection();
+    }
+    internal void SetElapsedTime(TimeSpan? value)
+    {
+        if (SetProperty(ref elapsedTime, value, nameof(ElapsedTime))) OnPropertyChanged(nameof(ElapsedTimeText));
     }
     internal void SetSnapshotControls(runParameters saved)
     {
@@ -330,16 +338,19 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
                 {
                     var item = RunParameterFiles.loadFile(row.Path);
                     var generation = RunOutputFiles.completedGeneration(project, item, token);
+                    var elapsed = RunExecutionTiming.tryRead(project, item);
                     // Intermediate progress needs only snapshot headers. Verify outputs when a file may be complete.
                     var inspection = item.Sgd is null || recheckOutputs || previousTarget != Sortopia.Runs.SgdRun.target(item.Sgd.Value)
                         || generation?.Value == Sortopia.Runs.SgdRun.target(item.Sgd.Value)
                         ? cache.InspectIntegrity(row.Path, token) : null;
-                    return (Item: item, Generation: generation is null ? (int?)null : generation.Value, Inspection: inspection);
+                    return (Item: item, Generation: generation is null ? (int?)null : generation.Value, Inspection: inspection,
+                        Elapsed: elapsed is null ? (TimeSpan?)null : elapsed.Value);
                 }, token);
                 token.ThrowIfCancellationRequested();
                 row.SetSnapshotControls(update.Item);
                 if (update.Inspection is not null) row.UpdateInspection(update.Inspection);
                 row.SetSnapshotGeneration(update.Generation);
+                row.SetElapsedTime(update.Elapsed);
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception e) { row.UpdateInspection(null, e.GetBaseException().Message); }
@@ -405,8 +416,10 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception e) { error = e.GetBaseException().Message; }
-                return new WorkItemStatusRow(file, parameters, null, error, checking: parameters is not null && error.Length == 0)
+                var row = new WorkItemStatusRow(file, parameters, null, error, checking: parameters is not null && error.Length == 0)
                     { InheritedSetupQueryValues = setup.Values, InheritedSetupQueryDetails = setup.Details, SetupQueries = setup.Queries };
+                if (parameters is not null) row.SetElapsedTime(RunExecutionTiming.tryRead(RunParameterFiles.projectFolder(path), parameters)?.Value);
+                return row;
             }).ToArray();
         }, token);
         token.ThrowIfCancellationRequested();

@@ -260,6 +260,55 @@ Version-4 SGD parameter files freeze SnapshotInterval and the summary schedule. 
 
 To extend a run, increase SnapshotCount, save, update progress and execute its parameter files in a terminal. Execution restores the newest usable temporary or retained checkpoint with complete preceding snapshots and summary batches, then continues using the saved population state and absolute generation numbers. Pending summaries are restored with a temporary snapshot so interrupted reporting intervals produce the same reports as uninterrupted execution. Missing earlier reporting files cause replay from an earlier retained checkpoint; damaged snapshots are reported instead of overwritten. Cancellation preserves published checkpoints. Tests compare snapshot and summary bytes against uninterrupted Random and Best runs. Pool expansion/cycling, SOSS and append/condense remain outside this fixed-pool workflow. To execute a run prepared with an earlier SGD function version, regenerate its parameter files with the current function and snapshot controls.
 
+### Evolution from saved pools
+
+Use `sorter-pool.source` as the setup function and either
+`sorter-sgd.from-pools.msrs.simple` or `sorter-sgd.from-pools.msuf4.simple` as the
+results function. Select a source project for `SorterPoolSet` and the project
+providing its exact `SortableTests`. Setup exposes all source evolution parameters,
+plus the source `SnapshotInterval` and `GenerationCurrent`. The selected generation
+must already be a saved permanent snapshot. Missing or ambiguous snapshots are
+reported; the source is never silently switched to its latest generation.
+
+Generating run parameters copies both inputs locally and freezes their references.
+The prepared project can execute independently of the original workspace, and later
+extensions of the source run do not change these inputs.
+
+File-backed pool preparation validates one pool at a time and copies the saved
+payload directly. Chunked snapshots therefore do not require the entire population
+to coexist in memory during setup. Cached copies receive the same pool validation
+and are checked against the source; checksum, test identity, width and generation
+checks still apply before parameter files are published.
+
+Execution also validates source pools incrementally. Selection retains compact
+pool IDs and scores, then loads only the chosen pools for evolution. Random and
+Best ordering is identical to full-population selection; unselected models and
+source genealogy are not retained in the execution preparation cache.
+
+`SorterPoolCount` specifies the number of whole pools to select, without replacement.
+`InitialPoolSelection` has a structured Random/Best editor and these text forms:
+
+- `Random(rng=SplitMix64, seed=42)` (also supports LCG and Net).
+- `Best(aggregation=Mean, measure=CeLen(fUnsorted=false, fRefl=false))`.
+- `Best(aggregation=BestMember, measure=CeLen(fUnsorted=false, fRefl=false))`.
+
+Random selection is reproducible and independent of source pool ordering. Best
+applies the measure's filters to members, ranks each eligible pool by its mean or
+best eligible member score (lower is better), and breaks ties by pool ID. Pools
+without eligible members are excluded. All members of selected pools are retained,
+including those excluded from the ranking calculation. The requested count must
+not exceed the eligible source pools. `SorterCountPerPool` is the new evolution
+capacity and must accommodate every selected member.
+
+The new run starts at generation zero, preserving models, evaluations, per-pool
+comparator cutoffs, pool/member IDs and mutation cursors. Birthdays become zero;
+parent links and genealogy start a new local ancestry interval. The frozen source
+dependency identifies the original snapshot, and generation-zero pool/member IDs
+identify the original members. The new run's mutation settings, including
+`MutationMod`, apply from this boundary. It has no `InitialSorterModelCount` or
+`InitialSorterSelection` parameter. Snapshot controls, summaries, cancellation,
+resume and SnapshotCount extensions operate on the new run's generation count.
+
 ### Export sorter evaluation reports
 
 On **Results execution**, choose a run filter, **Check all**, then **Export CSV reports** to aggregate an entire sweep. Checking individual rows exports just those combinations; **All runs** can combine multiple saved runs in the project. Completed branch parameter files with `SorterSetEval` or `SorterPoolSet` outputs are supported, including `sorter-eval.evaluate` and the MSUF4/MSRS Standard SGD functions. CSV files are written directly into the project's `data/results/reports` folder with stable names. SGD runs export only **EvolutionSummary.csv**; ordinary sorter evaluations export **Summary.csv** and **Details.csv**. Re-exporting replaces the previous selected export and removes obsolete generated report files, including **Snapshots.csv**, while preserving unrelated files. The export reads saved invocations, exact setup query headers and validated database results. It never generates models, runs setup, evaluates sorters, changes a cache identity, or reads current draft settings. Copied projects work without the original workspace or source projects.

@@ -192,6 +192,9 @@ module StandardSgd =
                                                          || pool.Members |> Array.exists (fun memberValue -> memberValue.MutationMod <> settings.MutationMod)) then
             invalidArg "snapshot" "The checkpoint does not match this run's target, tests or pool settings."
         for pool in snapshot.Pools do
+            if pool.Members |> Array.exists (fun memberValue ->
+                int64 memberValue.MutationIndex + int64 (settings.Generations - snapshot.Generation) * int64 settings.ChildrenPerParent > int64 Int32.MaxValue) then
+                invalidArg "settings" "The saved mutation cursor and remaining generations exceed the supported size."
             match pool.Genealogy with
             | Some genealogy when settings.TrackGenealogy && genealogy.MutatorId <> SorterModelMutator.getId mutator ->
                 invalidArg "mutator" "The checkpoint genealogy requires its original mutator configuration."
@@ -322,6 +325,22 @@ module StandardSgd =
 
     let runObservedPrepared observe options settings mutator initial tests =
         runObservedPreparedWithSnapshots Set.empty observe options settings mutator initial tests
+
+    /// Fork selected whole pools into this run's generation zero. Source identities
+    /// are retained as provenance; ancestry and birthdays belong to the new run.
+    let runObservedPoolsWithSnapshots snapshotGenerations observe (options: ParallelOptions) settings mutator (source: sorterPoolSet) tests =
+        SorterPoolSet.validate source |> ignore
+        options.CancellationToken.ThrowIfCancellationRequested()
+        if source.TestsId <> SortableTests.getId tests then invalidArg "tests" "Pool-seeded evolution requires the source snapshot's exact SortableTests."
+        let settings = { settings with InitialSorterModelCount = source.Pools |> Array.sumBy (fun pool -> pool.Members.Length) }
+        validateSettings settings
+        let pools = source.Pools |> Array.map (fun pool ->
+            if pool.Members.Length > settings.SortersPerPool then invalidArg "SorterCountPerPool" "Capacity must accommodate every member of each selected source pool."
+            let members = pool.Members |> Array.map (fun memberValue ->
+                { memberValue with Birthday = 0; ParentId = None; History = SorterPoolHistory.empty; MutationMod = settings.MutationMod })
+            { pool with Members = members; Genealogy = None }
+            |> (if settings.TrackGenealogy then SorterPoolGenealogy.start 0 source.TestsId mutator settings.MutationMod else id))
+        evolve snapshotGenerations observe options settings mutator { Generation = 0; TestsId = source.TestsId; Pools = pools } tests
 
     let runObservedWithSnapshots snapshotGenerations observe (options: ParallelOptions) settings mutator models tests =
         let evaluationTests = prepareTests options.CancellationToken tests
