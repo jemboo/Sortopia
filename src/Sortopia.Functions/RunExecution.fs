@@ -66,7 +66,7 @@ module RunExecution =
                     FunctionValidation.validate definition parameters[i]
             | _ -> ()
             let setupCount = sets.Setup |> Option.map Array.length |> Option.defaultValue 0
-            let resultsCount = int64 sets.Results.Length * (if setupFunction.IsSome then int64 setupCount else 1L)
+            let resultsCount = RunParameterSets.resultCount value sets
             if resultsCount > int64 Array.MaxLength then
                 invalidOp "The setup × results combination count is too large. Reduce the parameter spans."
             let total = int64 setupCount + resultsCount
@@ -92,9 +92,10 @@ module RunExecution =
                     invoke runExecutionPhase.Setup (UMX.untag value.SetupFunctionName.Value) None (i + 1) setupSets[i]
                         (fun () -> factory.ForSetup setupSets[i]) (fun host -> functionValue.Execute host sources) setup
                 for batch in setup do
-                    for i = 0 to sets.Results.Length - 1 do
+                    let matched = RunParameterSets.resultsForSetup value batch.Parameters sets.Results
+                    for i = 0 to matched.Length - 1 do
                         invoke runExecutionPhase.Results (UMX.untag value.ResultsFunctionName) (Some batch.SetNumber)
-                            (i + 1) sets.Results[i] (fun () -> factory.ForResults(sets.Results[i], batch.StoredOutputs)) resultsFunction.Execute results
+                            (i + 1) matched[i] (fun () -> factory.ForResults(matched[i], batch.StoredOutputs)) resultsFunction.Execute results
             | _ ->
                 for i = 0 to sets.Results.Length - 1 do
                     invoke runExecutionPhase.Results (UMX.untag value.ResultsFunctionName) None (i + 1) sets.Results[i]

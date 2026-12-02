@@ -150,7 +150,9 @@ module internal WorkspaceSavePlan =
                     // File transfers publish to a path, whereas folder transfers publish a subtree.
                     | Some transfer when File.Exists(transfer.Source) -> transfer.Destination
                     | Some transfer -> Path.GetFullPath(Path.Combine(transfer.Destination, Path.GetRelativePath(transfer.Source, sourcePath)))
-            if not (pathComparer.Equals(path, originalPath) && not (isNull original) && equalBytes original bytes) then
+            let unchanged = not (isNull original) && (equalBytes original bytes || (kind = "run" &&
+                                equalBytes (MessagePackSetup.serialize (MessagePackSetup.deserialize<runDto> original)) bytes))
+            if not (pathComparer.Equals(path, originalPath) && unchanged) then
                 writes.Add({ Path = path; Content = bytes; OriginalPath = originalPath; Original = original })
         let addProject inheritedFrom (value: ProjectDocument) folder depth =
             checkDepth depth

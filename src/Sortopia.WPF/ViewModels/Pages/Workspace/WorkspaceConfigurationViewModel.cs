@@ -14,13 +14,19 @@ public abstract class WorkspaceFormItem : ViewModelBase
     internal event Action? Changed;
     protected void NotifyChanged() => Changed?.Invoke();
     internal static void Watch<T>(ObservableCollection<T> items, Action changed, Action? collectionChanged = null) where T : WorkspaceFormItem
+        => Watch(items, _ => changed(), collectionChanged ?? changed);
+    internal static void Watch<T>(ObservableCollection<T> items, Action<T> changed, Action collectionChanged) where T : WorkspaceFormItem
     {
-        var tracked = new HashSet<T>();
+        var tracked = new Dictionary<T, Action>();
         items.CollectionChanged += (_, _) =>
         {
-            foreach (var item in tracked.Where(item => !items.Contains(item)).ToArray()) { item.Changed -= changed; tracked.Remove(item); }
-            foreach (var item in items.Where(item => !tracked.Contains(item))) { item.Changed += changed; tracked.Add(item); }
-            (collectionChanged ?? changed)();
+            foreach (var item in tracked.Keys.Where(item => !items.Contains(item)).ToArray()) { item.Changed -= tracked[item]; tracked.Remove(item); }
+            foreach (var item in items.Where(item => !tracked.ContainsKey(item)))
+            {
+                Action handler = () => changed(item);
+                item.Changed += handler; tracked.Add(item, handler);
+            }
+            collectionChanged();
         };
     }
 }
@@ -53,13 +59,32 @@ public sealed class WorkspaceParameterSpan : WorkspaceFormItem
         RemoveCommand = new RelayCommand(() => { if (this.canEdit() && this.isRepair()) remove(this); }, () => this.canEdit() && this.isRepair());
         RefreshInherited();
     }
-    private void ValuesChanged() { RefreshInherited(); NotifyChanged(); }
+    private bool synchronizingValues;
+    private void ValuesChanged() { if (!synchronizingValues) { RefreshInherited(); NotifyChanged(); } }
     private void AddValue(string value) => Values.Add(new(value, () => ValueType, item => { if (canEdit()) Values.Remove(item); }, () => Key, canEdit, support));
+    internal bool SynchronizeValues(WorkspaceParameterSpan source)
+    {
+        var values = source.Values.Select(value => value.Text).ToArray();
+        if (Values.Select(value => value.Text).SequenceEqual(values, StringComparer.Ordinal)) return false;
+        // Keep existing editors alive and report the complete mirrored edit once.
+        synchronizingValues = true;
+        try
+        {
+            for (var i = 0; i < Math.Min(Values.Count, values.Length); i++) Values[i].LoadText(values[i]);
+            while (Values.Count > values.Length) Values.RemoveAt(Values.Count - 1);
+            while (Values.Count < values.Length) AddValue(values[Values.Count]);
+        }
+        finally { synchronizingValues = false; }
+        ValuesChanged();
+        return true;
+    }
     public bool IsRepair => isRepair();
     public string Key { get => key; internal set { if (SetProperty(ref key, value)) ValuesChanged(); } }
     public ObservableCollection<WorkspaceTypedValue> Values { get; } = [];
     public RelayCommand AddValueCommand { get; }
     public RelayCommand RemoveCommand { get; }
+    public WorkspaceParameterSpanLink? Link { get; internal set; }
+    public bool HasLinkControls => Link is not null;
     public string Error => issues is not null ? issues().FirstOrDefault()?.Message ?? Values.Select(value => value.Error).FirstOrDefault(error => error.Length > 0) ?? ""
         : defaultValue(Key) is not null ? $"‘{Key}’ already has a default. Remove this span or exclude the default on the project."
         : string.IsNullOrWhiteSpace(Key) ? "Enter a parameter key."
@@ -78,6 +103,7 @@ public sealed class WorkspaceParameterSpan : WorkspaceFormItem
     {
         foreach (var value in Values) value.RefreshType();
         AddValueCommand?.RaiseCanExecuteChanged(); RemoveCommand?.RaiseCanExecuteChanged();
+        Link?.Refresh();
         OnPropertyChanged("");
     }
     internal parameterSpanDto ToDto() => new() { keyName = Key, values = Values.Select(value => value.Text).ToArray(), valueType = (int)ValueType };
@@ -369,8 +395,8 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
         AddSetupParameterDefaultCommand = new RelayCommand(() => { SetupParameterDefaultsOverride.IsOverridden = true; AddDefault(SetupParameterDefaults, new() { keyName = "", valueType = 0, value = "" }); }, () => CanEditDefaults && IsBranch);
         AddRequiredResultsDefaultsCommand = new RelayCommand(() => AddRequiredDefaults(false), () => CanAddRequiredDefaults(false));
         AddRequiredSetupDefaultsCommand = new RelayCommand(() => AddRequiredDefaults(true), () => CanAddRequiredDefaults(true));
-        WorkspaceFormItem.Watch(ResultsParameters, () => SpanChanged(false), NotifyChanged);
-        WorkspaceFormItem.Watch(SetupParameters, () => SpanChanged(true), NotifyChanged);
+        WorkspaceFormItem.Watch(ResultsParameters, span => SpanChanged(false, span), NotifyChanged);
+        WorkspaceFormItem.Watch(SetupParameters, span => SpanChanged(true, span), NotifyChanged);
         RefreshInherited();
     }
     private WorkspaceConfigurationViewModel? Parent => parent();
@@ -565,8 +591,12 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     public bool HasInheritedSetupDefaults => InheritedSetupDefaults.Any();
     public string ParameterDefaultsPreviewTitle => IsReadOnly ? "Fixed parameter defaults" : IsRun ? "Inherited project defaults" : "Inherited defaults";
     private static string SetCount(IEnumerable<WorkspaceParameterSpan> spans) => spans.Aggregate(BigInteger.One, (count, span) => count * span.Values.Count).ToString("N0", CultureInfo.InvariantCulture);
-    public string ResultsParameterSetsSummary => $"{SetCount(ResultsParameters)} execution parameter set(s). Defaults stay fixed; span keys must be different from default keys.";
-    public string SetupParameterSetsSummary => $"{SetCount(SetupParameters)} setup parameter set(s). Defaults stay fixed; span keys must be different from default keys.";
+    private string[] linkedParameterKeys = [];
+    internal IReadOnlyList<string> LinkedParameterKeys => linkedParameterKeys;
+    private string LinkedParametersSummary => linkedParameterKeys.Length == 0 ? "" : $" Linked Setup ↔ Results: {string.Join(", ", linkedParameterKeys)}.";
+    public string ResultsParameterSetsSummary => $"{SetCount(ResultsParameters)} execution parameter set(s). Defaults stay fixed; span keys must be different from default keys."
+        + LinkedParametersSummary;
+    public string SetupParameterSetsSummary => $"{SetCount(SetupParameters)} setup parameter set(s). Defaults stay fixed; span keys must be different from default keys." + LinkedParametersSummary;
     public WorkspaceParameterSetsPreview ResultsParameterSetsPreview => !IsRun ? WorkspaceParameterSetsPreview.Empty
         : resultsPreview ??= WorkspaceParameterSetsPreview.Create(EffectiveOutputDefaults, ResultsParameters,
             FirstError(ResultsParameterDefaultsError, ResultsParametersError), PhaseVersionCurrent(false) ? ParameterSupport(false) : null);
@@ -675,13 +705,65 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
         local.MarkLocal(); NotifyChanged();
     }
     private void NotifyChanged() { if (!loading) { RefreshInherited(); Changed?.Invoke(); } }
-    private void SpanChanged(bool setup)
+    internal string SpanLinkUnavailableReason(bool setup, WorkspaceParameterSpan span)
+    {
+        if (!IsRun || !IsBranch || !ParameterSpans(setup).Contains(span)) return "Only Setup and Results spans in the same run can be linked.";
+        if (!IsEditable) return "These run parameters are read-only.";
+        if (linkedParameterKeys.Contains(span.Key, StringComparer.Ordinal)) return "";
+        var otherPhase = setup ? "Results" : "Setup";
+        var sameKey = ParameterSpans(setup).Where(row => row.Key == span.Key).ToArray();
+        var other = ParameterSpans(!setup).Where(row => row.Key == span.Key).ToArray();
+        if (other.Length == 0) return $"Add {span.Key} as a {otherPhase} span to link it.";
+        if (sameKey.Length != 1 || other.Length != 1 || span.IsRepair || other[0].IsRepair)
+            return "Resolve retained or duplicate spans before linking.";
+        if (other[0].ValueType != span.ValueType) return "Linked spans must have the same parameter type.";
+        if (span.Values.Count == 0 || span.Error.Length > 0) return "Enter valid values in this span before linking.";
+        var values = span.Values.Select(value => ParameterValue.parse(span.ValueType, value.Text)).ToHashSet();
+        return values.Count != span.Values.Count ? "Use unique values in this span before linking." : "";
+    }
+    internal void ToggleSpanLink(bool setup, WorkspaceParameterSpan span)
+    {
+        if (loading || SpanLinkUnavailableReason(setup, span).Length > 0) return;
+        if (linkedParameterKeys.Contains(span.Key, StringComparer.Ordinal))
+            linkedParameterKeys = linkedParameterKeys.Where(key => key != span.Key).ToArray();
+        else
+        {
+            var other = ParameterSpans(!setup).Single(row => row.Key == span.Key);
+            Quietly(() => other.SynchronizeValues(span));
+            linkedParameterKeys = [.. linkedParameterKeys, span.Key];
+        }
+        resultsPreview = setupPreview = null;
+        RefreshSpanPhase(false); RefreshSpanPhase(true);
+        OnPropertyChanged(nameof(LinkedParameterKeys));
+        OnPropertyChanged(nameof(ValidationError));
+        Changed?.Invoke();
+    }
+    private bool SynchronizeLinkedSpan(bool setup, WorkspaceParameterSpan source)
+    {
+        if (!IsEditable || !linkedParameterKeys.Contains(source.Key, StringComparer.Ordinal)) return false;
+        var sameKey = ParameterSpans(setup).Where(span => span.Key == source.Key).ToArray();
+        var other = ParameterSpans(!setup).Where(span => span.Key == source.Key).ToArray();
+        if (sameKey.Length != 1 || other.Length != 1 || other[0].ValueType != source.ValueType) return false;
+        var changed = false;
+        Quietly(() => changed = other[0].SynchronizeValues(source));
+        return changed;
+    }
+    private void SpanChanged(bool setup, WorkspaceParameterSpan source)
     {
         if (loading) return;
+        var linkedChanged = SynchronizeLinkedSpan(setup, source);
         // Editing run inputs cannot change inherited functions, defaults, or source choices.
-        // Keep their controls and the other phase's preview intact while updating live feedback.
-        if (setup) setupPreview = null; else resultsPreview = null;
+        // Invalidate both affected previews before notifying listeners of a linked edit.
+        if (setup || linkedChanged) setupPreview = null;
+        if (!setup || linkedChanged) resultsPreview = null;
         SynchronizeQuerySpans();
+        RefreshSpanPhase(setup);
+        if (linkedChanged) RefreshSpanPhase(!setup);
+        OnPropertyChanged(nameof(ValidationError));
+        Changed?.Invoke();
+    }
+    private void RefreshSpanPhase(bool setup)
+    {
         foreach (var span in ParameterSpans(setup)) span.RefreshInherited();
         var properties = setup ? new[] {
             nameof(SetupParametersError), nameof(SetupRequiredInputs), nameof(SetupFunctionParameters), nameof(SetupFunctionInputs),
@@ -693,8 +775,6 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
             nameof(ResultsQueryOutputs), nameof(ResultsProjectionNotice), nameof(DeclaredResultsParameters), nameof(RepairResultsParameters), nameof(HasResultsParameterRepairs)
         };
         foreach (var property in properties) OnPropertyChanged(property);
-        OnPropertyChanged(nameof(ValidationError));
-        Changed?.Invoke();
     }
     internal void RefreshInherited()
     {
@@ -719,6 +799,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
             () => Requirements(ReferenceEquals(rows, SetupParameters)), () => ParameterSupport(ReferenceEquals(rows, SetupParameters)),
             () => QueryKeys(ReferenceEquals(rows, SetupParameters)), () => IsEditable, () => span is not null && IsRepairSpan(rows, span), storedType,
             () => PhaseIssues(ReferenceEquals(rows, SetupParameters)).Where(issue => issue.Key == span!.Key));
+        if (IsRun && IsBranch) span.Link = new(this, span, ReferenceEquals(rows, SetupParameters));
         rows.Add(span);
     }
     // Raw draft input is also used when importing old files; the normal editor only edits values.
@@ -811,6 +892,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
         if (value.runKind != (IsBranch ? "branch" : "root")) throw new ArgumentException("A project can only contain runs of its own type.");
         Quietly(() =>
         {
+            linkedParameterKeys = value.linkedParameterKeys?.ToArray() ?? [];
             DescriptionOverride.Load(value.descriptionOverride);
             reportingEnabled = value.reporting is not null;
             snapshotInterval = (value.sgd?.Value.SnapshotInterval ?? SgdRun.defaults.SnapshotInterval).ToString();
@@ -882,6 +964,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
         schemaVersion = RunDtoSchema.version, id = id, parentProjectId = parentProjectId, runName = name, runKind = IsBranch ? "branch" : "root",
         descriptionOverride = DescriptionOverride.OverrideValue, resultsParameterSpans = ResultsParameters.Select(span => span.ToDto()).ToArray(),
         setupParameterSpans = IsBranch ? SetupParameters.Select(span => span.ToDto()).ToArray() : [],
+        linkedParameterKeys = linkedParameterKeys.ToArray(),
         reporting = ReportingEnabled ? Microsoft.FSharp.Core.FSharpOption<sgdReportingConfig>.Some(new(UsesSnapshotControls ? $"Constant({SnapshotControls().SnapshotInterval})" : SnapshotReporting.Schedule, SummaryReporting.Schedule)) : null,
         sgd = UsesSnapshotControls ? Microsoft.FSharp.Core.FSharpOption<sgdRunConfig>.Some(SnapshotControls()) : null
     };

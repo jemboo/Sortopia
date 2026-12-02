@@ -11,6 +11,7 @@
         <Geometry x:Key="NoParameterValueIcon">M12,5 A7,7 0 1 0 12,19 A7,7 0 1 0 12,5 Z</Geometry>
         <Geometry x:Key="FixedParameterValueIcon">M8,8 A4,4 0 1 0 8,16 A4,4 0 1 0 8,8 Z M12,12 H22 M18,12 V17 M21,12 V15</Geometry>
         <Geometry x:Key="ParameterSpanIcon">M5,4 H2 V20 H5 M19,4 H22 V20 H19 M7,12 H17 M8,9 V15 M12,9 V15 M16,9 V15</Geometry>
+        <Geometry x:Key="LinkedSpanIcon">M10,13 A5,5 0 0 0 17.54,13.54 L20.54,10.54 A5,5 0 0 0 13.46,3.46 L11.74,5.17 M14,11 A5,5 0 0 0 6.46,10.46 L3.46,13.46 A5,5 0 0 0 10.54,20.54 L12.25,18.83</Geometry>
         <DataTemplate x:Key="FunctionParameterValue">
             <Border x:Name="FunctionParameterBorder" BorderBrush="{DynamicResource Workspace.StrokeSubtle}" BorderThickness="0,0,0,1" Padding="0,8">
                 <Grid x:Name="FunctionParameterRow" AutomationProperties.Name="{Binding Name}" ToolTip="{Binding Hint}">
@@ -286,6 +287,34 @@
                         <TextBlock x:Name="ParameterKeyLabel" DockPanel.Dock="Left" Text="{Binding Key}" Foreground="{DynamicResource Workspace.TextPrimary}" FontWeight="SemiBold" VerticalAlignment="Center" ToolTip="{Binding DefaultHint}" />
                         <TextBlock Text="{Binding ValueHint}" Style="{StaticResource ParameterHint}" ToolTip="{Binding ValueHint}" />
                     </DockPanel>
+                    <StackPanel x:Name="ParameterLinkSection" Visibility="{Binding HasLinkControls, Converter={StaticResource VisibleWhen}}" Margin="0,0,0,6">
+                        <StackPanel DataContext="{Binding Link}">
+                            <WrapPanel>
+                                <Border x:Name="ParameterLinkBadge" Padding="7,4" CornerRadius="4" Margin="0,0,8,4" VerticalAlignment="Center"
+                                        Background="{DynamicResource Workspace.SurfaceRaised}" BorderBrush="{DynamicResource Workspace.StrokeSubtle}" BorderThickness="1">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Width="15" Height="15" Margin="0,0,6,0" Stretch="Uniform" Data="{StaticResource LinkedSpanIcon}" StrokeThickness="1.8"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center">
+                                            <Path.Style><Style TargetType="Path">
+                                                <Setter Property="Stroke" Value="{DynamicResource Workspace.TextSecondary}" />
+                                                <Style.Triggers><DataTrigger Binding="{Binding IsLinked}" Value="True"><Setter Property="Stroke" Value="{DynamicResource Workspace.Accent}" /></DataTrigger></Style.Triggers>
+                                            </Style></Path.Style>
+                                        </Path>
+                                        <TextBlock x:Name="ParameterLinkStatus" Text="{Binding Status}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                   AutomationProperties.Name="{Binding Status}">
+                                            <TextBlock.Style><Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource Workspace.TextSecondary}" />
+                                                <Style.Triggers><DataTrigger Binding="{Binding IsLinked}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" /></DataTrigger></Style.Triggers>
+                                            </Style></TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Border>
+                                <Button x:Name="ToggleParameterLinkButton" Content="{Binding ActionLabel}" Command="{Binding ToggleCommand}" Margin="0,0,0,4"
+                                        AutomationProperties.Name="{Binding ActionName}" ToolTip="{Binding Hint}" ToolTipService.ShowOnDisabled="True" />
+                            </WrapPanel>
+                            <TextBlock x:Name="ParameterLinkHint" Text="{Binding Hint}" TextWrapping="Wrap" Foreground="{DynamicResource Workspace.TextSecondary}" FontSize="12" />
+                        </StackPanel>
+                    </StackPanel>
                     <ItemsControl x:Name="ParameterValues" ItemsSource="{Binding Values}" ToolTip="{Binding TypeLabel}">
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate><DataTemplate>

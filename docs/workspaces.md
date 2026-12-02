@@ -280,6 +280,21 @@ to coexist in memory during setup. Cached copies receive the same pool validatio
 and are checked against the source; checksum, test identity, width and generation
 checks still apply before parameter files are published.
 
+Consolidated sweeps may explicitly match setup/results span keys. For example,
+matching `SorterCountPerPool` across sizes 4, 8, 16 and 32 with three selection
+modes produces twelve files. Matched spans must have the same unique typed values;
+unmatched runs retain the ordinary Cartesian product. The run editor preserves
+these matches and displays them in its parameter summary and file-count preview.
+Each branch-run span shows whether it is independent or linked to the other phase.
+Use **Link to Setup/Results** to copy that span's values to the matching span and
+link them. **Unlink** keeps both spans' current values and makes them independent.
+Linking requires matching names and types and valid, unique values on the chosen
+side. Read-only runs retain their linked indicators with the controls disabled.
+Editing values in either linked span immediately updates the other, including
+adding, removing, reordering, and temporarily invalid draft values. Both previews
+refresh together; loading a saved run preserves its values until an edit is made.
+Run schema 19 saves the matches; schema 18 remains readable without them.
+
 Execution also validates source pools incrementally. Selection retains compact
 pool IDs and scores, then loads only the chosen pools for evolution. Random and
 Best ordering is identical to full-population selection; unselected models and

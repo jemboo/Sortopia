@@ -7,6 +7,17 @@ type runParameterSets = {
 }
 
 module RunParameterSets =
+    let resultsForSetup (value: run) (setup: parameterSet) (results: parameterSet array) =
+        if List.isEmpty value.LinkedParameterKeys then results
+        else results |> Array.filter (fun result -> value.LinkedParameterKeys |> List.forall (fun key ->
+                setup.ParamMap[key].Value = result.ParamMap[key].Value))
+
+    let resultCount (value: run) (sets: runParameterSets) =
+        match sets.Setup with
+        | None -> int64 sets.Results.Length
+        | Some setup when List.isEmpty value.LinkedParameterKeys -> int64 setup.Length * int64 sets.Results.Length
+        | Some setup -> setup |> Array.sumBy (fun parameters -> int64 (resultsForSetup value parameters sets.Results).Length)
+
     /// Expand each function's defaults and spans independently, preserving typed bindings.
     /// Defaults and spans have disjoint keys; defaults appear in every combination.
     /// No spans produces one set containing the defaults, even when that set is empty.

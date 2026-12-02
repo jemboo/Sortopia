@@ -116,7 +116,7 @@ module RunParameterExecution =
             let resultsDefinition = ResultsFunctionCatalog.requireVersion value.ResultsFunctionName config.FunctionVersion
             FunctionConfiguration.validateResults config
             let setupCount = sets.Setup |> Option.map Array.length |> Option.defaultValue 0
-            let resultsCount = int64 sets.Results.Length * (if sets.Setup.IsSome then int64 setupCount else 1L)
+            let resultsCount = RunParameterSets.resultCount value sets
             if resultsCount = 0L || resultsCount > int64 Array.MaxLength then invalidOp "The run must generate a nonempty, supported number of results work items. Reduce the parameter spans if the product is too large."
             for parameters in sets.Results do
                 token.ThrowIfCancellationRequested()
@@ -174,16 +174,17 @@ module RunParameterExecution =
             context <- "Verifying project-local setup data"
             verifyInputs projectFolder value.ParentProjectId (batches |> Seq.collect (fun (_, inputs, _) -> inputs) |> Seq.filter (verifiedInputs.Contains >> not)) token
             for setupNumber, inputs, setupStages in batches do
-                for i = 0 to sets.Results.Length - 1 do
+                let results = match setupNumber with None -> sets.Results | Some number -> RunParameterSets.resultsForSetup value sets.Setup.Value[number - 1] sets.Results
+                for i = 0 to results.Length - 1 do
                     token.ThrowIfCancellationRequested()
                     context <- $"Saving results work item {ids.Count + 1}"
                     notify progress context (int64 setupCount + int64 ids.Count) (int64 setupCount + resultsCount)
                     let item = {
                         Id = UMX.tag Guid.Empty; ProjectId = value.ParentProjectId; RunId = value.Id
-                        Results = { config with ParameterDefaults = [] }; Parameters = sets.Results[i]
+                        Results = { config with ParameterDefaults = [] }; Parameters = results[i]
                         SetupInputs = inputs; SetNumber = i + 1; SetupSetNumber = setupNumber
                         SetupSuffixStages = setupStages
-                        ResultsSuffixStages = FunctionDefinition.tryPreviewValue "SuffixStages" resultsDefinition sets.Results[i] |> Option.bind ParameterValue.tryGet<int>
+                        ResultsSuffixStages = FunctionDefinition.tryPreviewValue "SuffixStages" resultsDefinition results[i] |> Option.bind ParameterValue.tryGet<int>
                         Reporting = value.Reporting; Sgd = value.Sgd }
                     planWorkItem item token |> ignore
                     ids.Add(RunParameterFiles.saveWorkItem projectFolder item token)

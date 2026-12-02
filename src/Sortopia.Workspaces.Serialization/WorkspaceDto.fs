@@ -8,8 +8,8 @@ open Sortopia.Workspaces
 open Sortopia.Core.Serialization
 
 module RunDtoSchema =
-    let version = 18
-    let supportsVersion value = value = version
+    let version = 19
+    let supportsVersion value = value = 18 || value = version
 
 [<CLIMutable>]
 type parameterSpanDto = { keyName: string; values: string array; valueType: Nullable<int> }
@@ -80,6 +80,7 @@ type runDto = {
     setupParameterSpans: parameterSpanDto array
     reporting: sgdReportingConfig option
     sgd: sgdRunConfig option
+    linkedParameterKeys: string array
 }
 module SortopiaDataTypeDto =
     let fromDomain (value: sortopiaDataType) : sortopiaDataTypeDto =
@@ -131,6 +132,7 @@ module RunDto =
           descriptionOverride = description |> Option.toObj
           reporting = value.Reporting
           sgd = value.Sgd
+          linkedParameterKeys = value.LinkedParameterKeys |> List.map string |> List.toArray
           resultsParameterSpans = value.ResultsParameterSpans |> List.map Contract.spanFrom |> List.toArray
           setupParameterSpans = setupSpans |> List.map Contract.spanFrom |> List.toArray }
     let readId (value: runDto) =
@@ -159,6 +161,7 @@ module RunDto =
             Id = id; RunName = UMX.tag value.runName; ParentProjectId = UMX.tag value.parentProjectId
             DescriptionOverride = description; ResultsParameterSpans = outputSpans; Reporting = reporting; Sgd = sgd
             SetupParameterSpans = if parent.Configuration.HasSetup then Some setupSpans else None }
+        let result = result |> Run.withLinkedParameterKeys (if isNull value.linkedParameterKeys then [] else value.linkedParameterKeys |> Array.map UMX.tag |> Array.toList)
         FunctionConfiguration.validateSavedRunInputs result
         result
 

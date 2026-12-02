@@ -35,6 +35,24 @@ public sealed partial class WorkspacePageViewModel
             var setup = editor.SetupParameterSetsPreview;
             if (results.Error.Length > 0 || Selected.IsBranch && setup.Error.Length > 0)
                 return "Preview unavailable until the parameter errors are corrected. Existing files can still be inspected.";
+            if (editor.LinkedParameterKeys.Count > 0)
+            {
+                var count = setup.TotalCount * results.TotalCount;
+                foreach (var key in editor.LinkedParameterKeys)
+                {
+                    var first = editor.SetupParameters.SingleOrDefault(span => span.Key == key);
+                    var second = editor.ResultsParameters.SingleOrDefault(span => span.Key == key);
+                    if (first is null || second is null || first.Values.Count == 0 || first.ValueType != second.ValueType
+                        || !first.Values.Select(value => Sortopia.Runs.ParameterValue.parse(first.ValueType, value.Text)).ToHashSet()
+                            .SetEquals(second.Values.Select(value => Sortopia.Runs.ParameterValue.parse(second.ValueType, value.Text))))
+                        return $"Matched parameter {key} needs the same values in setup and results.";
+                    if (first.Values.Select(value => Sortopia.Runs.ParameterValue.parse(first.ValueType, value.Text)).Distinct().Count() != first.Values.Count
+                        || second.Values.Select(value => Sortopia.Runs.ParameterValue.parse(second.ValueType, value.Text)).Distinct().Count() != second.Values.Count)
+                        return $"Matched parameter {key} needs unique typed values in setup and results.";
+                    count /= first.Values.Count;
+                }
+                return $"Preview: {count:N0} file combinations, matching setup and results on {string.Join(", ", editor.LinkedParameterKeys)}. No files are written by this preview.";
+            }
             return Selected.IsBranch ? $"Preview: {setup.TotalCount:N0} setup × {results.TotalCount:N0} results = {setup.TotalCount * results.TotalCount:N0} file combinations. No files are written by this preview."
                 : $"Preview: {results.TotalCount:N0} results parameter set(s). No files are written by this preview.";
         }

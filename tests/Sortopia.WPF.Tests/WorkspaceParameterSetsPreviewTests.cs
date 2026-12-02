@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Sortopia.WPF.Tests;
 
-public sealed class WorkspaceParameterSetsPreviewTests : IDisposable
+public sealed partial class WorkspaceParameterSetsPreviewTests : IDisposable
 {
     private readonly DirectoryInfo temporary = Directory.CreateTempSubdirectory("Sortopia-parameter-preview-");
     private string Root => Path.Combine(temporary.FullName, "Workspace");
@@ -115,6 +115,127 @@ public sealed class WorkspaceParameterSetsPreviewTests : IDisposable
         var generated = RunParameterSets.create(saved);
         Assert.Equal(generated.Results, results.Rows.Select(row => row.ParameterSet));
         if (branch) Assert.Equal(generated.Setup.Value, setup.Rows.Select(row => row.ParameterSet));
+    }
+
+    private (WorkspacePageViewModel Page, WorkspaceTreeNode Run) LinkedRun(bool linked = true)
+    {
+        var page = Open();
+        WorkspaceParameterInheritanceTests.Hierarchy(page, true);
+        var run = AddRun(page, true);
+        AddSpan(run, "Repl", false, "1", "2", "3", "4");
+        AddSpan(run, "Repl", true, "1", "2", "3", "4");
+        AddSpan(run, "ChannelCount", false, "4", "8", "16");
+        ConfigureExplicitInputs(run, false); ConfigureExplicitInputs(run, true);
+        var editor = run.Editor!;
+        var dto = editor.ToRunInputs(run.Id, run.Name, run.Parent!.Id);
+        dto.linkedParameterKeys = linked ? ["Repl"] : [];
+        editor.LoadRun(dto);
+        return (page, run);
+    }
+
+    [Fact]
+    public void Linked_spans_keep_their_pairing_and_preview_only_matching_combinations()
+    {
+        var (page, run) = LinkedRun();
+        var editor = run.Editor!;
+        Assert.Contains("12 file combinations", page.RunParameterPreviewSummary);
+        Assert.Equal(["Repl"], editor.ToRunInputs(run.Id, run.Name, run.Parent!.Id).linkedParameterKeys);
+        var span = editor.SetupParameters.Single(span => span.Key == "Repl");
+        span.Values[0].Text = "+001";
+        Assert.Contains("12 file combinations", page.RunParameterPreviewSummary);
+        span.Values[0].Text = "7";
+        Assert.Equal("7", editor.ResultsParameters.Single(span => span.Key == "Repl").Values[0].Text);
+        Assert.Contains("12 file combinations", page.RunParameterPreviewSummary);
+        span.Values[0].Text = "1";
+        span.AddValueCommand.Execute(null); span.Values.Last().Text = "1";
+        Assert.Contains("unique typed values", page.RunParameterPreviewSummary);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Linked_span_edits_sync_both_directions_and_survive_save_and_reopen(bool setup)
+    {
+        var (page, run) = LinkedRun();
+        var editor = run.Editor!;
+        var source = (setup ? editor.SetupParameters : editor.ResultsParameters).Single(span => span.Key == "Repl");
+        var target = (setup ? editor.ResultsParameters : editor.SetupParameters).Single(span => span.Key == "Repl");
+        var originalSourceRow = source.Values[0];
+        var originalTargetRow = target.Values[0];
+        var originalSetupPreview = editor.SetupParameterSetsPreview;
+        var originalResultsPreview = editor.ResultsParameterSetsPreview;
+        var changes = 0;
+        editor.Changed += () =>
+        {
+            changes++;
+            Assert.Equal(source.Values.Select(value => value.Text), target.Values.Select(value => value.Text));
+        };
+        source.Values[0].Text = "+007";
+        Assert.Equal(1, changes);
+        Assert.Same(originalSourceRow, source.Values[0]);
+        Assert.Same(originalTargetRow, target.Values[0]);
+        Assert.Equal("+007", target.Values[0].Text);
+        Assert.NotSame(originalSetupPreview, editor.SetupParameterSetsPreview);
+        Assert.NotSame(originalResultsPreview, editor.ResultsParameterSetsPreview);
+        Assert.Contains("12 file combinations", page.RunParameterPreviewSummary);
+
+        changes = 0;
+        source.AddValueCommand.Execute(null);
+        Assert.Equal(1, changes);
+        Assert.Equal("", target.Values.Last().Text);
+        Assert.NotEmpty(editor.SetupParameterSetsPreview.Error);
+        Assert.NotEmpty(editor.ResultsParameterSetsPreview.Error);
+        source.Values.Last().Text = "5";
+        Assert.Contains("15 file combinations", page.RunParameterPreviewSummary);
+        source.Values[1].RemoveCommand.Execute(null);
+        Assert.Contains("12 file combinations", page.RunParameterPreviewSummary);
+        source.Values.Move(0, source.Values.Count - 1);
+        Assert.Equal(source.Values.Select(value => value.Text), target.Values.Select(value => value.Text));
+        target.Values[0].Text = "invalid";
+        Assert.Equal("invalid", source.Values[0].Text);
+        Assert.NotEmpty(editor.SetupParameterSetsPreview.Error);
+        Assert.NotEmpty(editor.ResultsParameterSetsPreview.Error);
+        target.Values[0].Text = "6";
+        source.Values.Clear();
+        Assert.Empty(target.Values);
+        target.AddValueCommand.Execute(null); target.Values[0].Text = "9";
+        Assert.Equal("9", Assert.Single(source.Values).Text);
+        Assert.Contains("3 file combinations", page.RunParameterPreviewSummary);
+
+        await page.SaveWorkspaceAsync();
+        Assert.Empty(page.Error);
+        var reopened = Open();
+        var restored = reopened.Roots.Single().DescendantsAndSelf().Single(node => node.Id == run.Id).Editor!;
+        Assert.Equal(["Repl"], restored.LinkedParameterKeys);
+        Assert.Equal("9", restored.SetupParameters.Single(span => span.Key == "Repl").Values[0].Text);
+        Assert.Equal("9", restored.ResultsParameters.Single(span => span.Key == "Repl").Values[0].Text);
+        restored.ResultsParameters.Single(span => span.Key == "Repl").Values[0].Text = "10";
+        Assert.Equal("10", restored.SetupParameters.Single(span => span.Key == "Repl").Values[0].Text);
+        Assert.True(reopened.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public void Loading_linked_drafts_preserves_mismatches_and_detaches_old_rows_until_a_linked_edit_repairs_them()
+    {
+        var (page, run) = LinkedRun();
+        var editor = run.Editor!;
+        var old = editor.ResultsParameters.Single(span => span.Key == "Repl");
+        var dto = editor.ToRunInputs(run.Id, run.Name, run.Parent!.Id);
+        dto.setupParameterSpans.Single(span => span.keyName == "Repl").values = ["6", "7"];
+        editor.LoadRun(dto);
+        var source = editor.SetupParameters.Single(span => span.Key == "Repl");
+        var target = editor.ResultsParameters.Single(span => span.Key == "Repl");
+        Assert.Equal(["6", "7"], source.Values.Select(value => value.Text));
+        Assert.Equal(["1", "2", "3", "4"], target.Values.Select(value => value.Text));
+        old.Values[0].Text = "99";
+        var setupPreview = editor.SetupParameterSetsPreview;
+        editor.ResultsParameters.Single(span => span.Key == "ChannelCount").Values[0].Text = "12";
+        Assert.Same(setupPreview, editor.SetupParameterSetsPreview);
+        Assert.Equal(["6", "7"], source.Values.Select(value => value.Text));
+        Assert.Contains("same values", page.RunParameterPreviewSummary);
+        source.Values[0].Text = "8";
+        Assert.Equal(["8", "7"], target.Values.Select(value => value.Text));
+        Assert.Contains("6 file combinations", page.RunParameterPreviewSummary);
     }
 
     [Fact]

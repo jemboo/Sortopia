@@ -165,6 +165,7 @@ type run = private {
     parent: projectSnapshot
     config: runConfig
     sources: Map<sortopiaDataType, sourceProjectSnapshot>
+    linkedParameterKeys: string<paramKeyName> list
 } with
     member this.Parent = this.parent
     member this.ProjectName = this.parent.ProjectName
@@ -195,6 +196,7 @@ type run = private {
     member this.SetupDataTypes = this.Setup |> Option.map _.Outputs |> Option.defaultValue []
     member this.SourceProjectIds = this.Setup |> Option.map _.SourceProjectIds |> Option.defaultValue Map.empty
     member this.ResolvedSources = this.sources
+    member this.LinkedParameterKeys = this.linkedParameterKeys
 
 module Run =
     let create (parent: projectSnapshot) (config: runConfig) : run =
@@ -209,7 +211,21 @@ module Run =
         | None, None -> ()
         | Some setup, Some spans -> RunConfiguration.spans (setup.Outputs |> List.collect _.QueryParameterKeys) setup.ParameterDefaults spans
         | _ -> invalidArg "setupParameterSpans" "Run setup inputs must match the containing project's setup phase."
-        { parent = parent; config = config; sources = Map.empty }
+        { parent = parent; config = config; sources = Map.empty; linkedParameterKeys = [] }
+
+    /// Explicitly pair setup/results combinations on equal typed span values.
+    let withLinkedParameterKeys keys (value: run) =
+        if isNull (box keys) || List.distinct keys <> keys then invalidArg "keys" "Matched parameter keys must be unique."
+        for key in keys do
+            let find spans = spans |> List.tryFind (fun (span: parameterSpan) -> span.KeyName = key)
+            match value.SetupParameterSpans |> Option.bind find, find value.ResultsParameterSpans with
+            | Some setup, Some results when setup.ValueType = results.ValueType ->
+                let values (span: parameterSpan) = span.Values |> List.map (ParameterValue.parse span.ValueType) |> Set.ofList
+                if (values setup).Count <> setup.Values.Length || (values results).Count <> results.Values.Length then
+                    invalidArg "keys" $"Matched parameter '{key}' needs unique typed values in setup and results."
+                if values setup <> values results then invalidArg "keys" $"Matched parameter '{key}' needs the same values in setup and results."
+            | _ -> invalidArg "keys" $"Matched parameter '{key}' needs a span of the same type in setup and results."
+        { value with linkedParameterKeys = keys }
     let withNames projectName runName (value: run) =
         if projectName <> value.ProjectName then invalidArg "projectName" "A run's parent project name is fixed."
         RunConfiguration.identity value.Id projectName runName
