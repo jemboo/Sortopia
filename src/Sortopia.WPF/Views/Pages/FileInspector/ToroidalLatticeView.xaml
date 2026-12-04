@@ -6,18 +6,40 @@
  <Grid>
   <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
   <TextBlock Text="{Binding Summary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Summary}" FontSize="11" Margin="0,0,0,4" />
-  <DockPanel Grid.Row="1" Margin="0,0,0,4">
-   <Button DockPanel.Dock="Left" Content="Compare earlier" Command="{Binding LoadComparisonsCommand}" FontSize="11" Padding="6,2" MinHeight="24" Margin="0,0,6,0" ToolTip="Find earlier snapshots with the same evolution parameters and inputs" />
+  <StackPanel Grid.Row="1" Margin="0,0,0,4">
+  <DockPanel>
+   <Button DockPanel.Dock="Left" Content="Load earlier events" Command="{Binding LoadComparisonsCommand}" FontSize="11" Padding="6,2" MinHeight="24" Margin="0,0,6,0" ToolTip="Load recorded copies across earlier snapshot intervals from the same evolution" />
    <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelCommand}" Visibility="{Binding IsBusy, Converter={StaticResource VisibleWhen}}" FontSize="11" Padding="6,2" MinHeight="24" />
-   <ComboBox x:Name="ComparisonSelector" ItemsSource="{Binding Comparisons}" SelectedItem="{Binding Comparison}" DisplayMemberPath="Label" MinHeight="24" Padding="6,2" FontSize="11" AutomationProperties.Name="Earlier lattice generation" />
+   <ComboBox x:Name="ComparisonSelector" ItemsSource="{Binding Comparisons}" SelectedItem="{Binding Comparison}" DisplayMemberPath="Label" MinHeight="24" Padding="6,2" FontSize="11" AutomationProperties.Name="Migration history starting generation" />
   </DockPanel>
+  <ComboBox x:Name="MigrationGenerationSelector" ItemsSource="{Binding Generations}" SelectedItem="{Binding Generation}" DisplayMemberPath="Label" MinHeight="24" Padding="6,2" FontSize="11" Margin="0,4,0,0" AutomationProperties.Name="Recorded migration generation" />
+  <WrapPanel Margin="0,4,0,0">
+   <Button x:Name="PreviousGenerationButton" Content="Previous" Command="{Binding PreviousCommand}" FontSize="11" Padding="6,2" MinHeight="24" Margin="0,0,4,0" ToolTip="Pause and step to the previous recorded migration generation; from All, show the last" AutomationProperties.Name="Previous recorded migration generation" />
+   <Button x:Name="PlayPauseButton" Content="{Binding PlayPauseLabel}" Command="{Binding PlayPauseCommand}" FontSize="11" Padding="6,2" MinHeight="24" MinWidth="50" Margin="0,0,4,0" ToolTip="Play or pause recorded migration generations; restart from the beginning at the end" AutomationProperties.Name="Play or pause migration generations" />
+   <Button x:Name="NextGenerationButton" Content="Next" Command="{Binding NextCommand}" FontSize="11" Padding="6,2" MinHeight="24" Margin="0,0,8,0" ToolTip="Pause and step to the next recorded migration generation; from All, show the first" AutomationProperties.Name="Next recorded migration generation" />
+   <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
+    <TextBlock Text="Speed" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" />
+    <ComboBox x:Name="PlaybackSpeedSelector" ItemsSource="{Binding PlaybackSpeeds}" SelectedItem="{Binding PlaybackSpeed, Mode=TwoWay}" Width="68" MinHeight="24" Padding="6,2" FontSize="11" ToolTip="{Binding PlaybackSpeedDescription}" AutomationProperties.Name="Migration playback speed">
+     <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding StringFormat={}{0:0.##}×}" /></DataTemplate></ComboBox.ItemTemplate>
+    </ComboBox>
+   </StackPanel>
+   <TextBlock Text="{Binding PlaybackStatus}" ToolTip="{Binding PlaybackStatus}" FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
+  </WrapPanel>
+  </StackPanel>
   <controls:ToroidalLatticeDiagram x:Name="LatticeDiagram" Grid.Row="2" Model="{Binding}" MinHeight="85" AutomationProperties.Name="Pool lattice. Select a pool with the mouse or arrow keys. Opposite edges wrap." />
   <TextBlock Grid.Row="3" Text="{Binding SelectionSummary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectionSummary}" FontSize="11" Margin="0,4,0,0" />
-  <Expander x:Name="MigrationDetails" Grid.Row="4" Header="{Binding ArrivalSummary}" Foreground="{DynamicResource Workspace.TextPrimary}" FontSize="11" Margin="0,4,0,0" ToolTip="New member locations in this pool; double-click a row to inspect that member">
-   <DataGrid x:Name="ArrivalsGrid" ItemsSource="{Binding VisibleArrivals}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
-             SelectionMode="Single" Height="105" MouseDoubleClick="InspectArrival" KeyDown="ArrivalKeyDown" AutomationProperties.Name="New member locations and possible sources">
+  <Expander x:Name="MigrationDetails" Grid.Row="4" Header="{Binding TransferSummary}" Foreground="{DynamicResource Workspace.TextPrimary}" FontSize="11" Margin="0,4,0,0" ToolTip="Select a recorded copy to isolate its arrow; double-click to inspect the member if it still exists">
+   <DataGrid x:Name="TransfersGrid" ItemsSource="{Binding VisibleTransfers}" SelectedItem="{Binding SelectedTransfer}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+             SelectionMode="Single" Height="120" MouseDoubleClick="InspectTransfer" KeyDown="TransferKeyDown" AutomationProperties.Name="Recorded migration copies and selection outcomes">
     <DataGrid.RowStyle><Style TargetType="DataGridRow"><Setter Property="ToolTip" Value="{Binding Explanation}" /></Style></DataGrid.RowStyle>
-    <DataGrid.Columns><DataGridTextColumn Header="Member" Binding="{Binding Member}" Width="85" /><DataGridTextColumn Header="Possible earlier sources" Binding="{Binding From}" Width="*" /></DataGrid.Columns>
+    <DataGrid.Columns>
+     <DataGridTextColumn Header="Gen." Binding="{Binding Generation}" Width="50" />
+     <DataGridTextColumn Header="Member" Binding="{Binding Member}" Width="85" />
+     <DataGridTextColumn Header="From" Binding="{Binding From}" Width="115" />
+     <DataGridTextColumn Header="To" Binding="{Binding To}" Width="115" />
+     <DataGridTextColumn Header="Outcome" Binding="{Binding Outcome}" Width="90" />
+     <DataGridCheckBoxColumn Header="Already present" Binding="{Binding Event.AlreadyPresent, Mode=OneWay}" Width="110" />
+    </DataGrid.Columns>
    </DataGrid>
   </Expander>
   <StackPanel Grid.Row="5" Margin="0,3,0,0">

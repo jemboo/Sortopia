@@ -121,12 +121,12 @@ public sealed class ToroidalLatticeDiagram : FrameworkElement
             var center = Center(node);
             var fill = node.Id == model.SelectedPool?.Id ? Selected : neighborIds.Contains(node.Id) ? Neighbor : Normal;
             dc.DrawEllipse(fill, new Pen(Brushes.LightSlateGray, 1), center, radius, radius);
-            if (model.SelectedMemberId is { } member && node.MemberIds.Contains(member))
+            if ((model.SelectedTransfer?.MemberId ?? model.SelectedMemberId) is { } member && node.MemberIds.Contains(member))
                 dc.DrawEllipse(null, new Pen(Copy, 2), center, radius + 3, radius + 3);
             if (step >= 40)
             {
                 Text(dc, (node.Index + 1).ToString(), center + new Vector(0, -7), Brushes.White, 11);
-                Text(dc, $"{node.Count:N0} members", center + new Vector(0, radius + 5), Brushes.LightGray, 10);
+                if (step >= 65) Text(dc, $"{node.Count:N0} members", center + new Vector(0, radius + 5), Brushes.LightGray, 10);
             }
         }
         Text(dc, $"x: 0 … {model.Width - 1:N0}  ↔", new(bounds.Left + bounds.Width / 2, bounds.Bottom + 7), Brushes.LightSlateGray, 10);

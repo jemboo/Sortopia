@@ -96,6 +96,16 @@ public sealed partial class PreparedExecutionTests
         var final = RunOutputFiles.loadSnapshot(folder, item, 6, Token);
         Assert.Equal(initial.Lattice, final.Lattice);
         var snapshotPath = RunOutputFiles.snapshotPath(folder, item, 6);
+        Assert.NotNull(initial.MigrationLog);
+        Assert.Empty(initial.MigrationLog.Value.Events);
+        Assert.Equal(4, final.MigrationLog.Value.BaseGeneration);
+        Assert.Equal(16, final.MigrationLog.Value.Events.Length);
+        var events = FileInspection.loadPoolMigrationEvents(snapshotPath, final, 0, Token);
+        Assert.Equal(48, events.Length);
+        Assert.Equal(Enumerable.Range(1, 6), events.Select(e => e.Generation).Distinct());
+        Assert.All(events.GroupBy(e => e.Generation), group => Assert.Equal(8, group.Count()));
+        Assert.Equal(events, FileInspection.loadPoolMigrationEvents(RunOutputFiles.snapshotPath(baseline, item, 6),
+            RunOutputFiles.loadSnapshot(baseline, item, 6, Token), 0, Token));
         for (var poolIndex = 0; poolIndex < final.Pools.Length; poolIndex++)
         {
             Assert.Equal(2, final.Pools[poolIndex].Genealogy.Value.Version);
@@ -117,6 +127,7 @@ public sealed partial class PreparedExecutionTests
     {
         var name = msrs ? ResultsFunctionNames.toroidalMsrsSimpleSgd : ResultsFunctionNames.toroidalMsuf4SimpleSgd;
         var definition = ResultsFunctionCatalog.require(name);
+        Assert.Equal("2", definition.Version);
         Assert.True(definition.SupportsEvolutionReporting);
         Assert.DoesNotContain(definition.RequiredParameters, key => key.Name is "InitialPoolSelection" or "InitialSorterSelection" or "InitialSorterModelCount");
         var defaults = definition.ParameterSupport.Defaults.Invoke(new([], [], definition.RequiredParameters));

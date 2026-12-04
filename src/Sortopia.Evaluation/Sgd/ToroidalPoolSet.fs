@@ -7,6 +7,7 @@ open Sortopia.Core
 open Sortopia.Permutations
 open Sortopia.Sorting.Inputs
 open Sortopia.Models.Sorting
+open Sortopia.Evaluation
 
 /// Generation-zero pools laid out with the x coordinate advancing first.
 module ToroidalPoolSet =
@@ -18,24 +19,26 @@ module ToroidalPoolSet =
             invalidArg "lengths" "The lattice has too many sites to materialize its pools."
         int count
 
-    /// Assign every source model once, in SorterModels order, to pool index modulo
-    /// width * height. Evaluate members with the same CE limit as initial SGD pools.
-    let create (options: ParallelOptions) width height (models: sorterModelSet) tests =
+    let selectionCount width height membersPerPool =
+        let pools = poolCount width height
+        if membersPerPool < 1 then invalidArg "SorterCountPerPool" "Must be positive."
+        let count = int64 pools * int64 membersPerPool
+        if count > int64 Array.MaxLength then invalidArg "SorterCountPerPool" "The selected population is too large."
+        int count
+
+    let private prepareTests (options: ParallelOptions) (source: sorterModel array) tests =
         options.CancellationToken.ThrowIfCancellationRequested()
-        let count = poolCount width height
-        if models.Count < count then
-            invalidArg "models" "The source must contain at least one model per lattice site."
-        let source = models.SorterModels
-        let testsId = SortableTests.getId tests
         for model in source do
             if SorterModel.getChannelCount model <> SortableTests.getChannelCount tests then
                 invalidArg "models" "The models and tests must have the same channel count."
-        let evaluationTests = StandardSgd.prepareTests options.CancellationToken tests
-        let rawCeLength = int models.RawCeLength
-        let evaluations = StandardSgd.evaluateModels options evaluationTests rawCeLength source
+        StandardSgd.prepareTests options.CancellationToken tests
+
+    let private assemble (options: ParallelOptions) width height sourceId testsId rawCeLength
+                         (source: sorterModel array) (evaluations: sorterEval array) =
+        let count = poolCount width height
         let pools = Array.init count (fun poolIndex ->
             options.CancellationToken.ThrowIfCancellationRequested()
-            let poolId = GuidUtils.guidFromObjs [box "Sortopia.ToroidalPoolSet/pool/v1"; box models.Id; box testsId;
+            let poolId = GuidUtils.guidFromObjs [box "Sortopia.ToroidalPoolSet/pool/v1"; box sourceId; box testsId;
                                                 box width; box height; box poolIndex] |> UMX.tag
             let members = [| for index in poolIndex .. count .. source.Length - 1 do
                                  let model = source[index]
@@ -48,3 +51,31 @@ module ToroidalPoolSet =
             pool.Id, latticePoint.create [|index % width; index / width|]) |> Map.ofArray
         { Generation = 0; TestsId = testsId; Pools = pools; Lattice = None; MigrationLog = None }
         |> SorterPoolSet.withLattice [|width; height|] positions
+
+    /// Assign every source model once, in SorterModels order, to pool index modulo
+    /// width * height. Evaluate members with the same CE limit as initial SGD pools.
+    let create (options: ParallelOptions) width height (models: sorterModelSet) tests =
+        options.CancellationToken.ThrowIfCancellationRequested()
+        let count = poolCount width height
+        if models.Count < count then
+            invalidArg "models" "The source must contain at least one model per lattice site."
+        let source = models.SorterModels
+        let evaluationTests = prepareTests options source tests
+        let rawCeLength = int models.RawCeLength
+        let evaluations = StandardSgd.evaluateModels options evaluationTests rawCeLength source
+        assemble options width height models.Id (SortableTests.getId tests) rawCeLength source evaluations
+
+    /// Select exactly width * height * membersPerPool models, then distribute in
+    /// selection order (rank order for Best), using each selected model once.
+    let createSelected (options: ParallelOptions) width height membersPerPool selection (models: sorterModelSet) tests =
+        options.CancellationToken.ThrowIfCancellationRequested()
+        let count = selectionCount width height membersPerPool
+        if models.Count < count then invalidArg "models" $"Selection needs {count} models; the source contains {models.Count}."
+        let evaluationTests = prepareTests options models.SorterModels tests
+        let rawCeLength = int models.RawCeLength
+        let evaluate = StandardSgd.evaluateModels options evaluationTests rawCeLength
+        let selected, evaluations = InitialSorterSelection.select selection count models evaluate
+        let evaluations = evaluations |> Option.defaultWith (fun () -> evaluate selected)
+        let sourceId = GuidUtils.guidFromObjs [box "Sortopia.ToroidalPoolSet/selection/v1"; box models.Id;
+                                              box count; box (InitialSorterSelection.toString selection)]
+        assemble options width height sourceId (SortableTests.getId tests) rawCeLength selected evaluations

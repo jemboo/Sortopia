@@ -128,7 +128,7 @@ positions; the existing `select` function still returns just a pool array. A dir
 record update that changes the pool identities must update the mapping as well.
 The mapping is metadata and does not change mutation or selection behavior.
 
-Snapshot payload version 5 stores optional `Lattice` at MessagePack key 4.
+Snapshot payload versions 5 and 6 store optional `Lattice` at MessagePack key 4.
 The lattice DTO keeps dimension at key 0 and placements at key 1, and adds axis
 lengths at key 2. Each placement stores pool ID at key 0 and integer coordinates
 at key 1. Readers and writers validate positive lengths, matching dimensions,
@@ -171,6 +171,19 @@ existing pool-seeded evolution functions.
 For direct library use, call
 `ToroidalPoolSet.create parallelOptions width height models tests`.
 
+For a fixed population drawn from a larger source, use
+`sorter-pool-set.toroidal-2d.selected` with the same setup inputs. In addition to
+the dimensions it requires `SorterCountPerPool` (positive, default 8) and
+`InitialSorterSelection` (the existing Best or seeded Random policy). It selects
+exactly `width * height * SorterCountPerPool` models and assigns them round-robin
+in selection order; Best therefore distributes successive ranks across the grid.
+Best evaluates all candidates with the supplied tests and reuses the selected
+evaluations. Its score, success filter, and duplicate policy come from the saved
+selection value. Too few eligible models is an error. Each selected model appears
+once, every site has the requested size, and the source model set is unchanged.
+Pool IDs also include the selection policy and population size. The library entry
+point is `ToroidalPoolSet.createSelected parallelOptions width height membersPerPool selection models tests`.
+
 ## Toroidal migration evolution
 
 Choose the branch results function `sorter-sgd.toroidal.msuf4.simple` or
@@ -212,6 +225,51 @@ do not add mutation births. See [survivor genealogy](survivor-genealogy.md).
 The library entry points are `StandardSgd.runObservedMigratingPoolsWithSnapshots`
 and `StandardSgd.resumeObservedMigratingWithSnapshots`, taking
 `toroidalMigrationSettings` (`Interval` and `Count`) before the usual arguments.
+
+Both toroidal evolution functions now use **version 2**, recording every delivered
+export in `sorterPoolSet.MigrationLog`, independently of `TrackGenealogy`.
+Each `sorterPoolMigrationEvent` records the completed `Generation`, `SourcePoolId`,
+`DestinationPoolId`, `MemberId`, `AlreadyPresent` in the destination immediately
+before exchange, and `Retained` after destination survivor selection. Transfers
+are recorded before duplicate coalescing: two neighbors exporting the same member
+produce two events, and both report the survival of that logical member. Discarded
+copies and members later removed from all pools remain in the event history.
+Recording does not change ranking, mutation, selection, or random-number use.
+
+A log covers `(BaseGeneration, snapshot.Generation]`. A present empty log means
+the interval was recorded and had no copies; `None` means no event history was
+recorded. Runtime event lists are newest first and share immutable tails between
+observations. Permanent snapshots retain the completed interval; subsequent
+evolution starts a new log at that boundary. Temporary checkpoints preserve the
+pending interval. Resume and extension therefore retain events without duplicates
+or gaps, including with genealogy disabled. Forking a new run or selecting a
+subset of source pools clears the old run's log.
+
+Snapshot **version 6** adds optional `MigrationLog` at MessagePack key 5.
+The log stores base generation at key 0 and chronological events at key 1;
+event keys 0–5 store generation, source pool, destination pool, member, prior
+presence, and retained outcome. Reads, writes, and streamed copies validate event
+ranges, ordering, uniqueness, pool identities, and toroidal adjacency. Version-5
+snapshots remain readable with `MigrationLog = None`. Earlier files are never
+silently assigned inferred events. Library continuation from a legacy snapshot
+starts coverage at that snapshot's generation.
+
+`FileInspection.loadPoolMigrationEvents path snapshot fromGeneration token`
+loads chronological actual events through the selected snapshot, following exact
+saved query/dependency identities across interval anchors. Missing anchors or
+unrecorded intervals produce an error rather than partial history. The lattice
+viewer loads its current interval immediately and can load earlier intervals,
+filter by migration generation, and inspect source/destination/outcome rows.
+Play/pause and previous/next controls traverse recorded migration generations in
+chronological order, skipping generations without copies. Playback updates the
+arrows and event rows every 750 ms at the default 1× speed. The speed selector
+offers 0.25× through 4× and changes the interval while playback is running.
+Playback pauses at the end or for manual inspection.
+Pool contents and network previews always describe the selected snapshot.
+To record new history from an existing version-1 migration branch, select the
+version-2 function and regenerate run parameter files (create a new project
+version first if sealed). Existing version-1 results remain inspectable but have
+no actual migration event log.
 
 ## Verification
 

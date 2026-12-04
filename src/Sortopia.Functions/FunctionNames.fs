@@ -5,6 +5,7 @@ open Sortopia.Runs
 
 module ResultsFunctionNames =
     let toroidal2dSorterPools : string<resultsFunctionName> = UMX.tag "sorter-pool-set.toroidal-2d"
+    let selectedToroidal2dSorterPools : string<resultsFunctionName> = UMX.tag "sorter-pool-set.toroidal-2d.selected"
     let mergeSortableTests : string<resultsFunctionName> = UMX.tag "sortable-tests.merge"
     let prefixSortableTests : string<resultsFunctionName> = UMX.tag "sortable-tests.prefix"
     let sorterEval : string<resultsFunctionName> = UMX.tag "sorter-eval.evaluate"

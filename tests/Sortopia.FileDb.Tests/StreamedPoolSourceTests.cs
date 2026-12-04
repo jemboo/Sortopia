@@ -44,6 +44,42 @@ public sealed partial class PreparedExecutionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Streamed_migration_logs_are_preserved_validated_and_cleared_for_pool_selection(bool corrupt)
+    {
+        var original = PoolBranch(false, "Random(rng=LCG, seed=17)").Source;
+        var mapped = SorterPoolSet.withLattice([2, 1], MapModule.OfSeq(original.Pools.Select((pool, i) =>
+            Tuple.Create(pool.Id, latticePoint.create([i, 0])))), original);
+        var log = new sorterPoolMigrationLog(2, ListModule.OfSeq(new[] {
+            new sorterPoolMigrationEvent(3, mapped.Pools[0].Id, mapped.Pools[1].Id, mapped.Pools[0].Members[0].Id, false, false) }));
+        var pools = new sorterPoolSet(mapped.Generation, mapped.TestsId, mapped.Pools, mapped.Lattice, FSharpOption<sorterPoolMigrationLog>.Some(log));
+        var source = WritePoolSource(pools, 31);
+        var target = PoolDestination(source.Key.Reference);
+        if (corrupt)
+        {
+            var dto = SorterPoolSetDto.fromDomain(pools);
+            var e = dto.MigrationLog.Value.Events[0];
+            var badLog = new sorterPoolMigrationLogDto(2, [new(e.Generation, e.SourcePoolId, Guid.NewGuid(), e.MemberId, e.AlreadyPresent, e.Retained)]);
+            var bad = new sorterPoolSetDto(dto.Version, dto.Generation, dto.TestsId, dto.Pools, dto.Lattice, FSharpOption<sorterPoolMigrationLogDto>.Some(badLog));
+            var raw = MessagePackSetup.serialize(bad);
+            var chunks = raw.Chunk(31).Select(chunk => MessagePackSerializer.Serialize(chunk, DataCodec.chunkOptions, Token)).ToArray();
+            var payload = storedPayload.NewChunked(chunks);
+            var header = new dataEnvelopeDto(2, source.Header.ProjectId, source.Header.Id, source.Header.QueryId, false, "SorterPoolSet", "",
+                source.Header.QueryBytes, source.Header.IdentityBytes, DataCodec.compression(payload), raw.Length, ChunkedStorage.hash(chunks), []);
+            using (var stream = File.Create(source.Path)) DataEnvelope.write(stream, header, payload, Token);
+            Assert.Throws<ArgumentException>(() => target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference, pools.TestsId, 8, pools.Generation, Token));
+            Assert.Throws<ArgumentException>(() => source.Store.SelectPoolSource(source.Key.Reference, InitialPoolSelection.defaultValue, 1, Token));
+            return;
+        }
+        var copied = target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference, pools.TestsId, 8, pools.Generation, Token);
+        var restored = Sortopia.FileDb.FileInspection.loadPoolSnapshot(target.Store.GetPath(copied.Reference), Token);
+        Assert.Equal(pools.MigrationLog, restored.MigrationLog);
+        Assert.True(target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference, pools.TestsId, 8, pools.Generation, Token).Reused);
+        Assert.Null(source.Store.SelectPoolSource(source.Key.Reference, InitialPoolSelection.defaultValue, 1, Token).MigrationLog);
+    }
+
+    [Theory]
     [InlineData("Random(rng=LCG, seed=17)", 17)]
     [InlineData("Random(rng=Net, seed=42)", 1003)]
     [InlineData("Random(rng=SplitMix64, seed=42)", 16777216)]

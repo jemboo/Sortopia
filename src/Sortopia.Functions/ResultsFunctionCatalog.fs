@@ -8,6 +8,7 @@ module ResultsFunctionCatalog =
     let functions : Map<string<resultsFunctionName>, functionDefinition<resultsFunction>> =
         Map.ofList [
             ResultsFunctionNames.toroidal2dSorterPools, ToroidalPoolFunctions.toroidal2d
+            ResultsFunctionNames.selectedToroidal2dSorterPools, ToroidalPoolFunctions.selectedToroidal2d
             ResultsFunctionNames.mergeSortableTests, ResultsFunctions.mergeSortableTests
             ResultsFunctionNames.prefixSortableTests, ResultsFunctions.prefixSortableTests
             ResultsFunctionNames.sorterEval, ResultsFunctions.evaluateSorters

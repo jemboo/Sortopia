@@ -92,7 +92,9 @@ SGD continues to use replay version 1 and its original per-pool anchors. The fla
 birth table and DTO field layout are unchanged.
 
 The genealogy DTO keys introduced in snapshot version 3 remain unchanged in
-version 5, which includes an optional [toroidal pool lattice](evaluation.md#optional-pool-lattice). Saving validates and
+version 6, which includes an optional [toroidal pool lattice](evaluation.md#optional-pool-lattice)
+and a separate [actual migration event log](evaluation.md#toroidal-migration-evolution).
+Migration records do not add births or change genealogy replay. Saving validates and
 flattens the reachable histories into the same sorted roots and deduplicated,
 parent-before-child birth table. IDs are regenerated from the root, original
 mutator ID, and mutation indices. Loading rebuilds shared tails and releases the
@@ -174,7 +176,7 @@ The original `runObserved`, `runObservedPrepared`, and `resumeObserved` APIs rem
 available. They do not designate permanent boundaries, so their history remains
 anchored at the initial snapshot (or the existing anchor when resuming).
 
-Snapshot payload versions 3 through 5 include genealogy; version 2 remains readable
+Snapshot payload versions 3 through 6 include genealogy; version 2 remains readable
 with `Genealogy = None`. Direct library continuation from a legacy checkpoint begins
 new history at that checkpoint and cannot recover previously discarded ancestry.
 MSUF4 Standard SGD function version 9 and MSRS version 3 identify the configurable

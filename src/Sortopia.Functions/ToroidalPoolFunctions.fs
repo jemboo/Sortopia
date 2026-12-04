@@ -34,7 +34,7 @@ module ToroidalPoolFunctions =
                        Hint = "One pool per lattice site." }]
                 | _ -> [] }
 
-    let toroidal2d =
+    let private definition parameters support initialize =
         FunctionDefinition.results "1" parameters
             [{ DataType = poolsType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [modelsType; testsType] }] support
             (fun host ->
@@ -47,11 +47,46 @@ module ToroidalPoolFunctions =
                                 | sortopiaStorageData.SortableTests value -> value
                                 | _ -> invalidOp "Expected saved SortableTests."
                     let options = EvaluationScheduling.options host.EvaluationParallelism host.EvaluationBudget host.CancellationToken
-                    ToroidalPoolSet.create options (required widthKey host.Parameters) (required heightKey host.Parameters) models tests
+                    initialize options host.Parameters models tests
                     |> sortopiaStorageData.SorterPoolSet))
+
+    let toroidal2d =
+        definition parameters support (fun options values models tests ->
+            ToroidalPoolSet.create options (required widthKey values) (required heightKey values) models tests)
         |> FunctionDefinition.describe (
             "Create a generation-zero SorterPoolSet on a rectangular 2D torus from copied SorterModelSet and SortableTests inputs. " +
             "SorterPoolLatticeWidth and SorterPoolLatticeHeight set the axis lengths. Each site has one pool; x advances first. " +
             "In the source's model-ID order, assign model i to pool i modulo the number of sites, using each model exactly once. " +
             "Evaluate members using the source CE limit and compact V1 evaluations, with zero mutation cursors and no genealogy. " +
             "This initializer saves one result and does not run evolution or require snapshot controls.")
+
+    let selectedToroidal2d =
+        let countKey = ParamKeys.sorterCountPerPoolKey
+        let selectionKey = ParamKeys.initialSorterSelectionKey
+        let selectedParameters = parameters @ [ParamKey.describe countKey; ParamKey.describe selectionKey]
+        let selectedSupport =
+            { support with
+                Defaults = fun context ->
+                    ParameterDefaults.select context [ParameterBinding.create widthKey 2; ParameterBinding.create heightKey 2
+                                                      ParameterBinding.create countKey 8
+                                                      ParameterBinding.create selectionKey InitialSorterSelection.defaultValue]
+                EditorRules = support.EditorRules |> Map.add countKey.Name (snd (ParameterRules.minimum countKey 1))
+                CombinationError = fun defaults spans ->
+                    match support.CombinationError defaults spans with
+                    | error when error <> "" -> error
+                    | _ ->
+                        match inputValues widthKey defaults spans, inputValues heightKey defaults spans, inputValues countKey defaults spans with
+                        | [], _, _ | _, [], _ | _, _, [] -> ""
+                        | widths, heights, counts ->
+                            let pools = int64 (List.max widths) * int64 (List.max heights)
+                            if pools * int64 (List.max counts) > int64 Array.MaxLength then "The selected lattice population is too large." else ""
+                Guidance = fun _ _ ->
+                    "Select width * height * SorterCountPerPool source models using InitialSorterSelection. Assign each selected model once, round-robin in selection order; Best uses rank order." }
+        definition selectedParameters selectedSupport (fun options values models tests ->
+            ToroidalPoolSet.createSelected options (required widthKey values) (required heightKey values)
+                (required countKey values) (required selectionKey values) models tests)
+        |> FunctionDefinition.describe (
+            "Create a generation-zero 2D toroidal pool set with exactly SorterCountPerPool members at each site. " +
+            "Select the required number of source models using InitialSorterSelection (Best or seeded Random), " +
+            "then distribute them round-robin in selection order. Best ranks all candidates using the supplied tests " +
+            "and reuses their evaluations. Too few eligible models is an error. No evolution is performed.")

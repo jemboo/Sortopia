@@ -13,13 +13,17 @@ namespace Sortopia.FileDb.Tests;
 
 public sealed partial class PreparedExecutionTests
 {
-    [Fact]
-    public void Toroidal_pool_branch_runs_and_replays_without_evolution_controls()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Toroidal_pool_branch_runs_and_replays_without_evolution_controls(bool select)
     {
         var (world, _, _, original, _, _) = EvaluationCopyWorkspace(4);
-        var name = ResultsFunctionNames.toroidal2dSorterPools;
+        var name = select ? ResultsFunctionNames.selectedToroidal2dSorterPools : ResultsFunctionNames.toroidal2dSorterPools;
+        parameterBinding[] parameters = [ParameterBinding.create(ParamKeys.sorterPoolLatticeWidthKey, 2), ParameterBinding.create(ParamKeys.sorterPoolLatticeHeightKey, 1)];
+        if (select) parameters = [..parameters, ParameterBinding.create(ParamKeys.sorterCountPerPoolKey, 1), ParameterBinding.create(ParamKeys.initialSorterSelectionKey, InitialSorterSelection.defaultValue)];
         var consumer = Project("Toroidal", new("Toroidal pools", Results(name,
-            [ParameterBinding.create(ParamKeys.sorterPoolLatticeWidthKey, 2), ParameterBinding.create(ParamKeys.sorterPoolLatticeHeightKey, 1)]), original.Configuration().Setup),
+            parameters), original.Configuration().Setup),
             setup: [new() { keyName = "ChannelCount", values = ["4"] }]);
         var module = WorkspaceFixtures.InheritedModule(Guid.NewGuid(), "Toroidal", ModuleDefaults.configuration(true),
             ModuleOverridesDto.toDomain(hierarchyKind.Branch, new moduleOverridesDto { resultsFunctionName = name, setupFunctionName = SetupFunctionNames.evaluationSource }), [], [consumer]);
@@ -37,12 +41,21 @@ public sealed partial class PreparedExecutionTests
         ISortopiaDb store = new SortopiaFileDb(folder, consumer.Definition.id);
         var pools = Assert.IsType<sortopiaStorageData.SorterPoolSet>(store.Load(output.Reference, Token).ResultValue.Value).Item;
         Assert.Equal(new[] { 2, 1 }, pools.Lattice.Value.Lengths);
-        Assert.Equal(new[] { 2, 1 }, pools.Pools.Select(pool => pool.Members.Length));
+        Assert.Equal(select ? new[] { 1, 1 } : new[] { 2, 1 }, pools.Pools.Select(pool => pool.Members.Length));
         Assert.Equal(0, pools.Generation);
         var sourceOutput = Assert.Single(Assert.Single(report.Setup).StoredOutputs, item => item.Reference.DataType.IsSorterModelSet);
         var models = Assert.IsType<sortopiaStorageData.SorterModelSet>(store.Load(sourceOutput.Reference, Token).ResultValue.Value).Item.SorterModels;
-        Assert.Equal(new[] { models[0], models[2] }, pools.Pools[0].Members.Select(member => member.Model));
-        Assert.Equal(new[] { models[1] }, pools.Pools[1].Members.Select(member => member.Model));
+        if (select)
+        {
+            var chosen = pools.Pools.SelectMany(pool => pool.Members).Select(member => member.Model).ToArray();
+            Assert.Equal(2, chosen.Distinct().Count());
+            Assert.All(chosen, model => Assert.Contains(model, models));
+        }
+        else
+        {
+            Assert.Equal(new[] { models[0], models[2] }, pools.Pools[0].Members.Select(member => member.Model));
+            Assert.Equal(new[] { models[1] }, pools.Pools[1].Members.Select(member => member.Model));
+        }
 
         Completed(Prepare(world, consumer).Execution);
         var path = Assert.Single(Directory.GetFiles(Path.Combine(folder, "runParameters"), "*.msgpack"));
@@ -81,5 +94,22 @@ public sealed partial class PreparedExecutionTests
         var parameters = parameterSet.fromBindings([
             ParameterBinding.create(ParamKeys.sorterPoolLatticeWidthKey, width), ParameterBinding.create(ParamKeys.sorterPoolLatticeHeightKey, height)]);
         Assert.Throws<ArgumentException>(() => FunctionValidation.validate(ResultsFunctionCatalog.require(ResultsFunctionNames.toroidal2dSorterPools), parameters));
+    }
+
+    [Fact]
+    public void Selected_toroidal_pool_catalog_saves_selection_and_population_size_in_its_contract()
+    {
+        var definition = ResultsFunctionCatalog.require(ResultsFunctionNames.selectedToroidal2dSorterPools);
+        Assert.Equal(new[] { "SorterPoolLatticeWidth", "SorterPoolLatticeHeight", "SorterCountPerPool", "InitialSorterSelection" }, definition.RequiredParameters.Select(key => key.Name));
+        var defaults = definition.ParameterSupport.Defaults.Invoke(new([], [], definition.RequiredParameters));
+        FunctionValidation.validate(definition, parameterSet.fromBindings(defaults));
+        Assert.False(definition.SupportsEvolutionReporting);
+        Assert.Equal(definition.RequiredParameters.Select(key => key.Name), Assert.Single(definition.DataTypes).Value);
+        foreach (var size in new[] { 0, int.MaxValue })
+        {
+            var invalid = defaults.Where(binding => binding.KeyName != ParamKeys.sorterCountPerPoolKey.Name)
+                .Append(ParameterBinding.create(ParamKeys.sorterCountPerPoolKey, size));
+            Assert.Throws<ArgumentException>(() => FunctionValidation.validate(definition, parameterSet.fromBindings(ListModule.OfSeq(invalid))));
+        }
     }
 }

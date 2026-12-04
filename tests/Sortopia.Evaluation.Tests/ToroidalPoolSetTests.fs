@@ -106,3 +106,42 @@ module ToroidalPoolSetTests =
         cancellation.Cancel()
         let options = ParallelOptions(CancellationToken = cancellation.Token)
         Assert.Throws<OperationCanceledException>(fun () -> ToroidalPoolSet.create options 2 3 (models 6) (tests 4) |> ignore) |> ignore
+
+    [<Fact>]
+    let ``best selected population fills each site and preserves rank round robin order`` () =
+        let source, inputs = models 12, tests 4
+        let options = ParallelOptions(MaxDegreeOfParallelism = 1)
+        let selection = initialSorterSelection.Best(SorterEvalMeasure.stageBiasedFilterUnsorted, false)
+        let value = ToroidalPoolSet.createSelected options 2 2 2 selection source inputs
+        // Equal-scoring networks break ties by model ID, independently of source insertion order.
+        let expected = source.SorterModels |> Array.take 8
+        Assert.Equal(12, source.Count)
+        Assert.Equal<int>([|2; 2|], value.Lattice.Value.Lengths)
+        value.Pools |> Array.iteri (fun index pool ->
+            Assert.Equal<sorterModel>([|expected[index]; expected[index + 4]|], pool.Members |> Array.map _.Model)
+            Assert.All(pool.Members, fun memberValue -> Assert.Equal(0, int (SorterEval.getUnsortedCount memberValue.Evaluation))))
+        Assert.Equal(value, ToroidalPoolSet.createSelected options 2 2 2 selection source inputs)
+        let different = ToroidalPoolSet.createSelected options 2 2 1 selection source inputs
+        Assert.Empty(Set.intersect (value.Pools |> Seq.map _.Id |> Set.ofSeq) (different.Pools |> Seq.map _.Id |> Set.ofSeq))
+        let deduplicated = initialSorterSelection.Best(SorterEvalMeasure.stageBiasedFilterUnsorted, true)
+        Assert.Throws<ArgumentException>(fun () -> ToroidalPoolSet.createSelected options 2 2 2 deduplicated source inputs |> ignore) |> ignore
+
+    [<Fact>]
+    let ``random selection is reproducible and never duplicates or invents source models`` () =
+        let source, inputs = models 12, tests 4
+        let options = ParallelOptions(MaxDegreeOfParallelism = 1)
+        let selection = initialSorterSelection.Random(rngType.Smx, 42)
+        let value = ToroidalPoolSet.createSelected options 2 2 2 selection source inputs
+        let ids = value.Pools |> Array.collect _.Members |> Array.map (fun memberValue -> SorterModel.getId memberValue.Model)
+        Assert.Equal(8, (Array.distinct ids).Length)
+        Assert.All(ids, fun id -> Assert.Contains(id, source.SorterModels |> Array.map SorterModel.getId))
+        Assert.All(value.Pools, fun pool -> Assert.Equal(2, pool.Members.Length))
+        Assert.Equal(value, ToroidalPoolSet.createSelected options 2 2 2 selection source inputs)
+
+    [<Theory>]
+    [<InlineData(0)>]
+    [<InlineData(4)>]
+    [<InlineData(2147483647)>]
+    let ``invalid or unavailable selected population sizes are rejected`` size =
+        Assert.Throws<ArgumentException>(fun () ->
+            ToroidalPoolSet.createSelected (ParallelOptions()) 2 2 size InitialSorterSelection.defaultValue (models 12) (tests 4) |> ignore) |> ignore

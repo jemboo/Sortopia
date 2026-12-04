@@ -3,6 +3,7 @@ using Sortopia.Evaluation.Sgd;
 using Sortopia.FileDb;
 using Sortopia.WPF.Commands;
 using Sortopia.Workspaces.Persistence;
+using System.Windows.Threading;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
@@ -43,10 +44,14 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     private readonly string root, path;
     private CancellationTokenSource? request;
     private bool disposed;
+    private bool isPlaying;
+    private DispatcherTimer? playbackTimer;
+    private double playbackSpeed = 1;
     private LatticePoolNode? selectedPool;
     private Guid? selectedMemberId;
     private LatticeSnapshotChoice? comparison;
     private LatticeGenerationChoice? generation;
+    private int generationIndex;
     private LatticeTransfer? selectedTransfer;
     private string status = "", error = "";
     private IReadOnlyList<LatticeTransfer> transfers = [];
@@ -69,6 +74,9 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         SelectPoolCommand = new(value => { if (value is LatticePoolNode node && Nodes.Contains(node)) selectPool(node.Index); }, () => !disposed);
         LoadComparisonsCommand = new(() => PendingComparison = LoadComparisonsAsync(), () => !disposed && !IsBusy && HasRecordedHistory);
         CancelCommand = new(Cancel, () => IsBusy);
+        PreviousCommand = new(() => StepGeneration(-1), () => CanNavigate && GenerationIndex != 1);
+        NextCommand = new(() => StepGeneration(1), () => CanNavigate && GenerationIndex < Generations.Count - 1);
+        PlayPauseCommand = new(TogglePlayback, () => !disposed && !IsBusy && (IsPlaying || Generations.Count > 2));
         InspectTransferCommand = new(value =>
         {
             if (value is not LatticeTransfer transfer || !VisibleTransfers.Contains(transfer)) return;
@@ -97,6 +105,27 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public string Summary => $"{Width:N0} × {Height:N0} torus · {Nodes.Count:N0} occupied / {(long)Width * Height:N0} sites · snapshot {current.Generation:N0}";
     public string Legend => "Blue: selected · teal: neighbors · gold ring: selected member · arrows: recorded copies (counts include discarded copies). Opposite edges join.";
     public bool IsBusy => request is not null;
+    public bool IsPlaying => isPlaying;
+    public string PlayPauseLabel => IsPlaying ? "Pause" : "Play";
+    public IReadOnlyList<double> PlaybackSpeeds { get; } = Array.AsReadOnly<double>([0.25, 0.5, 1, 2, 4]);
+    public double PlaybackSpeed
+    {
+        get => playbackSpeed;
+        set
+        {
+            if (disposed || !PlaybackSpeeds.Contains(value) || !SetProperty(ref playbackSpeed, value)) return;
+            if (playbackTimer is not null) playbackTimer.Interval = PlaybackInterval;
+            OnPropertyChanged(nameof(PlaybackSpeedDescription));
+        }
+    }
+    private TimeSpan PlaybackInterval => TimeSpan.FromMilliseconds(750 / PlaybackSpeed);
+    public string PlaybackSpeedDescription => $"{PlaybackSpeed:0.##}× speed · {PlaybackInterval.TotalMilliseconds:0.#} ms per recorded migration generation";
+    private bool CanNavigate => !disposed && !IsBusy && Generations.Count > 1;
+    // Index zero is the combined view, never a playback frame.
+    private int GenerationIndex => generationIndex;
+    public string PlaybackStatus => Generations.Count <= 1 ? "No recorded migration generations to play."
+        : Generation?.Generation is { } g ? $"Generation {g:N0} · {GenerationIndex:N0} / {Generations.Count - 1:N0} recorded generations"
+        : $"All {Generations.Count - 1:N0} recorded migration generations";
     public string Status { get => status; private set => SetProperty(ref status, value); }
     public string Error { get => error; private set => SetProperty(ref error, value); }
     public IReadOnlyList<LatticeSnapshotChoice> Comparisons { get; private set; } = [];
@@ -110,7 +139,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public LatticePoolNode? SelectedPool
     {
         get => selectedPool;
-        private set { if (SetProperty(ref selectedPool, value)) RefreshSelection(); }
+        private set { if (SetProperty(ref selectedPool, value)) { Pause(); RefreshSelection(); } }
     }
     public Guid? SelectedMemberId { get => selectedMemberId; set => SetProperty(ref selectedMemberId, value); }
     public LatticeTransfer? SelectedTransfer
@@ -119,13 +148,19 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         set
         {
             if (value is not null && !VisibleTransfers.Contains(value) || !SetProperty(ref selectedTransfer, value)) return;
+            if (value is not null) Pause();
             RefreshRoutes();
         }
     }
     public LatticeGenerationChoice? Generation
     {
         get => generation;
-        set { if (value is not null && Generations.Contains(value) && SetProperty(ref generation, value)) RefreshSelection(); }
+        set
+        {
+            if (disposed || value is null || Equals(generation, value)) return;
+            for (var index = 0; index < Generations.Count; index++)
+                if (Equals(Generations[index], value)) { Pause(); SetGeneration(index); return; }
+        }
     }
     public LatticeSnapshotChoice? Comparison
     {
@@ -141,6 +176,57 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public RelayCommand InspectTransferCommand { get; }
     public RelayCommand LoadComparisonsCommand { get; }
     public RelayCommand CancelCommand { get; }
+    public RelayCommand PreviousCommand { get; }
+    public RelayCommand NextCommand { get; }
+    public RelayCommand PlayPauseCommand { get; }
+
+    private void SetGeneration(int index)
+    {
+        generationIndex = index;
+        if (SetProperty(ref generation, Generations[index], nameof(Generation))) RefreshSelection();
+        NotifyPlayback();
+    }
+    private void StepGeneration(int direction)
+    {
+        if (!CanNavigate) return;
+        Pause();
+        var index = GenerationIndex;
+        SetGeneration(index == 0 ? (direction > 0 ? 1 : Generations.Count - 1)
+            : Math.Clamp(index + direction, 1, Generations.Count - 1));
+    }
+    private void TogglePlayback()
+    {
+        if (IsPlaying) { Pause(); return; }
+        if (!CanNavigate || Generations.Count <= 2) return;
+        if (GenerationIndex <= 0 || GenerationIndex == Generations.Count - 1) SetGeneration(1);
+        // A manually selected transfer must not hide the other copies in the first frame.
+        SelectedTransfer = null;
+        if (playbackTimer is null)
+        {
+            playbackTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = PlaybackInterval };
+            playbackTimer.Tick += OnPlaybackTick;
+        }
+        isPlaying = true; NotifyPlayback(); playbackTimer.Start();
+    }
+    private void OnPlaybackTick(object? sender, EventArgs args) => AdvanceFrame();
+    internal void AdvanceFrame()
+    {
+        if (!IsPlaying || disposed) return;
+        if (!CanNavigate) { Pause(); return; }
+        if (GenerationIndex < Generations.Count - 1) SetGeneration(GenerationIndex + 1);
+        if (GenerationIndex == Generations.Count - 1) Pause();
+    }
+    public void Pause()
+    {
+        playbackTimer?.Stop();
+        if (!isPlaying) return;
+        isPlaying = false; NotifyPlayback();
+    }
+    private void NotifyPlayback()
+    {
+        OnPropertyChanged(nameof(IsPlaying)); OnPropertyChanged(nameof(PlayPauseLabel)); OnPropertyChanged(nameof(PlaybackStatus));
+        PreviousCommand.RaiseCanExecuteChanged(); NextCommand.RaiseCanExecuteChanged(); PlayPauseCommand.RaiseCanExecuteChanged();
+    }
     public void SelectPool(int index) => SelectedPool = Nodes.FirstOrDefault(n => n.Index == index);
     public LatticePoolNode? At(int x, int y) => positions.GetValueOrDefault(
         ((int)(((long)x % Width + Width) % Width), (int)(((long)y % Height + Height) % Height)));
@@ -166,18 +252,22 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     }
     private void SetEvents(sorterPoolMigrationEvent[] events, int fromGeneration)
     {
+        Pause();
         var nodes = Nodes.ToDictionary(n => n.Id);
         transfers = events.Select(e => new LatticeTransfer(e, nodes[e.SourcePoolId], nodes[e.DestinationPoolId])).ToArray();
         Generations = [new(null), ..events.Select(e => e.Generation).Distinct().Order().Select(g => new LatticeGenerationChoice(g))];
-        generation = Generations[0]; OnPropertyChanged(nameof(Generations)); OnPropertyChanged(nameof(Generation));
+        generationIndex = 0; generation = Generations[0]; OnPropertyChanged(nameof(Generations)); OnPropertyChanged(nameof(Generation));
         RefreshSelection();
+        NotifyPlayback();
         Status = $"Recorded generations ({fromGeneration:N0}, {current.Generation:N0}]: {events.Length:N0} copies; "
             + $"{events.Count(e => e.Retained):N0} retained, {events.Count(e => !e.Retained):N0} discarded at destination selection. Pool contents show the final snapshot.";
     }
     private void ClearEvents()
     {
-        transfers = []; Generations = []; generation = null;
+        Pause();
+        transfers = []; Generations = []; generation = null; generationIndex = 0;
         OnPropertyChanged(nameof(Generations)); OnPropertyChanged(nameof(Generation)); RefreshSelection();
+        NotifyPlayback();
     }
 
     public async Task LoadComparisonsAsync()
@@ -224,11 +314,16 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         catch (Exception e) { if (!pending.IsCancellationRequested && !disposed) { Error = e.GetBaseException().Message; Status = "Migration history unavailable. No partial or inferred paths are shown."; } }
         finally { if (ReferenceEquals(request, pending)) { request = null; NotifyBusy(); } }
     }
-    private void NotifyBusy() { OnPropertyChanged(nameof(IsBusy)); LoadComparisonsCommand.RaiseCanExecuteChanged(); CancelCommand.RaiseCanExecuteChanged(); }
+    private void NotifyBusy() { OnPropertyChanged(nameof(IsBusy)); LoadComparisonsCommand.RaiseCanExecuteChanged(); CancelCommand.RaiseCanExecuteChanged(); NotifyPlayback(); }
     public void Cancel()
     {
+        Pause();
         if (request is not null) Status = "History loading stopped. Choose Load earlier events to retry.";
         request?.Cancel(); request = null; NotifyBusy();
     }
-    public void Dispose() { disposed = true; Cancel(); InspectMember = null; ClearEvents(); }
+    public void Dispose()
+    {
+        disposed = true; Cancel(); InspectMember = null; ClearEvents();
+        if (playbackTimer is not null) { playbackTimer.Tick -= OnPlaybackTick; playbackTimer = null; }
+    }
 }

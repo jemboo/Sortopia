@@ -56,7 +56,11 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
         }
     }
     public bool HasLattice => Lattice is not null;
-    public bool ShowLattice { get => showLattice; set => SetProperty(ref showLattice, value && HasLattice); }
+    public bool ShowLattice
+    {
+        get => showLattice;
+        set { if (SetProperty(ref showLattice, value && HasLattice) && !showLattice) Lattice?.Pause(); }
+    }
     private sortableTests? evaluationTests;
     private IReadOnlyDictionary<Guid, sorterEval> memberEvaluations = new Dictionary<Guid, sorterEval>();
     private SnapshotPoolChoice? selectedPool;
