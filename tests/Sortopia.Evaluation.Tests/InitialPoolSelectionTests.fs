@@ -23,7 +23,7 @@ module InitialPoolSelectionTests =
             { Id = UMX.tag id; Model = model; Evaluation = evaluation; MutationIndex = 7; MutationMod = 0
               Birthday = 4; ParentId = None; History = SorterPoolHistory.empty })
         { Id = UMX.tag (guid name); RawCeLength = 50; Members = members; Genealogy = None }
-    let private source pools = { Generation = 5; TestsId = UMX.tag (guid "pool-tests"); Pools = pools }
+    let private source pools = { Generation = 5; TestsId = UMX.tag (guid "pool-tests"); Pools = pools; Lattice = None; MigrationLog = None }
 
     [<Theory>]
     [<InlineData("LCG")>]

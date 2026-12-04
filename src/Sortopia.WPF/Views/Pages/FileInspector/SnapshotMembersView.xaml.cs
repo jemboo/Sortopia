@@ -54,6 +54,7 @@ public partial class SnapshotMembersView : UserControl
         DetachSnapshot();
         model = current;
         if (model is null) return;
+        if (model.ShowLattice) OverviewRow.Height = new GridLength(Math.Max(520, OverviewRow.Height.Value));
         model.Zoom = layout.NetworkZoom;
         model.DisplayMode = layout.DisplayMode;
         model.RestoreViewerSelection(layout.SelectedPoolIndex, layout.SelectedTab, layout.SelectedMemberId, layout.SelectedAncestorId,
@@ -63,6 +64,8 @@ public partial class SnapshotMembersView : UserControl
 
     private void OnSnapshotChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(SnapshotMembersViewModel.ShowLattice) && model?.ShowLattice == true)
+            OverviewRow.Height = new GridLength(Math.Max(520, OverviewRow.Height.Value));
         if (model is null || model.IsRestoringSelection) return;
         switch (e.PropertyName)
         {

@@ -1,0 +1,29 @@
+<UserControl x:Class="Sortopia.WPF.Views.Pages.FileInspector.ToroidalLatticeView"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:controls="clr-namespace:Sortopia.WPF.Views.Shared.Controls"
+ Foreground="{DynamicResource Workspace.TextPrimary}" AutomationProperties.Name="Toroidal pool lattice">
+ <UserControl.Resources><BooleanToVisibilityConverter x:Key="VisibleWhen" /></UserControl.Resources>
+ <Grid>
+  <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+  <TextBlock Text="{Binding Summary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Summary}" FontSize="11" Margin="0,0,0,4" />
+  <DockPanel Grid.Row="1" Margin="0,0,0,4">
+   <Button DockPanel.Dock="Left" Content="Compare earlier" Command="{Binding LoadComparisonsCommand}" FontSize="11" Padding="6,2" MinHeight="24" Margin="0,0,6,0" ToolTip="Find earlier snapshots with the same evolution parameters and inputs" />
+   <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelCommand}" Visibility="{Binding IsBusy, Converter={StaticResource VisibleWhen}}" FontSize="11" Padding="6,2" MinHeight="24" />
+   <ComboBox x:Name="ComparisonSelector" ItemsSource="{Binding Comparisons}" SelectedItem="{Binding Comparison}" DisplayMemberPath="Label" MinHeight="24" Padding="6,2" FontSize="11" AutomationProperties.Name="Earlier lattice generation" />
+  </DockPanel>
+  <controls:ToroidalLatticeDiagram x:Name="LatticeDiagram" Grid.Row="2" Model="{Binding}" MinHeight="85" AutomationProperties.Name="Pool lattice. Select a pool with the mouse or arrow keys. Opposite edges wrap." />
+  <TextBlock Grid.Row="3" Text="{Binding SelectionSummary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectionSummary}" FontSize="11" Margin="0,4,0,0" />
+  <Expander x:Name="MigrationDetails" Grid.Row="4" Header="{Binding ArrivalSummary}" Foreground="{DynamicResource Workspace.TextPrimary}" FontSize="11" Margin="0,4,0,0" ToolTip="New member locations in this pool; double-click a row to inspect that member">
+   <DataGrid x:Name="ArrivalsGrid" ItemsSource="{Binding VisibleArrivals}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+             SelectionMode="Single" Height="105" MouseDoubleClick="InspectArrival" KeyDown="ArrivalKeyDown" AutomationProperties.Name="New member locations and possible sources">
+    <DataGrid.RowStyle><Style TargetType="DataGridRow"><Setter Property="ToolTip" Value="{Binding Explanation}" /></Style></DataGrid.RowStyle>
+    <DataGrid.Columns><DataGridTextColumn Header="Member" Binding="{Binding Member}" Width="85" /><DataGridTextColumn Header="Possible earlier sources" Binding="{Binding From}" Width="*" /></DataGrid.Columns>
+   </DataGrid>
+  </Expander>
+  <StackPanel Grid.Row="5" Margin="0,3,0,0">
+   <TextBlock Text="{Binding Legend}" FontSize="10" TextWrapping="Wrap" Foreground="{DynamicResource Workspace.TextSecondary}" />
+   <TextBlock Text="{Binding Status}" FontSize="10" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}" Foreground="{DynamicResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
+   <TextBlock Text="{Binding Error}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Workspace.Warning}" AutomationProperties.LiveSetting="Assertive" />
+  </StackPanel>
+ </Grid>
+</UserControl>

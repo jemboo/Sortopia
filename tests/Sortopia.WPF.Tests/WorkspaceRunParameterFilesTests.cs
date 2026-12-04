@@ -288,8 +288,9 @@ public sealed class WorkspaceRunParameterFilesTests : IDisposable
             if (branch) editor.SetupFunctionName = SetupFunctionNames.evaluationStandardMssiSimple;
             editor.AddRequiredResultsDefaultsCommand.Execute(null);
             if (branch) editor.AddRequiredSetupDefaultsCommand.Execute(null);
-            foreach (var row in editor.ResultsParameterDefaults.Concat(editor.SetupParameterDefaults).Where(row => row.Key == "SorterCount")) row.Value.Text = "1";
+            foreach (var row in editor.ResultsParameterDefaults.Concat(editor.SetupParameterDefaults).Where(row => row.Key is "SorterCount" or "InitialSorterModelCount")) row.Value.Text = "1";
             page.AddProjectCommand.Execute(null); var project = page.Selected!;
+            Assert.True(page.AddRunCommand.CanExecute(null), page.Error);
             page.AddRunCommand.Execute(null); var run = page.Selected!;
             if (mode != "setup") WorkspaceParameterSetsPreviewTests.AddSpan(run, "SorterSuccessFraction", false, "50%", "90%", "99%");
             if (mode == "prefix")

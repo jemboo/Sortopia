@@ -162,11 +162,11 @@ public sealed partial class PreparedExecutionTests
         {
             var on = SorterPoolSetDto.fromDomain(RunOutputFiles.loadSnapshot(folder, tracked, generation, Token));
             var off = SorterPoolSetDto.fromDomain(RunOutputFiles.loadSnapshot(folder, disabled, generation, Token));
-            Assert.Equal(3, off.Version);
+            Assert.Equal(6, off.Version);
             foreach (var pool in off.Pools) Assert.Null(pool.Genealogy);
             foreach (var pool in on.Pools) Assert.NotNull(pool.Genealogy);
             var normalized = new sorterPoolSetDto(on.Version, on.Generation, on.TestsId,
-                on.Pools.Select(pool => new sorterPoolDto(pool.Id, pool.RawCeLength, pool.Members, null)).ToArray());
+                on.Pools.Select(pool => new sorterPoolDto(pool.Id, pool.RawCeLength, pool.Members, null)).ToArray(), on.Lattice, on.MigrationLog);
             Assert.Equal(MessagePackSetup.serialize(normalized), MessagePackSetup.serialize(off));
         }
         // The same generation at a different interval has a different ancestry anchor.

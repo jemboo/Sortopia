@@ -77,7 +77,7 @@ public sealed class WorkspaceImportFunctionTests : IDisposable
         Assert.Equal(workspaceBefore, Snapshot(page.WorkspaceFolder)); Assert.Equal(sourceBefore, Snapshot(sourceFolder));
         var conflicts = page.ImportFunctionConflicts;
         Assert.Equal(3, conflicts.Count); Assert.All(conflicts, conflict => Assert.Equal(setup, conflict.IsSetup));
-        var local = Assert.Single(conflicts.Where(conflict => conflict.SourceFolder is null));
+        var local = Assert.Single(conflicts, conflict => conflict.SourceFolder is null);
         Assert.Same(ancestor, local.Node);
         page.ReviewImportFunctionConflictCommand.Execute(local);
         Assert.Same(ancestor, page.Selected); Assert.Equal(setup ? "setupFunction" : "resultsFunction", page.ActiveItemKey);

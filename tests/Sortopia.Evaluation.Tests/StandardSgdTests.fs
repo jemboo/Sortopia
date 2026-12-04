@@ -7,6 +7,7 @@ open FSharp.UMX
 open Xunit
 open Sortopia.Core
 open Sortopia.Core.Serialization
+open Sortopia.Permutations
 open Sortopia.Sorting
 open Sortopia.Sorting.Inputs
 open Sortopia.Sorting.Networks
@@ -45,6 +46,31 @@ module StandardSgdTests =
         SimpleSorterModelMutator.getMsceModelMutator (RngFactory.create rngType.Lcg) (UMX.tag true)
             (UMX.tag 0.0) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.Simple
     let private run settings models tests = StandardSgd.run (ParallelOptions(MaxDegreeOfParallelism = 1)) settings mutator models tests
+
+    [<Theory>]
+    [<InlineData(true)>]
+    [<InlineData(false)>]
+    let ``lattice positions survive observed evolution resume and pool forks without changing results`` trackGenealogy =
+        let tests = inputs prefix
+        let configuration = { settings with PoolCount = 2; SortersPerPool = 2; TrackGenealogy = trackGenealogy }
+        let initial = run { configuration with Generations = 0 } (models prefix suffix) tests
+        let positions = initial.Pools |> Array.mapi (fun index pool -> pool.Id, latticePoint.create [|-5; index|]) |> Map.ofArray
+        let mapped = SorterPoolSet.withLattice [|3; 5|] positions initial
+        let options = ParallelOptions(MaxDegreeOfParallelism = 1)
+        let snapshots = ResizeArray<sorterPoolSet>()
+        let first = StandardSgd.resumeObservedWithSnapshots (set [0; 1]) snapshots.Add options { configuration with Generations = 1 } mutator mapped tests
+        let restored = first |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain
+        let final = StandardSgd.resumeObserved snapshots.Add options configuration mutator restored tests
+        let expected = StandardSgd.resumeObserved ignore options configuration mutator initial tests
+        let withoutMetadata (snapshot: sorterPoolSet) =
+            { snapshot with Lattice = None; Pools = snapshot.Pools |> Array.map SorterPoolGenealogy.clear }
+            |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize
+        Assert.Equal<byte>(withoutMetadata expected, withoutMetadata final)
+        let fork = StandardSgd.runObservedPoolsWithSnapshots (set [0; 2]) snapshots.Add options configuration mutator final tests
+        let plainFork = StandardSgd.runObservedPoolsWithSnapshots (set [0; 2]) ignore options configuration mutator (SorterPoolSet.withoutLattice final) tests
+        Assert.Equal<byte>(withoutMetadata plainFork, withoutMetadata fork)
+        for snapshot in snapshots do Assert.Equal(mapped.Lattice, snapshot.Lattice)
+        Assert.Equal(mapped.Lattice, fork.Lattice)
 
     [<Fact>]
     let ``pool forks reject incompatible tests capacity and exhausted mutation cursors`` () =
@@ -424,7 +450,7 @@ module StandardSgdTests =
     let ``SGD final state round trips all models evaluations and mutation cursors`` () =
         let value = run { settings with ParentSorterFraction = 0.0 } (models prefix suffix) (inputs prefix)
         let dto = SorterPoolSetDto.fromDomain value
-        Assert.Equal(3, dto.Version)
+        Assert.Equal(5, dto.Version)
         for pool, savedPool in Array.zip value.Pools dto.Pools do
             Assert.Equal(%pool.Id, savedPool.Id)
             for memberValue, savedMember in Array.zip pool.Members savedPool.Members do
@@ -565,7 +591,7 @@ module StandardSgdTests =
                     let parent : sorterPoolMember =
                         { Id = UMX.tag (guid "reuse-parent"); Model = model; Evaluation = saved
                           MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None; History = SorterPoolHistory.empty }
-                    let snapshot = { Generation = 1; TestsId = SortableTests.getId tests
+                    let snapshot: sorterPoolSet = { Generation = 1; TestsId = SortableTests.getId tests; Lattice = None; MigrationLog = None
                                      Pools = [|{ Id = UMX.tag (guid "reuse-pool"); RawCeLength = rawLimit; Members = [|parent|]; Genealogy = None }|] }
                     let configuration = { settings with Generations = 2; SortersPerPool = 1; InitialSorterModelCount = 1; ParentSorterFraction = 1.0
                                                         AdjustCeLengthFrequency = 1; DistinctSorterHashes = true
@@ -606,7 +632,7 @@ module StandardSgdTests =
             let memberValue : sorterPoolMember =
                 { Id = UMX.tag (guid "detail-member"); Model = model; Evaluation = SorterEval.toV1 expected
                   MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None; History = SorterPoolHistory.empty }
-            let compact = { Generation = 0; TestsId = SortableTests.getId tests
+            let compact: sorterPoolSet = { Generation = 0; TestsId = SortableTests.getId tests; Lattice = None; MigrationLog = None
                             Pools = [|{ Id = UMX.tag (guid "detail-pool"); RawCeLength = 0; Members = [|memberValue|]; Genealogy = None }|] }
             let dto = SorterPoolSetDto.fromDomain compact
             let oldMember = { dto.Pools[0].Members[0] with Evaluation = SorterEvalDto.fromDomain expected }

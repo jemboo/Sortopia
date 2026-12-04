@@ -19,6 +19,7 @@
     <Compile Include="SgdParameterContract.fs" />
     <Compile Include="SgdFunctions.fs" />
     <Compile Include="PoolSourceFunctions.fs" />
+    <Compile Include="ToroidalPoolFunctions.fs" />
     <Compile Include="SetupFunctionCatalog.fs" />
     <Compile Include="ResultsFunctionCatalog.fs" />
     <Compile Include="ResultsSourceContracts.fs" />

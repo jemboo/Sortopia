@@ -106,6 +106,8 @@ module ParamKeys =
     let messageKey = ParamKey.text "Message"
     let modificationRateKey = ParamKey.floating "ModificationRate"
     let mutationModKey = ParamKey.integer "MutationMod"
+    let migrationIntervalKey = ParamKey.integer "MigrationInterval"
+    let migrationCountKey = ParamKey.integer "MigrationCount"
     let mutationRateKey = ParamKey.floating "MutationRate"
     let mutatorParamsKey = ParamKey.text "MutatorParams"
     let mutatorVariantKey = ParamKey.text "MutatorVariantKey"
@@ -151,6 +153,8 @@ module ParamKeys =
     let sorterLibVariantKey = ParamKey.text "SorterLibVariant"
     let sorterParentCountKey = ParamKey.integer "SorterParentCount"
     let sorterPoolCountKey = ParamKey.integer "SorterPoolCount"
+    let sorterPoolLatticeWidthKey = ParamKey.integer "SorterPoolLatticeWidth"
+    let sorterPoolLatticeHeightKey = ParamKey.integer "SorterPoolLatticeHeight"
     let sorterPoolExpansionRateKey = ParamKey.integer "SorterPoolExpansionRate"
     let sorterPoolMeasureKey = ParamKey.text "SorterPoolMeasure"
     let sorterPoolSelectionIntervalsKey = ParamKey.text "SorterPoolSelectionIntervals"
@@ -208,6 +212,8 @@ module ParamKeys =
         ParamKey.describe messageKey
         ParamKey.describe modificationRateKey
         ParamKey.describe mutationModKey
+        ParamKey.describe migrationIntervalKey
+        ParamKey.describe migrationCountKey
         ParamKey.describe mutationRateKey
         ParamKey.describe mutatorParamsKey
         ParamKey.describe mutatorVariantKey
@@ -253,6 +259,8 @@ module ParamKeys =
         ParamKey.describe sorterLibVariantKey
         ParamKey.describe sorterParentCountKey
         ParamKey.describe sorterPoolCountKey
+        ParamKey.describe sorterPoolLatticeWidthKey
+        ParamKey.describe sorterPoolLatticeHeightKey
         ParamKey.describe sorterPoolExpansionRateKey
         ParamKey.describe sorterPoolMeasureKey
         ParamKey.describe sorterPoolSelectionIntervalsKey

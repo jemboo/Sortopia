@@ -55,6 +55,34 @@ module SorterPoolGenealogy =
         { pool with Genealogy = Some genealogy
                     Members = pool.Members |> Array.map (fun m -> { m with History = SorterPoolHistory.root m.Id }) }
 
+    // Version 2 anchors the whole population so a migrant can retain its lineage
+    // even when its root lived in another pool at the preceding checkpoint.
+    let private populationFingerprint (value: sorterPoolSet) =
+        seq {
+            yield box "Sortopia.SurvivorGenealogy/population/v2"
+            yield box value.Generation
+            yield box value.TestsId
+            match value.Lattice with
+            | None -> yield box 0
+            | Some lattice ->
+                yield box lattice.Lengths.Length
+                for length in lattice.Lengths do yield box length
+                for KeyValue(id, point) in lattice.Positions do
+                    yield box id
+                    for coordinate in point.Coords do yield box coordinate
+            for pool in value.Pools |> Array.sortBy _.Id do
+                yield box (fingerprint value.Generation value.TestsId pool)
+        } |> GuidUtils.guidFromObjs
+
+    let startPopulation mutator mutationMod (value: sorterPoolSet) =
+        let genealogy = {
+            Version = 2; BaseGeneration = value.Generation; BaseFingerprint = populationFingerprint value
+            MutatorId = SorterModelMutator.getId mutator; MutationMod = mutationMod }
+        let pools = value.Pools |> Array.map (fun pool ->
+            { pool with Genealogy = Some genealogy
+                        Members = pool.Members |> Array.map (fun m -> { m with History = SorterPoolHistory.root m.Id }) })
+        { value with Pools = pools }
+
     /// Rebuild shared tails from the existing flat snapshot table, then discard
     /// that table and its index. Reject duplicate, cyclic, and unreachable entries.
     let restore (roots: Guid<sorterPoolMemberId> array) (births: sorterPoolBirth array) (pool: sorterPool) =
@@ -94,8 +122,10 @@ module SorterPoolGenealogy =
             invalidArg "poolIndex" "Unknown pool."
         let pool, basePool = current.Pools[poolIndex], previous.Pools[poolIndex]
         let genealogy = pool.Genealogy |> Option.defaultWith (fun () -> invalidArg "current" "This checkpoint has no survivor genealogy.")
-        if previous.TestsId <> current.TestsId || previous.Generation <> genealogy.BaseGeneration
-           || basePool.Id <> pool.Id || fingerprint previous.Generation previous.TestsId basePool <> genealogy.BaseFingerprint then
+        let anchored =
+            if genealogy.Version = 2 then populationFingerprint previous = genealogy.BaseFingerprint
+            else basePool.Id = pool.Id && fingerprint previous.Generation previous.TestsId basePool = genealogy.BaseFingerprint
+        if previous.TestsId <> current.TestsId || previous.Generation <> genealogy.BaseGeneration || not anchored then
             invalidArg "previous" "The earlier snapshot does not match this genealogy's anchor."
         if SorterModelMutator.getId mutator <> genealogy.MutatorId then
             invalidArg "mutator" "Use the original genealogy mutator configuration."
@@ -105,7 +135,8 @@ module SorterPoolGenealogy =
         for step in survivor.History.Steps do
             token.ThrowIfCancellationRequested()
             path.Add step
-        let root = basePool.Members |> Array.tryFind (fun m -> m.Id = survivor.History.RootId)
+        let roots = if genealogy.Version = 2 then previous.Pools |> Seq.collect _.Members else basePool.Members :> seq<_>
+        let root = roots |> Seq.tryFind (fun m -> m.Id = survivor.History.RootId)
                    |> Option.defaultWith (fun () -> invalidArg "previous" "An ancestor is missing from the earlier snapshot.")
         if root.MutationMod <> genealogy.MutationMod then invalidArg "previous" "The mutation mod differs from the genealogy."
         let lineage = ResizeArray<sorterPoolAncestor>()

@@ -156,13 +156,14 @@ type SortopiaFileDb(projectFolder: string, projectId: Guid<projectId>) =
     /// Validate one pool at a time and atomically copy its saved payload. Cached
     /// copies receive the same bounded validation and semantic replay check.
     member internal _.CopyPoolSource(key: dataKey, sourcePath: string, sourceReference: storedDataReference,
-                                     testsId: Guid, channelCount: int, generation: int, token: CancellationToken) =
+                                     testsId: Guid, channelCount: int, generation: int option, token: CancellationToken) =
         if key.Reference.Phase <> runExecutionPhase.Setup || not key.Reference.DataType.IsSorterPoolSet
            || key.Reference.DataType <> sourceReference.DataType then invalidArg "key" "Expected a copied setup pool output."
         use source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read)
         let sourceHeader = DataEnvelope.readStreamHeader source token
         let expected = PoolSourceFile.validate source sourceHeader sourceReference (Some testsId) (Some channelCount) token
-        if expected.Generation <> generation then invalidArg "source" "Source pool generation does not match the requested snapshot."
+        if generation |> Option.exists (fun generation -> expected.Generation <> generation) then
+            invalidArg "source" "Source pool generation does not match the requested snapshot."
         let destination = filePath key.Reference
         let validateExisting () =
             use existing = new FileStream(destination, FileMode.Open, FileAccess.Read, FileShare.Read)

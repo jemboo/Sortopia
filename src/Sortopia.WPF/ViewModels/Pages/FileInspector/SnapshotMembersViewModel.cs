@@ -42,6 +42,21 @@ public sealed record SnapshotAncestorRow(int Number, sorterPoolAncestor Ancestor
 public sealed class SnapshotMembersViewModel(string root, string path) : ViewModelBase, IDisposable
 {
     private sorterPoolSet? snapshot;
+    private ToroidalLatticeViewModel? lattice;
+    private bool showLattice;
+    public ToroidalLatticeViewModel? Lattice
+    {
+        get => lattice;
+        private set
+        {
+            lattice?.Dispose();
+            SetProperty(ref lattice, value);
+            OnPropertyChanged(nameof(HasLattice));
+            ShowLattice = value is not null;
+        }
+    }
+    public bool HasLattice => Lattice is not null;
+    public bool ShowLattice { get => showLattice; set => SetProperty(ref showLattice, value && HasLattice); }
     private sortableTests? evaluationTests;
     private IReadOnlyDictionary<Guid, sorterEval> memberEvaluations = new Dictionary<Guid, sorterEval>();
     private SnapshotPoolChoice? selectedPool;
@@ -277,6 +292,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
             SelectedTab = 0;
             SelectedMember = null;
             Members = value?.Pool.Members.Select((m, i) => new SnapshotMemberRow(i + 1, m, memberEvaluations[SorterModel.getId(m.Model)])).ToArray() ?? [];
+            if (value is not null) Lattice?.SelectPool(value.Index);
             NotifyCommands();
         }
     }
@@ -287,6 +303,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
         {
             if (refreshingVisibleMembers || value is not null && !VisibleMembers.Contains(value)) return;
             if (!SetProperty(ref selectedMember, value)) return;
+            if (Lattice is not null) Lattice.SelectedMemberId = value?.Id;
             if (!IsRestoringSelection && value is not null) preferredMemberId = value.Id;
             OnPropertyChanged(nameof(SelectedMemberPosition)); OnPropertyChanged(nameof(MemberPlotSelection));
             ClearLineage();
@@ -320,6 +337,7 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
         loadRequest = request;
         IsRestoringSelection = true;
         snapshot = null; evaluationTests = null; memberEvaluations = new Dictionary<Guid, sorterEval>();
+        Lattice = null;
         SelectedPool = null; Members = []; Pools = []; ClearLineage(); ClearPreview();
         Error = ""; Status = "Loading snapshot and recomputing member evaluations…"; OnPropertyChanged(nameof(HasSnapshot)); NotifyCommands();
         try
@@ -337,6 +355,11 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
             snapshot = loaded.population; evaluationTests = loaded.tests; memberEvaluations = loaded.evaluations;
             Title = $"Snapshot · generation {snapshot.Generation:N0}";
             Pools = snapshot.Pools.Select((pool, index) => new SnapshotPoolChoice(index, pool)).ToArray();
+            if (snapshot.Lattice?.Value.Lengths.Length == 2)
+                Lattice = new(root, path, snapshot, index => SelectedPool = Pools.First(p => p.Index == index))
+                {
+                    InspectMember = id => { FilterMembers(null); SelectedMember = Members.FirstOrDefault(m => m.Id == id); }
+                };
             SelectedPool = Pools.FirstOrDefault(pool => pool.Index == preferredPoolIndex) ?? Pools.FirstOrDefault();
             SelectedTab = preferredTab;
             Status = $"{snapshot.Pools.Sum(p => p.Members.Length):N0} members · {Pools.Count:N0} pools · Recomputed on {SortableTests.getSortableCount(evaluationTests):N0} saved inputs";
@@ -497,11 +520,12 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
         IsRestoringSelection = false;
         lineageRequest?.Cancel(); lineageRequest = null;
         previewRequest?.Cancel(); previewRequest = null;
+        Lattice?.Cancel();
         if (!disposed) NotifyCommands();
     }
     public void Dispose()
     {
-        disposed = true; Cancel(); snapshot = null; selectedPool = null; selectedMember = null;
+        disposed = true; Cancel(); Lattice = null; snapshot = null; selectedPool = null; selectedMember = null;
         selectedAncestor = null; pools = []; members = []; lineage = []; network = null; usage = null;
         evaluationTests = null; memberEvaluations = new Dictionary<Guid, sorterEval>();
         VisibleMembers = []; memberPositionFilter = null; showAllMembersCommand?.RaiseCanExecuteChanged();

@@ -53,7 +53,7 @@ type FileRunDatabase internal (store: ISortopiaDb, plan: Map<runDataOutput, plan
             | Some select -> select (reference, selection, count)
             | None ->
                 match read () with
-                | sortopiaStorageData.SorterPoolSet value -> { value with Pools = Sortopia.Evaluation.Sgd.InitialPoolSelection.select selection count value }
+                | sortopiaStorageData.SorterPoolSet value -> Sortopia.Evaluation.Sgd.InitialPoolSelection.selectSet selection count value
                 | _ -> invalidOp "Expected source sorter pools."
     interface ITemporaryEvolutionSnapshots with
         member _.Resume = temporarySnapshots |> Option.bind _.Resume

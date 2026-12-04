@@ -228,6 +228,8 @@ type functionDefinition<'executor> = {
     /// Copy functions take their required keys from the selected source output projections.
     ParametersFromSources: bool
     Outputs: functionOutputDefinition list
+    /// Evolution functions emit scheduled checkpoints; a pool initializer saves one ordinary output.
+    SupportsEvolutionReporting: bool
     /// Composed from ParameterSupport's field rules and the function's combination checks.
     /// Missing keys are allowed here so module/project defaults can be checked too.
     InputError: parameterBinding list -> parameterSpan list -> string
@@ -242,7 +244,6 @@ with
     /// Setup: source-project outputs. Results: inputs consumed from setup.
     member this.SourceDataTypes = FunctionOutputs.sources this.Outputs
     member this.SortopiaDataTypes = this.Outputs |> List.map _.DataType |> List.sort
-    member this.SupportsEvolutionReporting = this.SortopiaDataTypes |> List.exists (fun value -> value.IsSorterPoolSet)
 
 module SortopiaStorageData =
     let kind = function
@@ -357,7 +358,7 @@ module FunctionDefinition =
         let outputs = contract version required outputs
         let inputError = FunctionParameterSupport.inputError support
         { Version = version; Description = ""; ParameterSupport = support; RequiredParameters = required; ParametersFromSources = false; Outputs = outputs
-          InputError = inputError; Prepare = (fun _ -> Set.empty)
+          SupportsEvolutionReporting = false; InputError = inputError; Prepare = (fun _ -> Set.empty)
           Execute = fun host ->
               if host.Phase <> runExecutionPhase.Results then invalidArg "host" "A results function requires a results host."
               host.CancellationToken.ThrowIfCancellationRequested()
@@ -379,7 +380,7 @@ module FunctionDefinition =
         if fromSources && sources.IsEmpty then invalidArg "sources" "Source-derived parameters require source inputs."
         let inputError = FunctionParameterSupport.inputError support
         { Version = version; Description = ""; ParameterSupport = support; RequiredParameters = required; ParametersFromSources = fromSources; Outputs = outputs
-          InputError = inputError; Prepare = (fun _ -> Set.empty)
+          SupportsEvolutionReporting = false; InputError = inputError; Prepare = (fun _ -> Set.empty)
           Execute = fun host projects ->
               if host.Phase <> runExecutionPhase.Setup then invalidArg "host" "A setup function requires a setup host."
               host.CancellationToken.ThrowIfCancellationRequested()

@@ -29,10 +29,15 @@ module internal FilePoolSetup =
         let poolKey, testsKey = (output poolType).Key, (output testsType).Key
         let store = SortopiaFileDb(WorkspaceData.scopedProjectFolder scope workspaceRoot run.ParentProjectId, run.ParentProjectId)
         let sourceStore = SortopiaFileDb(WorkspaceData.scopedProjectFolder scope workspaceRoot poolEntry.SourceProjectId, poolEntry.SourceProjectId)
+        let sourceFunction = (scope.FindProject poolEntry.SourceProjectId).Value.Snapshot.Results.FunctionName
+        let generation =
+            if (ResultsFunctionCatalog.require sourceFunction).SupportsEvolutionReporting then
+                Some (FunctionParameters.required ParamKeys.generationCurrentKey parameters)
+            else None
         // The full source is validated before either input is published.
         let pools = store.CopyPoolSource(poolKey, sourceStore.GetPath poolReference, poolReference,
                         UMX.untag (SortableTests.getId tests), int (SortableTests.getChannelCount tests),
-                        FunctionParameters.required ParamKeys.generationCurrentKey parameters, token)
+                        generation, token)
         let savedTests, reused =
             match (store :> ISortopiaDb).GetOrCreate(testsKey, (fun () -> Ok testsData.Value), token) with
             | Ok value -> value

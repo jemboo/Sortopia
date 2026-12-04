@@ -1,9 +1,11 @@
 using MessagePack;
+using Microsoft.FSharp.Collections;
 using Microsoft.FSharp.Core;
 using Sortopia.Core.Serialization;
 using Sortopia.Evaluation.Sgd;
 using Sortopia.Evaluation.Serialization;
 using Sortopia.Functions;
+using Sortopia.Permutations;
 using Sortopia.Runs;
 using Xunit;
 
@@ -11,6 +13,14 @@ namespace Sortopia.FileDb.Tests;
 
 public sealed partial class PreparedExecutionTests
 {
+    [MessagePackObject]
+    public sealed record LegacyPoolLatticeSetDto(
+        [property: Key(0)] int Version, [property: Key(1)] int Generation,
+        [property: Key(2)] Guid TestsId, [property: Key(3)] sorterPoolDto[] Pools);
+
+    private static sorterPoolSet WithLattice(sorterPoolSet value) => SorterPoolSet.withLattice([31, 7, 11],
+        MapModule.OfSeq(value.Pools.Select((pool, index) => Tuple.Create(pool.Id, latticePoint.create([index * 10, -5, 8])))), value);
+
     private (SortopiaFileDb Store, dataKey Key, string Path, dataEnvelopeDto Header, storedPayload Payload) WritePoolSource(sorterPoolSet pools, int chunkSize)
     {
         var key = DataKey.create(Guid.NewGuid(), "Results", false, "source", "1", sortopiaDataType.NewSorterPoolSet(""), [], parameterSet.fromBindings([]), []);
@@ -41,13 +51,14 @@ public sealed partial class PreparedExecutionTests
     [InlineData("Best(aggregation=BestMember, measure=CeLen(fUnsorted=false, fRefl=false))", 16777216)]
     public void Streamed_pool_selection_matches_full_population_selection_and_order(string text, int chunkSize)
     {
-        var pools = PoolBranch(false, text).Source;
+        var pools = WithLattice(PoolBranch(false, text).Source);
         var source = WritePoolSource(pools, chunkSize);
         var selection = InitialPoolSelection.fromString(text);
         foreach (var count in new[] { 1, pools.Pools.Length })
         {
-            var expected = new sorterPoolSet(pools.Generation, pools.TestsId,
-                InitialPoolSelection.select(selection, count, pools).Select(SorterPoolGenealogy.clear).ToArray());
+            var selected = InitialPoolSelection.selectSet(selection, count, pools);
+            var expected = new sorterPoolSet(selected.Generation, selected.TestsId,
+                selected.Pools.Select(SorterPoolGenealogy.clear).ToArray(), selected.Lattice, null);
             var actual = source.Store.SelectPoolSource(source.Key.Reference, selection, count, Token);
             Assert.Equal(DataCodec.encode(sortopiaStorageData.NewSorterPoolSet(expected)), DataCodec.encode(sortopiaStorageData.NewSorterPoolSet(actual)));
         }
@@ -60,7 +71,7 @@ public sealed partial class PreparedExecutionTests
     [InlineData(16777216)]
     public void Streamed_pool_copy_preserves_payload_across_chunk_boundaries_and_reuses_it(int chunkSize)
     {
-        var pools = PoolBranch(false, "Random(rng=LCG, seed=17)").Source;
+        var pools = WithLattice(PoolBranch(false, "Random(rng=LCG, seed=17)").Source);
         var source = WritePoolSource(pools, chunkSize);
         var target = PoolDestination(source.Key.Reference);
         var copied = target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference, pools.TestsId, 8, pools.Generation, Token);
@@ -86,7 +97,7 @@ public sealed partial class PreparedExecutionTests
     [Fact]
     public void Streamed_pool_copy_accepts_an_equivalent_previously_serialized_setup()
     {
-        var pools = PoolBranch(true, "Random(rng=LCG, seed=17)").Source;
+        var pools = WithLattice(PoolBranch(true, "Random(rng=LCG, seed=17)").Source);
         var source = WritePoolSource(pools, 31);
         var target = PoolDestination(source.Key.Reference);
         var value = sortopiaStorageData.NewSorterPoolSet(pools);
@@ -95,6 +106,93 @@ public sealed partial class PreparedExecutionTests
         var before = File.ReadAllBytes(target.Store.GetPath(target.Key.Reference));
         Assert.True(target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference, pools.TestsId, 8, pools.Generation, Token).Reused);
         Assert.Equal(before, File.ReadAllBytes(target.Store.GetPath(target.Key.Reference)));
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void Streamed_legacy_pools_without_lattice_can_be_selected_and_reuse_current_encoding(int version)
+    {
+        var pools = PoolBranch(version == 3, "Random(rng=LCG, seed=17)").Source;
+        if (version == 2) pools = new(pools.Generation, pools.TestsId, pools.Pools.Select(SorterPoolGenealogy.clear).ToArray(), null, null);
+        var source = WritePoolSource(pools, 31);
+        var target = PoolDestination(source.Key.Reference);
+        var dto = SorterPoolSetDto.fromDomain(pools);
+        var raw = version == 4
+            ? MessagePackSetup.serialize(new sorterPoolSetDto(version, dto.Generation, dto.TestsId, dto.Pools, null, null))
+            : MessagePackSetup.serialize(new LegacyPoolLatticeSetDto(version, dto.Generation, dto.TestsId, dto.Pools));
+        var chunks = raw.Chunk(31).Select(chunk => MessagePackSerializer.Serialize(chunk, DataCodec.chunkOptions, Token)).ToArray();
+        var payload = storedPayload.NewChunked(chunks);
+        var header = new dataEnvelopeDto(2, source.Header.ProjectId, source.Header.Id, source.Header.QueryId, false, "SorterPoolSet", "",
+            source.Header.QueryBytes, source.Header.IdentityBytes, DataCodec.compression(payload), raw.Length, ChunkedStorage.hash(chunks), []);
+        using (var stream = File.Create(source.Path)) DataEnvelope.write(stream, header, payload, Token);
+        var selected = source.Store.SelectPoolSource(source.Key.Reference, InitialPoolSelection.defaultValue, 1, Token);
+        Assert.Null(selected.Lattice);
+        Assert.Equal(InitialPoolSelection.select(InitialPoolSelection.defaultValue, 1, pools)[0].Id, selected.Pools[0].Id);
+        var value = sortopiaStorageData.NewSorterPoolSet(pools);
+        Assert.True(((ISortopiaDb)target.Store).GetOrCreate(target.Key,
+            FuncConvert.FromFunc(() => FSharpResult<sortopiaStorageData, string>.NewOk(value)), Token).IsOk);
+        Assert.True(target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference, pools.TestsId, 8, pools.Generation, Token).Reused);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Streamed_pool_copy_rejects_a_different_lattice_without_overwriting_cached_data(bool changeLengths)
+    {
+        var pools = WithLattice(PoolBranch(false, "Random(rng=LCG, seed=17)").Source);
+        var source = WritePoolSource(pools, 31);
+        var target = PoolDestination(source.Key.Reference);
+        var dto = SorterPoolSetDto.fromDomain(pools);
+        if (changeLengths) dto.Lattice.Value.Lengths[0] += 1;
+        else dto.Lattice.Value.Positions[0].Coordinates[0] += 1;
+        var changed = sortopiaStorageData.NewSorterPoolSet(SorterPoolSetDto.toDomain(dto));
+        Assert.True(((ISortopiaDb)target.Store).GetOrCreate(target.Key,
+            FuncConvert.FromFunc(() => FSharpResult<sortopiaStorageData, string>.NewOk(changed)), Token).IsOk);
+        var before = File.ReadAllBytes(target.Store.GetPath(target.Key.Reference));
+        var error = Assert.Throws<InvalidOperationException>(() => target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference,
+            pools.TestsId, 8, pools.Generation, Token));
+        Assert.Contains("differ", error.Message);
+        Assert.Equal(before, File.ReadAllBytes(target.Store.GetPath(target.Key.Reference)));
+    }
+
+    [Theory]
+    [InlineData("duplicate point")]
+    [InlineData("unknown pool")]
+    [InlineData("missing pool")]
+    [InlineData("wrong dimension")]
+    [InlineData("zero length")]
+    [InlineData("missing lengths")]
+    [InlineData("negative coordinate")]
+    [InlineData("coordinate at length")]
+    [InlineData("legacy unbounded")]
+    public void Streamed_pool_readers_reject_invalid_lattice_even_with_valid_checksum(string failure)
+    {
+        var pools = WithLattice(PoolBranch(false, "Random(rng=LCG, seed=17)").Source);
+        var source = WritePoolSource(pools, 37);
+        var target = PoolDestination(source.Key.Reference);
+        var dto = SorterPoolSetDto.fromDomain(pools);
+        var lattice = dto.Lattice.Value;
+        var positions = lattice.Positions.ToArray();
+        if (failure == "duplicate point") positions[^1] = new(positions[^1].PoolId, positions[0].Coordinates);
+        if (failure == "unknown pool") positions[^1] = new(Guid.NewGuid(), positions[^1].Coordinates);
+        if (failure == "missing pool") positions = positions.Skip(1).ToArray();
+        if (failure == "negative coordinate") positions[^1] = new(positions[^1].PoolId, [-1, 0, 0]);
+        if (failure == "coordinate at length") positions[^1] = new(positions[^1].PoolId, [31, 0, 0]);
+        var lengths = failure switch { "zero length" => [31, 0, 11], "missing lengths" => null, _ => lattice.Lengths };
+        var invalid = new sorterPoolSetDto(failure == "legacy unbounded" ? 4 : dto.Version, dto.Generation, dto.TestsId, dto.Pools,
+            FSharpOption<sorterPoolLatticeDto>.Some(new(failure == "wrong dimension" ? 2 : 3, positions, lengths!)), dto.MigrationLog);
+        var raw = MessagePackSetup.serialize(invalid);
+        var chunks = raw.Chunk(37).Select(chunk => MessagePackSerializer.Serialize(chunk, DataCodec.chunkOptions, Token)).ToArray();
+        var payload = storedPayload.NewChunked(chunks);
+        var header = new dataEnvelopeDto(2, source.Header.ProjectId, source.Header.Id, source.Header.QueryId, false, "SorterPoolSet", "",
+            source.Header.QueryBytes, source.Header.IdentityBytes, DataCodec.compression(payload), raw.Length, ChunkedStorage.hash(chunks), []);
+        using (var stream = File.Create(source.Path)) DataEnvelope.write(stream, header, payload, Token);
+        Assert.ThrowsAny<ArgumentException>(() => target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference,
+            pools.TestsId, 8, pools.Generation, Token));
+        Assert.False(File.Exists(target.Store.GetPath(target.Key.Reference)));
+        Assert.ThrowsAny<ArgumentException>(() => source.Store.SelectPoolSource(source.Key.Reference, InitialPoolSelection.defaultValue, 1, Token));
     }
 
     [Fact]

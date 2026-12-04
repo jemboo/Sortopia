@@ -181,10 +181,14 @@ module StandardSgd =
         { Configuration = initialConfiguration settings; SourceId = %models.Id; TestsId = %(SortableTests.getId tests)
           RawCeLength = int models.RawCeLength; Seeds = seeds }
 
-    let private evolve (snapshotGenerations: Set<int>) (observe: sorterPoolSet -> unit) (options: ParallelOptions) settings mutator (snapshot: sorterPoolSet) tests =
+    let private evolve (migration: toroidalMigrationSettings option) (snapshotGenerations: Set<int>) (observe: sorterPoolSet -> unit) (options: ParallelOptions) settings mutator (snapshot: sorterPoolSet) tests =
         validateSettings settings
+        migration |> Option.iter ToroidalMigration.validate
         options.CancellationToken.ThrowIfCancellationRequested()
         SorterPoolSet.validate snapshot |> ignore
+        let neighbors = migration |> Option.map (fun _ ->
+            ToroidalMigration.validateCopies snapshot.Pools
+            ToroidalMigration.neighborIndices snapshot)
         if snapshot.Generation > settings.Generations || snapshot.TestsId <> SortableTests.getId tests
            || snapshot.Pools.Length <> settings.PoolCount
            || (snapshot.Generation = 0 && (snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length)) <> settings.InitialSorterModelCount)
@@ -196,26 +200,46 @@ module StandardSgd =
                 int64 memberValue.MutationIndex + int64 (settings.Generations - snapshot.Generation) * int64 settings.ChildrenPerParent > int64 Int32.MaxValue) then
                 invalidArg "settings" "The saved mutation cursor and remaining generations exceed the supported size."
             match pool.Genealogy with
+            | Some genealogy when settings.TrackGenealogy && genealogy.Version <> (if migration.IsSome then 2 else 1) ->
+                invalidArg "snapshot" "The checkpoint's genealogy scope does not match this evolution function."
             | Some genealogy when settings.TrackGenealogy && genealogy.MutatorId <> SorterModelMutator.getId mutator ->
                 invalidArg "mutator" "The checkpoint genealogy requires its original mutator configuration."
             | _ -> ()
         let testsId = snapshot.TestsId
+        let lattice = snapshot.Lattice
         let startGeneration = snapshot.Generation
         let evaluationTests = prepareTests options.CancellationToken tests
-        let mutable pools =
-            (SorterPoolSet.toV1 snapshot).Pools |> Array.map (fun pool ->
-                if not settings.TrackGenealogy then SorterPoolGenealogy.clear pool
-                elif pool.Genealogy.IsSome || startGeneration = settings.Generations then pool
-                else SorterPoolGenealogy.start startGeneration testsId mutator settings.MutationMod pool)
+        let startTracking generation pools =
+            if migration.IsSome then
+                ({ Generation = generation; TestsId = testsId; Pools = pools; Lattice = lattice; MigrationLog = None }
+                 |> SorterPoolGenealogy.startPopulation mutator settings.MutationMod).Pools
+            else pools |> Array.map (SorterPoolGenealogy.start generation testsId mutator settings.MutationMod)
+        let mutable pools = (SorterPoolSet.toV1 snapshot).Pools
+        if not settings.TrackGenealogy then pools <- pools |> Array.map SorterPoolGenealogy.clear
+        elif startGeneration < settings.Generations then
+            if migration.IsSome then
+                if pools |> Array.exists (fun pool -> pool.Genealogy.IsNone) then
+                    if pools |> Array.exists (fun pool -> pool.Genealogy.IsSome) then
+                        invalidArg "snapshot" "Migrating pools must share one genealogy anchor."
+                    pools <- startTracking startGeneration pools
+                elif (pools |> Array.map _.Genealogy |> Array.distinct).Length <> 1 then
+                    invalidArg "snapshot" "Migrating pools must share one genealogy anchor."
+            else
+                pools <- pools |> Array.map (fun pool ->
+                    if pool.Genealogy.IsSome then pool else SorterPoolGenealogy.start startGeneration testsId mutator settings.MutationMod pool)
         let mutable reported = snapshot
+        let mutable migrationLog = migration |> Option.map (fun _ ->
+            snapshot.MigrationLog |> Option.defaultValue { BaseGeneration = startGeneration; Events = [] })
         let report generation =
             options.CancellationToken.ThrowIfCancellationRequested()
-            reported <- { Generation = generation; TestsId = SortableTests.getId tests; Pools = pools }
+            reported <- { Generation = generation; TestsId = testsId; Pools = pools; Lattice = lattice; MigrationLog = migrationLog }
             observe reported
             // The saved snapshot describes the interval just completed. Only the
             // subsequent evolving state starts a new interval at this boundary.
             if settings.TrackGenealogy && snapshotGenerations.Contains generation && generation < settings.Generations then
-                pools <- pools |> Array.map (SorterPoolGenealogy.start generation testsId mutator settings.MutationMod)
+                pools <- startTracking generation pools
+            if snapshotGenerations.Contains generation && generation < settings.Generations then
+                migrationLog <- migrationLog |> Option.map (fun _ -> { BaseGeneration = generation; Events = [] })
         report startGeneration
         for generation in startGeneration .. settings.Generations - 1 do
             options.CancellationToken.ThrowIfCancellationRequested()
@@ -268,17 +292,47 @@ module StandardSgd =
                                     History = SorterPoolHistory.extend (parent.MutationIndex + index % settings.ChildrenPerParent) child.Birthday parent.History }
                         | _ -> ()
                 selected)
+            match migration, neighbors with
+            | Some migration, Some neighbors when migration.Count > 0 && (generation + 1) % migration.Interval = 0 ->
+                // All exports come from the same completed local generation. No
+                // migrant can travel more than one edge during this exchange.
+                let exports = pools |> Array.map (fun pool ->
+                    pool.Members |> Array.sortBy (fun m -> score settings m, m.Id) |> Array.truncate migration.Count)
+                pools <- pools |> Array.mapi (fun destination pool ->
+                    options.CancellationToken.ThrowIfCancellationRequested()
+                    if neighbors[destination].Length = 0 then pool else
+                    let incoming = neighbors[destination] |> Array.collect (fun source -> exports[source])
+                    let candidates = Array.append pool.Members incoming |> Array.distinctBy _.Id
+                    // The receiving pool owns the CE limit. Refresh evaluations
+                    // where necessary before comparing local and incoming models.
+                    let selected =
+                        { pool with Members = reevaluateRetained options evaluationTests pool.RawCeLength candidates }
+                        |> prune settings
+                    let residents = pool.Members |> Seq.map _.Id |> System.Collections.Generic.HashSet
+                    let retained = selected.Members |> Seq.map _.Id |> System.Collections.Generic.HashSet
+                    for source in neighbors[destination] do
+                        for memberValue in exports[source] do
+                            let event = {
+                                Generation = generation + 1; SourcePoolId = pools[source].Id; DestinationPoolId = pool.Id
+                                MemberId = memberValue.Id; AlreadyPresent = residents.Contains memberValue.Id; Retained = retained.Contains memberValue.Id }
+                            migrationLog <- migrationLog |> Option.map (fun log -> { log with Events = event :: log.Events })
+                    selected)
+            | _ -> ()
             report (generation + 1)
         options.CancellationToken.ThrowIfCancellationRequested()
+        if migration.IsSome then ToroidalMigration.validateCopies reported.Pools
         SorterPoolSet.validate reported
 
     /// Continue from a complete population checkpoint without selecting or evaluating new seeds.
     let resumeObserved observe options settings mutator snapshot tests =
-        evolve Set.empty observe options settings mutator snapshot tests
+        evolve None Set.empty observe options settings mutator snapshot tests
 
     /// Permanent snapshot boundaries rebase history; temporary checkpoints do not.
     let resumeObservedWithSnapshots snapshotGenerations observe options settings mutator snapshot tests =
-        evolve snapshotGenerations observe options settings mutator snapshot tests
+        evolve None snapshotGenerations observe options settings mutator snapshot tests
+
+    let resumeObservedMigratingWithSnapshots migration snapshotGenerations observe options settings mutator snapshot tests =
+        evolve (Some migration) snapshotGenerations observe options settings mutator snapshot tests
 
     /// Explicitly reconstruct detail for one selected member against the original
     /// inputs. This never changes or retains detail in the evolving population.
@@ -321,14 +375,14 @@ module StandardSgd =
                 Model = model; MutationIndex = 0; MutationMod = settings.MutationMod; Birthday = 0; ParentId = None; Evaluation = evaluation; History = SorterPoolHistory.empty })
             { Id = poolId; RawCeLength = initial.RawCeLength; Members = members; Genealogy = None }
             |> (if settings.TrackGenealogy then SorterPoolGenealogy.start 0 (SortableTests.getId tests) mutator settings.MutationMod else id))
-        evolve snapshotGenerations observe options settings mutator { Generation = 0; TestsId = SortableTests.getId tests; Pools = pools } tests
+        evolve None snapshotGenerations observe options settings mutator { Generation = 0; TestsId = SortableTests.getId tests; Pools = pools; Lattice = None; MigrationLog = None } tests
 
     let runObservedPrepared observe options settings mutator initial tests =
         runObservedPreparedWithSnapshots Set.empty observe options settings mutator initial tests
 
     /// Fork selected whole pools into this run's generation zero. Source identities
     /// are retained as provenance; ancestry and birthdays belong to the new run.
-    let runObservedPoolsWithSnapshots snapshotGenerations observe (options: ParallelOptions) settings mutator (source: sorterPoolSet) tests =
+    let private runPools migration snapshotGenerations observe (options: ParallelOptions) settings mutator (source: sorterPoolSet) tests =
         SorterPoolSet.validate source |> ignore
         options.CancellationToken.ThrowIfCancellationRequested()
         if source.TestsId <> SortableTests.getId tests then invalidArg "tests" "Pool-seeded evolution requires the source snapshot's exact SortableTests."
@@ -339,8 +393,18 @@ module StandardSgd =
             let members = pool.Members |> Array.map (fun memberValue ->
                 { memberValue with Birthday = 0; ParentId = None; History = SorterPoolHistory.empty; MutationMod = settings.MutationMod })
             { pool with Members = members; Genealogy = None }
-            |> (if settings.TrackGenealogy then SorterPoolGenealogy.start 0 source.TestsId mutator settings.MutationMod else id))
-        evolve snapshotGenerations observe options settings mutator { Generation = 0; TestsId = source.TestsId; Pools = pools } tests
+            |> (if settings.TrackGenealogy && Option.isNone migration then SorterPoolGenealogy.start 0 source.TestsId mutator settings.MutationMod else id))
+        let initial = { source with Generation = 0; Pools = pools; MigrationLog = None }
+        let initial = if settings.TrackGenealogy && Option.isSome migration then
+                          initial |> SorterPoolGenealogy.startPopulation mutator settings.MutationMod
+                      else initial
+        evolve migration snapshotGenerations observe options settings mutator initial tests
+
+    let runObservedPoolsWithSnapshots snapshotGenerations observe options settings mutator source tests =
+        runPools None snapshotGenerations observe options settings mutator source tests
+
+    let runObservedMigratingPoolsWithSnapshots migration snapshotGenerations observe options settings mutator source tests =
+        runPools (Some migration) snapshotGenerations observe options settings mutator source tests
 
     let runObservedWithSnapshots snapshotGenerations observe (options: ParallelOptions) settings mutator models tests =
         let evaluationTests = prepareTests options.CancellationToken tests

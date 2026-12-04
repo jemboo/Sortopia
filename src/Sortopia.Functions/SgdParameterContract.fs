@@ -144,3 +144,20 @@ module internal SgdParameterContract =
                 original.Defaults context @ [ParameterBinding.create ParamKeys.initialPoolSelectionKey InitialPoolSelection.defaultValue
                                              ParameterBinding.create ParamKeys.sorterCountPerPoolKey capacity]
                 |> ParameterDefaults.select context }
+
+    let migrationParameters parameters =
+        poolParameters parameters |> List.filter (fun key -> key.Name <> ParamKeys.initialPoolSelectionKey.Name)
+        |> fun keys -> keys @ [ParamKey.describe ParamKeys.migrationIntervalKey; ParamKey.describe ParamKeys.migrationCountKey]
+
+    let migrationSupport original =
+        let original = poolSupport original
+        { original with
+            Defaults = fun context ->
+                original.Defaults context @ [ParameterBinding.create ParamKeys.migrationIntervalKey 10
+                                             ParameterBinding.create ParamKeys.migrationCountKey 1]
+                |> ParameterDefaults.select context
+            Guidance = fun _ _ -> "Evolve the entire mapped pool set. SorterPoolCount must match the source. Every MigrationInterval completed generations, copy up to MigrationCount top-ranked members to each occupied axis neighbor, then select survivors. Zero MigrationCount disables exchange."
+            EditorRules = ParameterRules.combine [original.EditorRules; Map.ofList [
+                ParameterRules.minimum ParamKeys.migrationIntervalKey 1
+                ParameterRules.minimum ParamKeys.migrationCountKey 0
+                ParameterRules.create ParamKeys.sorterPoolCountKey [] "Must equal the number of pools in the source lattice. All source pools participate." (fun count -> count > 0) ]] }

@@ -142,8 +142,9 @@ public sealed class ProjectRunFunctionEditorTests : IDisposable
             Assert.Equal(ResultsFunctionNames.mergeSortableTests, node.Editor.ResultsFunctionName);
             Assert.Single(node.Editor.ResultsOutputContracts, output => output.Kind == "SortableTests");
             Assert.Contains(page.InspectorItems, item => item.Key == "resultsDefaults");
+            Assert.Same(module.Editor, node.Editor.ResultsFunctionOverride.InheritedSource);
+            if (branch) Assert.Same(module.Editor, node.Editor.SetupFunctionOverride.InheritedSource);
         }
-        Assert.Same(project.Editor, run.Editor!.ResultsFunctionOverride.InheritedSource);
         Assert.Contains("locked", project.Editor!.FunctionsHint);
     }
 

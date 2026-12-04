@@ -9,7 +9,7 @@ parameter-default and span editors for both MSUF4 and MSRS. Its default is `True
 Set it to `False` before generating a run's parameter files to skip history nodes,
 survivor-history indexing, and permanent-boundary rebasing. Members, mutations,
 selection, evaluations, summaries, and resumable snapshots are otherwise identical.
-Disabled snapshots keep the existing version-3 wire format with `Genealogy = None`;
+Disabled snapshots use `Genealogy = None` in the current snapshot wire format;
 the snapshot inspector still shows members and explains why ancestry is unavailable.
 The in-memory member still contains its empty history field.
 
@@ -81,7 +81,18 @@ identities and mutation state, mutator ID, mutation mod, and
 replay version. These fields bind reconstruction to its run and base population;
 member IDs alone do not distinguish runs with different mutation mods.
 
-Snapshot schema version 3 and all DTO keys remain unchanged. Saving validates and
+Toroidal migration uses genealogy replay version 2. Its shared fingerprint binds
+the entire earlier pool set, including the lattice mapping, and reconstruction
+can find a root in any of those pools. Copies retain the same logical member ID,
+mutation cursor, and immutable history; their evaluations may differ under local
+comparator limits. Copying is not a mutation birth. At each permanent boundary,
+all pools rebase to the same population anchor. The inspector follows roots
+across pools when traversing multiple saved intervals. Ordinary independent-pool
+SGD continues to use replay version 1 and its original per-pool anchors. The flat
+birth table and DTO field layout are unchanged.
+
+The genealogy DTO keys introduced in snapshot version 3 remain unchanged in
+version 5, which includes an optional [toroidal pool lattice](evaluation.md#optional-pool-lattice). Saving validates and
 flattens the reachable histories into the same sorted roots and deduplicated,
 parent-before-child birth table. IDs are regenerated from the root, original
 mutator ID, and mutation indices. Loading rebuilds shared tails and releases the
@@ -163,8 +174,8 @@ The original `runObserved`, `runObservedPrepared`, and `resumeObserved` APIs rem
 available. They do not designate permanent boundaries, so their history remains
 anchored at the initial snapshot (or the existing anchor when resuming).
 
-Snapshot payload version 3 includes genealogy; version 2 remains readable with
-`Genealogy = None`. Direct library continuation from a legacy checkpoint begins
+Snapshot payload versions 3 through 5 include genealogy; version 2 remains readable
+with `Genealogy = None`. Direct library continuation from a legacy checkpoint begins
 new history at that checkpoint and cannot recover previously discarded ancestry.
 MSUF4 Standard SGD function version 9 and MSRS version 3 identify the configurable
 tracking contract and interval-specific output identities (genealogy was introduced
@@ -172,7 +183,7 @@ in versions 8 and 2). MSUF4 version 10 and MSRS version 4 rename the size cutoff
 parameter to `SortedFractionForSizeCutoff`. To execute an older run, use the
 current function definition and regenerate its parameter files. Sealed projects
 require a new project version.
-Existing snapshot files remain readable.
+Earlier genealogy-only snapshot files remain readable.
 
 Replay version 1 assumes the current deterministic mutation implementations and
 the original RNG choice and mutator parameters. Changes to mutation or RNG

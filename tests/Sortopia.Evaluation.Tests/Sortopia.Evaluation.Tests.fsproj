@@ -11,6 +11,9 @@
     <Compile Include="ParallelEvaluationTests.fs" />
     <Compile Include="StandardSgdTests.fs" />
     <Compile Include="InitialPoolSelectionTests.fs" />
+    <Compile Include="SorterPoolLatticeTests.fs" />
+    <Compile Include="ToroidalPoolSetTests.fs" />
+    <Compile Include="ToroidalMigrationTests.fs" />
     <Compile Include="SorterPoolGenealogyTests.fs" />
     <Compile Include="EvolutionReportsTests.fs" />
   </ItemGroup>

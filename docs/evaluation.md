@@ -70,6 +70,149 @@ Use DTO `fromDomain`/`toDomain` and `MessagePackSetup.serialize`/`deserialize` w
 
 These are new evaluation wire contracts, not a reader for legacy SortingOps.Mp files. Existing persisted evaluation data needs explicit conversion at the future FileDb migration boundary. No old payload is silently reinterpreted.
 
+## Optional pool lattice
+
+`sorterPoolSet.Lattice` optionally places its member pools on a rectangular integer
+torus. `None` retains an unpositioned population. A `sorterPoolLattice` stores a
+nonempty `Lengths: int array` of positive axis lengths and a `Positions` map from
+pool IDs to `Sortopia.Permutations.latticePoint`. The lengths may differ, and the
+derived `Dimension: int<latticeDimension>` is their count. Every pool has exactly
+one point, every point has that dimension, and positions may be sparse.
+The derived `Count: bigint` is the product of all axis lengths, including unoccupied
+sites. For example, lengths `[|4; 6|]` give `Count = 24I` even if only three pools
+are placed. It uses arbitrary-precision integers so large lattices cannot overflow.
+
+`SorterPoolSet.withLattice` wraps each input coordinate modulo its corresponding
+axis length and rejects positions that coincide after wrapping. Stored coordinates
+are canonical: `0 <= coordinate[i] < Lengths[i]`. An axis of length 1 is supported.
+`SorterPoolLattice.wrapPoint` also wraps arbitrary points, for example after a move
+across a boundary. It accepts negative coordinates and handles the full Int32 range.
+
+For example, attach a two-dimensional placement to an existing snapshot:
+
+```fsharp
+open Sortopia.Permutations
+open Sortopia.Evaluation.Sgd
+
+let positions =
+    snapshot.Pools
+    |> Array.mapi (fun index pool -> pool.Id, latticePoint.create [|index; -1|])
+    |> Map.ofArray
+let lengths = [|snapshot.Pools.Length; 6|]
+let positioned = SorterPoolSet.withLattice lengths positions snapshot
+let point = SorterPoolSet.tryGetPosition snapshot.Pools[0].Id positioned
+let poolAtPoint = SorterPoolSet.tryGetPoolAt (latticePoint.create [|0; -1|]) positioned
+let neighbors = SorterPoolSet.getNeighbors snapshot.Pools[0].Id positioned
+// On a 4 x 6 torus, (-1, 6) wraps to (3, 0).
+let wrapped = SorterPoolLattice.wrapPoint [|4; 6|] (latticePoint.create [|-1; 6|])
+let unpositioned = SorterPoolSet.withoutLattice positioned
+```
+
+`SorterPoolSet.tryGetPoolAt point snapshot` wraps the point's coordinates using
+the axis lengths and returns `Some pool` for an occupied site, or `None` for an
+unoccupied site or an unmapped set. Negative coordinates and coordinates beyond
+either boundary are supported. On a mapped set, a point with the wrong dimension
+raises `ArgumentException`.
+
+`SorterPoolSet.getNeighbors poolId snapshot` returns the pools one lattice step
+away along a single axis, with wraparound at both ends of every axis. It ignores
+empty sites and diagonals, excludes the queried pool, and returns each neighbor
+once in `snapshot.Pools` order. Axes of length 1 add no neighbors; on an axis of
+length 2, the two directions reach the same neighbor. An unmapped set or an unknown
+pool ID returns an empty array.
+
+The mapping follows pool identity rather than array order. Observed evolution,
+resuming snapshots, and starting a run from existing pools preserve positions.
+`InitialPoolSelection.selectSet` selects a population with only the chosen pools'
+positions; the existing `select` function still returns just a pool array. A direct
+record update that changes the pool identities must update the mapping as well.
+The mapping is metadata and does not change mutation or selection behavior.
+
+Snapshot payload version 5 stores optional `Lattice` at MessagePack key 4.
+The lattice DTO keeps dimension at key 0 and placements at key 1, and adds axis
+lengths at key 2. Each placement stores pool ID at key 0 and integer coordinates
+at key 1. Readers and writers validate positive lengths, matching dimensions,
+canonical coordinates, complete coverage, and distinct positions. Streaming source
+selection and copy also preserve and validate the lengths and mapping.
+
+Version 2 and 3 snapshots remain readable with `Lattice = None`, as do version 4
+snapshots without a mapping. A version 4 unbounded mapping has no torus lengths,
+so loading it reports that explicit lengths are required. To migrate one, deserialize
+its `sorterPoolSetDto`, retain its positions, convert the DTO with `Lattice = None`,
+then attach the retained positions using `SorterPoolSet.withLattice lengths` and
+save again. No axis lengths are inferred and existing files are not rewritten.
+
+## Creating a toroidal pool population
+
+The branch results function `sorter-pool-set.toroidal-2d` creates a generation-zero
+pool set from a saved `SorterModelSet` and matching `SortableTests`. Use
+`sorter-eval.source` as the setup function to select and copy those inputs from
+their source projects. The results parameters are `SorterPoolLatticeWidth` and
+`SorterPoolLatticeHeight`, both positive integers with suggested defaults of 2.
+The function saves one ordinary `SorterPoolSet` result; it does not need SGD
+snapshot or reporting settings.
+
+There is one pool at every lattice site. Pool index `p` has coordinates
+`[|p % width; p / width|]`, so x advances first. Models are read in the source's
+`SorterModels` order (ascending model ID). Model `i` goes to pool
+`i % (width * height)`, and each model is assigned exactly once. For six pools and
+14 models, the pools receive model indices `[0; 6; 12]`, `[1; 7; 13]`, `[2; 8]`,
+`[3; 9]`, `[4; 10]`, and `[5; 11]`. No shuffle, ranking, deduplication, or truncation
+is applied. At least one source model per site is required because pools must be
+nonempty.
+
+Members receive compact V1 evaluations against the selected tests using the same
+CE evaluation limit as initial SGD pools. Pools retain the source `RawCeLength`;
+generation, birthdays, mutation cursors, and mutation mods start at zero, with no
+parent links or genealogy. Pool and member IDs are deterministic for the source,
+tests, and grid shape. The resulting pool set can be used as a source for the
+existing pool-seeded evolution functions.
+
+For direct library use, call
+`ToroidalPoolSet.create parallelOptions width height models tests`.
+
+## Toroidal migration evolution
+
+Choose the branch results function `sorter-sgd.toroidal.msuf4.simple` or
+`sorter-sgd.toroidal.msrs.simple`, matching the source models. Use
+`sorter-pool.source` for setup and select a mapped `SorterPoolSet` and its exact
+`SortableTests`. The pool source can be the single result of
+`sorter-pool-set.toroidal-2d` or a saved evolution checkpoint. Only the latter
+needs `GenerationCurrent` and `SnapshotInterval` to select a source generation.
+
+These functions evolve the entire source pool set. Set `SorterPoolCount` to the
+source's pool count and `SorterCountPerPool` large enough for every starting pool.
+The usual mutation, parent-selection, scoring, snapshot, and reporting controls
+apply. Initial model/pool selection parameters are omitted because all mapped
+source pools participate. Source pool identities and positions remain fixed;
+the new run starts at generation zero.
+
+`MigrationInterval` defaults to 10 completed generations. `MigrationCount`
+defaults to 1 member per occupied neighboring pool; zero disables exchange.
+After local evolution, at generations divisible by the interval, each pool
+exports up to that many best members, ranked by `SorterEvalMeasure` with member
+ID breaking ties. Neighbors are one step along a single axis with wraparound.
+Empty sites, diagonals, self-neighbors, and duplicate directions are excluded.
+This works for any supported lattice dimension, including unequal axis lengths.
+
+All exports are selected before any destination changes. A member can travel
+only one edge in an exchange. Copies retain their model, identity, birth,
+mutation cursor, and history. Each destination merges copies with its local
+survivors, removes repeated member identities, refreshes evaluations for its
+own comparator limit, and applies the usual survivor selection and capacity.
+Exported members remain candidates in their source pool, but survival is not
+guaranteed at either endpoint. Pool-local comparator limits remain in place.
+
+Migration happens before observing the completed generation. Both permanent
+and temporary snapshots therefore contain the completed exchange, and resuming
+does not repeat it. `TrackGenealogy` supports cross-pool ancestry using a shared
+population anchor; copied members remain one logical lineage. Migration events
+do not add mutation births. See [survivor genealogy](survivor-genealogy.md).
+
+The library entry points are `StandardSgd.runObservedMigratingPoolsWithSnapshots`
+and `StandardSgd.resumeObservedMigratingWithSnapshots`, taking
+`toroidalMigrationSettings` (`Interval` and `Count`) before the usual arguments.
+
 ## Verification
 
 The consolidated Evaluation.Tests project retains all six substantive legacy tests. Added regression tests cover an independent scalar oracle across SIMD boundaries and partial blocks, dirty padding lanes, usage snapshots, original network indices, merging, exact large DTO values, invalid inputs, all result versions, sets and culture-independent scoring round trips. Run the full solution tests as described in the README.

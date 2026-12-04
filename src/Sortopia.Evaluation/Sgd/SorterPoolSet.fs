@@ -9,6 +9,7 @@ open System.Security.Cryptography
 open Microsoft.FSharp.NativeInterop
 open FSharp.UMX
 open Sortopia.Core
+open Sortopia.Permutations
 open Sortopia.Sorting
 open Sortopia.Models.Sorting
 open Sortopia.Evaluation
@@ -59,12 +60,119 @@ type sorterPool = {
     Genealogy: sorterPoolGenealogy option
 }
 
+/// An injective placement of all pools on a rectangular integer torus.
+/// Axis i has Lengths[i] sites; stored coordinates are in 0..Lengths[i]-1.
+type sorterPoolLattice = {
+    Lengths: int array
+    Positions: Map<Guid<sorterPoolId>, latticePoint>
+}
+with
+    member this.Dimension : int<latticeDimension> = UMX.tag this.Lengths.Length
+    /// Total lattice sites, including unoccupied ones; bigint avoids overflow.
+    member this.Count : bigint =
+        this.Lengths |> Array.fold (fun count length -> count * bigint length) 1I
+
+module SorterPoolLattice =
+    let private validateLengths (lengths: int array) =
+        if isNull lengths || lengths.Length = 0 || lengths |> Array.exists (fun length -> length <= 0) then
+            invalidArg "lengths" "A toroidal pool lattice needs a positive length for each dimension."
+
+    let private validatePoint (lengths: int array) (point: latticePoint) =
+        if isNull point.Coords || point.Dimension <> lengths.Length then
+            invalidArg "point" "Every pool position must match the lattice dimension."
+
+    let private wrap (lengths: int array) (point: latticePoint) =
+        validatePoint lengths point
+        point.Coords |> Array.mapi (fun axis coordinate ->
+            let remainder = coordinate % lengths[axis]
+            if remainder < 0 then remainder + lengths[axis] else remainder)
+        |> latticePoint.create
+
+    /// Wrap signed coordinates independently on each axis, including negative multiples.
+    let wrapPoint lengths point =
+        validateLengths lengths
+        wrap lengths point
+
+    let validate poolIds (value: sorterPoolLattice) =
+        if isNull (box value) || isNull (box value.Positions) then
+            invalidArg "lattice" "A pool lattice needs lengths and positions."
+        validateLengths value.Lengths
+        let ids = Set.ofSeq poolIds
+        if Set.isEmpty ids || Set.contains (UMX.tag Guid.Empty) ids || (value.Positions |> Map.keys |> Set.ofSeq) <> ids then
+            invalidArg "lattice" "A pool lattice must map exactly the member pool identities."
+        let points = HashSet<int array>(HashIdentity.Structural)
+        for KeyValue(_, point) in value.Positions do
+            validatePoint value.Lengths point
+            point.Coords |> Array.iteri (fun axis coordinate ->
+                if coordinate < 0 || coordinate >= value.Lengths[axis] then
+                    invalidArg "lattice" "Stored pool positions must lie within the toroidal lattice lengths.")
+            if not (points.Add point.Coords) then
+                invalidArg "lattice" "Each pool must occupy a distinct lattice point."
+        value
+
+    /// Normalize coordinates and reject collisions after wrapping.
+    let create lengths positions =
+        validateLengths lengths
+        if isNull (box positions) then nullArg "positions"
+        let lengths = Array.copy lengths
+        { Lengths = lengths; Positions = positions |> Map.map (fun _ point -> wrap lengths point) }
+        |> validate (positions |> Map.keys)
+
+    /// Preserve coordinates when selecting or reordering a subset of pools.
+    let restrict poolIds (value: sorterPoolLattice) =
+        let ids = Set.ofSeq poolIds
+        { value with Positions = value.Positions |> Map.filter (fun id _ -> ids.Contains id) }
+
+/// One delivered export, recorded before duplicate coalescing and survivor selection.
+[<Struct>]
+type sorterPoolMigrationEvent = {
+    Generation: int
+    SourcePoolId: Guid<sorterPoolId>
+    DestinationPoolId: Guid<sorterPoolId>
+    MemberId: Guid<sorterPoolMemberId>
+    AlreadyPresent: bool
+    Retained: bool
+}
+
+/// Complete coverage of (BaseGeneration, snapshot.Generation]. Events are newest first;
+/// immutable tails can be shared by generation reports without copying the whole log.
+type sorterPoolMigrationLog = {
+    BaseGeneration: int
+    Events: sorterPoolMigrationEvent list
+}
+
+module SorterPoolMigrationLog =
+    let validate generation (lattice: sorterPoolLattice option) (value: sorterPoolMigrationLog) =
+        let invalid () = invalidArg "migrationLog" "Invalid recorded migration interval or event."
+        if isNull (box value) || isNull (box value.Events) || value.BaseGeneration < 0 || value.BaseGeneration > generation then invalid ()
+        let lattice = lattice |> Option.defaultWith (fun () -> invalid (); Unchecked.defaultof<_>)
+        let unique = HashSet<_>()
+        let mutable lastGeneration = generation
+        for event in value.Events do
+            if event.Generation <= value.BaseGeneration || event.Generation > lastGeneration || %event.MemberId = Guid.Empty
+               || event.SourcePoolId = event.DestinationPoolId
+               || not (unique.Add(event.Generation, event.SourcePoolId, event.DestinationPoolId, event.MemberId)) then invalid ()
+            lastGeneration <- event.Generation
+            match Map.tryFind event.SourcePoolId lattice.Positions, Map.tryFind event.DestinationPoolId lattice.Positions with
+            | Some source, Some destination ->
+                let mutable different = 0
+                for axis = 0 to lattice.Lengths.Length - 1 do
+                    let distance = abs (source.Coords[axis] - destination.Coords[axis])
+                    if distance <> 0 then
+                        different <- different + 1
+                        if distance <> 1 && distance <> lattice.Lengths[axis] - 1 then invalid ()
+                if different <> 1 then invalid ()
+            | _ -> invalid ()
+        value
+
 /// Population at one generation; model prefixes and mutation cursors are preserved.
 /// Sampled history is stored separately as SorterPoolSummarySet results.
 type sorterPoolSet = {
     Generation: int
     TestsId: Guid<sortableTestsId>
     Pools: sorterPool array
+    Lattice: sorterPoolLattice option
+    MigrationLog: sorterPoolMigrationLog option
 }
 
 module SorterPoolHistory =
@@ -162,7 +270,7 @@ module SorterPoolHistory =
 module SorterPoolSet =
     let private validateGenealogyHeader generation (genealogy: sorterPoolGenealogy) =
         let invalid () = invalidArg "value" "Invalid or incomplete survivor genealogy."
-        if isNull (box genealogy) || genealogy.Version <> 1
+        if isNull (box genealogy) || (genealogy.Version <> 1 && genealogy.Version <> 2)
            || genealogy.BaseGeneration < 0 || genealogy.BaseGeneration > generation
            || genealogy.BaseFingerprint = Guid.Empty || %genealogy.MutatorId = Guid.Empty then invalid ()
 
@@ -182,6 +290,9 @@ module SorterPoolSet =
             if ids |> Array.contains Guid.Empty || (Array.distinct ids).Length <> ids.Length then
                 invalidArg "value" $"Invalid or duplicate {name} identities."
         unique "pool" (value.Pools |> Array.map (fun pool -> %pool.Id))
+        value.Lattice |> Option.iter (fun lattice ->
+            SorterPoolLattice.validate (value.Pools |> Seq.map _.Id) lattice |> ignore)
+        value.MigrationLog |> Option.iter (fun log -> SorterPoolMigrationLog.validate value.Generation value.Lattice log |> ignore)
         for pool in value.Pools do
             if pool.RawCeLength < 0 || isNull pool.Members || pool.Members.Length = 0 then invalidArg "value" "Invalid SGD pool."
             unique "member" (pool.Members |> Array.map (fun memberValue -> %memberValue.Id))
@@ -201,6 +312,47 @@ module SorterPoolSet =
 
     let validate value =
         validateWith (fun generation pool -> SorterPoolHistory.visit generation pool |> ignore) value
+
+    /// Attach a complete toroidal placement; wrapped positions must be distinct.
+    let withLattice lengths positions value =
+        { value with Lattice = Some (SorterPoolLattice.create lengths positions) } |> validate
+
+    let withoutLattice value = { value with Lattice = None; MigrationLog = None }
+
+    let tryGetPosition poolId value =
+        value.Lattice |> Option.bind (fun lattice -> Map.tryFind poolId lattice.Positions)
+
+    /// Wrap the point on each axis and return its pool, or None for an empty site
+    /// or an unmapped set. A mapped set requires the point's dimension to match.
+    let tryGetPoolAt point (value: sorterPoolSet) : sorterPool option =
+        value.Lattice |> Option.bind (fun lattice ->
+            let wrapped = SorterPoolLattice.wrapPoint lattice.Lengths point
+            lattice.Positions
+            |> Map.tryFindKey (fun _ position -> position.Coords = wrapped.Coords)
+            |> Option.bind (fun poolId -> value.Pools |> Array.tryFind (fun pool -> pool.Id = poolId)))
+
+    /// Pools one step away along a single axis, wrapping at each boundary.
+    /// Empty sites and the queried pool are excluded; results follow Pools order.
+    /// Returns no neighbors when the set is unmapped or poolId has no position.
+    let getNeighbors poolId (value: sorterPoolSet) : sorterPool array =
+        match value.Lattice with
+        | None -> [||]
+        | Some lattice ->
+            match Map.tryFind poolId lattice.Positions with
+            | None -> [||]
+            | Some point ->
+                let neighbors = HashSet<int array>(HashIdentity.Structural)
+                lattice.Lengths |> Array.iteri (fun axis length ->
+                    if length > 1 then
+                        let previous = Array.copy point.Coords
+                        previous[axis] <- if point[axis] = 0 then length - 1 else point[axis] - 1
+                        neighbors.Add previous |> ignore
+                        if length > 2 then
+                            let next = Array.copy point.Coords
+                            next[axis] <- if point[axis] = length - 1 then 0 else point[axis] + 1
+                            neighbors.Add next |> ignore)
+                value.Pools |> Array.filter (fun pool ->
+                    pool.Id <> poolId && neighbors.Contains lattice.Positions[pool.Id].Coords)
 
     /// Validate and flatten once when writing a snapshot; no second history walk.
     let flatten value =

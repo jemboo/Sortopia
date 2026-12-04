@@ -92,7 +92,7 @@ public sealed class WorkspaceHierarchyTests : IDisposable
         root.Children.Add(sourceModule); // Its functions belong on a separate module path from the consumer.
         var sourceSettings = ProjectSettings(container.IsBranch);
         sourceSettings.resultsFunctionName = Sortopia.Functions.ResultsFunctionNames.standardMssiSimpleEvaluationInputs;
-        sourceSettings.resultsParameterDefaults = [.. RunExecutionTests.UniformModelDefaults(8), RunExecutionTests.Binding("SortableDataFormat", "Bools")];
+        sourceSettings.resultsParameterDefaults = [.. RunExecutionTests.UniformModelDefaults(8), .. RunExecutionTests.InitialSelectionDefaults, RunExecutionTests.Binding("SortableDataFormat", "Bools")];
         sourceSettings.resultsDataTypes = [];
         sourceModule.Editor!.LoadFixtureSettings(sourceSettings);
         var source = new WorkspaceTreeNode(WorkspaceEntityKind.Project, "Setup source", family: container.Family);

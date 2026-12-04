@@ -81,7 +81,7 @@ public sealed class SnapshotMembersTests : IDisposable
                 sortopiaDataType.NewSorterPoolSet(""), ListModule.OfSeq(query.ParamMap.Keys), query, ListModule.OfSeq(new[] { dependency, testsKey.Reference }));
             var snapshot = observed[generation];
             if (!genealogy) snapshot = new(snapshot.Generation, snapshot.TestsId, snapshot.Pools.Select(p => new sorterPool(p.Id, p.RawCeLength,
-                p.Members.Select(m => new sorterPoolMember(m.Id, m.Model, m.MutationIndex, m.MutationMod, m.Birthday, m.ParentId, m.Evaluation, SorterPoolHistory.empty)).ToArray(), null!)).ToArray());
+                p.Members.Select(m => new sorterPoolMember(m.Id, m.Model, m.MutationIndex, m.MutationMod, m.Birthday, m.ParentId, m.Evaluation, SorterPoolHistory.empty)).ToArray(), null!)).ToArray(), snapshot.Lattice, snapshot.MigrationLog);
             var result = ((ISortopiaDb)store).GetOrCreate(key,
                 FuncConvert.FromFunc(() => FSharpResult<sortopiaStorageData, string>.NewOk(sortopiaStorageData.NewSorterPoolSet(snapshot))), Token);
             Assert.True(result.IsOk, result.IsError ? result.ErrorValue : "");
@@ -427,7 +427,7 @@ public sealed class SnapshotMembersTests : IDisposable
         Assert.False(model.HasSnapshot); Assert.Null(model.Network);
         File.WriteAllBytes(fixture.TestsPath, bytes);
         var snapshot = fixture.Observed[4];
-        var mismatch = new sorterPoolSet(snapshot.Generation, Guid.NewGuid(), snapshot.Pools);
+        var mismatch = new sorterPoolSet(snapshot.Generation, Guid.NewGuid(), snapshot.Pools, snapshot.Lattice, snapshot.MigrationLog);
         var exception = Assert.Throws<InvalidOperationException>(() => FileInspection.loadPoolTests(fixture.Paths[4], mismatch, Token));
         Assert.Contains("test ID", exception.Message);
         await model.LoadAsync(); await model.PendingPreview;

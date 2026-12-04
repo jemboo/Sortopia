@@ -96,3 +96,9 @@ module InitialPoolSelection =
         let ids = source.Pools |> Array.map (fun pool -> pool.Id, score selection pool) |> selectIds selection count
         let pools = source.Pools |> Array.map (fun pool -> pool.Id, pool) |> Map.ofArray
         ids |> Array.map (fun id -> pools[id])
+
+    /// Select whole pools together with their optional lattice positions.
+    let selectSet selection count (source: sorterPoolSet) =
+        let pools = select selection count source
+        { source with Pools = pools
+                      Lattice = source.Lattice |> Option.map (SorterPoolLattice.restrict (pools |> Seq.map _.Id)); MigrationLog = None }

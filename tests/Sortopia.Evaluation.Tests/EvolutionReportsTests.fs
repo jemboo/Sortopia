@@ -26,8 +26,8 @@ module EvolutionReportsTests =
             (UMX.tag unsorted) 0<sequenceHash> (UMX.tag (ces - 1)) (UMX.tag stages) (UMX.tag ces)
             (UMX.tag true) 0<stageCrossings> 0<reflectiveCount> |> sorterEval.V1
 
-    let private snapshot groups =
-        { Generation = 0; TestsId = UMX.tag (Guid.NewGuid())
+    let private snapshot groups : sorterPoolSet =
+        { Generation = 0; TestsId = UMX.tag (Guid.NewGuid()); Lattice = None; MigrationLog = None
           Pools = groups |> Array.map (fun evaluations ->
               { Id = UMX.tag (Guid.NewGuid()); RawCeLength = 100; Genealogy = None
                 Members = evaluations |> Array.map (fun evaluation ->

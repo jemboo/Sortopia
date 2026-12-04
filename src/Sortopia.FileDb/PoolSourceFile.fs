@@ -43,6 +43,7 @@ type internal poolFileValidation = {
     Generation: int
     TestsId: Guid
     PoolCount: int
+    Lattice: sorterPoolLattice option
     ContentHash: byte array
     PayloadHash: byte array
 }
@@ -140,11 +141,13 @@ module internal PoolSourceFile =
                     available)
         let buffers = SequencePool(1, PoolReadBuffers())
         use reader = new MessagePackStreamReader(raw, true, buffers)
-        if reader.ReadArrayHeaderAsync(token).GetAwaiter().GetResult() <> 4 then invalidOp "Invalid pool snapshot header."
+        let fields = reader.ReadArrayHeaderAsync(token).GetAwaiter().GetResult()
+        if fields <> 4 && fields <> 5 && fields <> 6 then invalidOp "Invalid pool snapshot header."
         let version = nextValue<int> reader token
         let generation = nextValue<int> reader token
         let identity = nextValue<Guid> reader token
-        if (version <> 2 && version <> 3) || generation < 0 || identity = Guid.Empty then invalidOp "Unsupported or invalid pool snapshot."
+        if version < 2 || version > 6 || generation < 0 || identity = Guid.Empty
+           || (version >= 4 && fields < 5) || (version = 6 && fields <> 6) then invalidOp "Unsupported or invalid pool snapshot."
         if testsId |> Option.exists ((<>) identity) then invalidArg "tests" "Select the exact SortableTests used by the source pool snapshot."
         let count = reader.ReadArrayHeaderAsync(token).GetAwaiter().GetResult()
         if count < 1 then invalidOp "A pool snapshot needs pools."
@@ -156,7 +159,8 @@ module internal PoolSourceFile =
             let dto = nextValue<sorterPoolDto> reader token
             if isNull (box dto) || not (ids.Add dto.Id) then invalidOp "Invalid or duplicate pool identity."
             if shouldRead dto.Id then
-                let value = SorterPoolSetDto.toDomain { Version = version; Generation = generation; TestsId = identity; Pools = [|dto|] }
+                // The set-level placement follows the pools and is validated below.
+                let value = SorterPoolSetDto.toDomain { Version = version; Generation = generation; TestsId = identity; Pools = [|dto|]; Lattice = None; MigrationLog = None }
                 if channelCount |> Option.exists (fun width -> value.Pools[0].Members |> Array.exists (fun memberValue -> int (SorterModel.getChannelCount memberValue.Model) <> width)) then
                     invalidArg "source" "Source pool members and tests must have matching channel counts."
                 visit value.Pools[0]
@@ -167,10 +171,22 @@ module internal PoolSourceFile =
                     MessagePackSerializer.Serialize(writer, normalized, MessagePackSetup.options, token)
                     writer.Complete()
         for _ = 1 to count do validatePool ()
+        let latticeDto = if fields >= 5 then nextValue<sorterPoolLatticeDto option> reader token else None
+        let lattice =
+            SorterPoolLatticeDto.fromSnapshot version latticeDto
+            |> Option.map (SorterPoolLattice.validate (ids |> Seq.map UMX.tag))
+        if normalize then
+            lattice |> Option.iter (fun value -> content.AppendData(MessagePackSetup.serialize (SorterPoolLatticeDto.fromDomain value)))
+        let migrationDto = if fields = 6 then nextValue<sorterPoolMigrationLogDto option> reader token else None
+        let migrationLog =
+            if version < 6 then None else
+                migrationDto |> Option.map (SorterPoolMigrationLogDto.toDomain >> SorterPoolMigrationLog.validate generation lattice)
+        if normalize then
+            migrationLog |> Option.iter (fun value -> content.AppendData(MessagePackSetup.serialize (SorterPoolMigrationLogDto.fromDomain value)))
         if reader.ReadAsync(token).GetAwaiter().GetResult().HasValue || not reader.RemainingBytes.IsEmpty then
             invalidOp "Unexpected trailing pool snapshot data."
         if not finished then invalidOp "Incomplete pool payload verification."
-        { Generation = generation; TestsId = identity; PoolCount = count
+        { Generation = generation; TestsId = identity; PoolCount = count; Lattice = lattice
           ContentHash = content.GetHashAndReset(); PayloadHash = payloadHash.GetHashAndReset() }
 
     let validate stream header reference testsId channelCount token =
@@ -190,7 +206,8 @@ module internal PoolSourceFile =
         let second = scan false wanted.Contains (fun pool -> selected.Add(pool.Id, SorterPoolGenealogy.clear pool))
                           stream header reference None None token
         if first.PayloadHash <> second.PayloadHash then invalidOp "The source pool payload changed during selection."
-        { Generation = first.Generation; TestsId = UMX.tag first.TestsId; Pools = chosen |> Array.map (fun id -> selected[id]) }
+        { Generation = first.Generation; TestsId = UMX.tag first.TestsId; Pools = chosen |> Array.map (fun id -> selected[id])
+          Lattice = first.Lattice |> Option.map (SorterPoolLattice.restrict chosen); MigrationLog = None }
 
     let payloadHash (stream: Stream) (header: dataHeader) (token: CancellationToken) =
         stream.Position <- header.PayloadOffset

@@ -16,6 +16,7 @@ open Sortopia.Sorting.Inputs
 
 type dataFileInspection = { Kind: string; Description: string; Json: string }
 type dataFileQuery = { DataType: sortopiaDataType; Parameters: parameterBinding list }
+type poolSnapshotFile = { Generation: int; Path: string }
 
 /// Read-only file inspection. Metadata stays lightweight; pool histograms have an explicit payload reader.
 module FileInspection =
@@ -112,6 +113,79 @@ module FileInspection =
         | Ok _ -> invalidOp "Expected a pool snapshot."
         | Error message -> invalidOp message
 
+    /// Find saved generations with the exact same query and dependency identity.
+    /// Only GenerationCurrent may differ; no population payloads are decoded here.
+    let listPoolSnapshots path (token: CancellationToken) =
+        let path = Path.GetFullPath path
+        let header = (DataEnvelope.readHeader path token).Envelope
+        if header.Kind <> "SorterPoolSet" then invalidArg "path" "Select a SorterPoolSet snapshot."
+        let generationOf bytes =
+            (DataKey.readQuery bytes).Parameters |> parameterSet.fromBindings
+            |> fun parameters -> parameters.TryFind ParamKeys.generationCurrentKey
+        match generationOf header.QueryBytes with
+        | None -> [||] // Static initializers have no evolution timeline.
+        | Some _ ->
+            let normalized query identity =
+                (DataKey.withQueryBinding query identity (ParameterBinding.create ParamKeys.generationCurrentKey 0)).Reference.Id
+            let identity = normalized header.QueryBytes header.IdentityBytes
+            Directory.EnumerateFiles(Path.GetDirectoryName path, "*.msgpack")
+            |> Seq.choose (fun candidate ->
+                token.ThrowIfCancellationRequested()
+                // An unrelated incomplete file must not hide this snapshot's timeline.
+                try
+                    if File.GetAttributes(candidate).HasFlag FileAttributes.ReparsePoint then None
+                    else
+                        let other = (DataEnvelope.readHeader candidate token).Envelope
+                        if other.Kind <> "SorterPoolSet" then None
+                        else
+                            match generationOf other.QueryBytes with
+                            | Some generation when normalized other.QueryBytes other.IdentityBytes = identity
+                                                   && String.Equals(Path.GetFileNameWithoutExtension candidate, other.Id.ToString(), StringComparison.OrdinalIgnoreCase) ->
+                                Some { Generation = generation; Path = candidate }
+                            | _ -> None
+                with
+                | :? IOException | :? InvalidOperationException | :? ArgumentException | :? MessagePackSerializationException -> None)
+            |> Seq.sortBy _.Generation
+            |> Seq.toArray
+
+    /// Read actual delivered copies across complete snapshot intervals. Missing logs
+    /// or anchors are errors, never an invitation to infer events from survivors.
+    let loadPoolMigrationEvents path (snapshot: sorterPoolSet) fromGeneration (token: CancellationToken) =
+        if fromGeneration < 0 || fromGeneration > snapshot.Generation then invalidArg "fromGeneration" "Invalid migration history range."
+        SorterPoolSet.validate snapshot |> ignore
+        let path = Path.GetFullPath path
+        let header = (DataEnvelope.readHeader path token).Envelope
+        let parameters = (readDataQuery path token).Parameters |> parameterSet.fromBindings
+        if header.Kind <> "SorterPoolSet" || parameters.TryFind ParamKeys.generationCurrentKey <> Some snapshot.Generation then
+            invalidArg "snapshot" "The selected snapshot does not match its saved file."
+        let project = path |> Path.GetDirectoryName |> Path.GetDirectoryName |> Path.GetDirectoryName |> Path.GetDirectoryName
+        let store = SortopiaFileDb(project, UMX.tag header.ProjectId)
+        let events = ResizeArray<sorterPoolMigrationEvent>()
+        let mutable current = snapshot
+        let mutable complete = false
+        while not complete do
+            token.ThrowIfCancellationRequested()
+            let log = current.MigrationLog |> Option.defaultWith (fun () ->
+                invalidOp $"Actual migration events were not recorded at generation {current.Generation}. Older snapshots cannot supply an exact event history.")
+            for event in log.Events do
+                token.ThrowIfCancellationRequested()
+                if event.Generation > fromGeneration then events.Add event
+            if log.BaseGeneration <= fromGeneration then complete <- true
+            else
+                if log.BaseGeneration >= current.Generation then
+                    invalidOp $"Actual migration history before generation {current.Generation} is unavailable."
+                let key = DataKey.withQueryBinding header.QueryBytes header.IdentityBytes
+                              (ParameterBinding.create ParamKeys.generationCurrentKey log.BaseGeneration)
+                let previousPath = store.GetPath key.Reference
+                if not (File.Exists previousPath) then
+                    raise (FileNotFoundException($"Migration history snapshot at generation {log.BaseGeneration} is missing.", previousPath))
+                let previous = loadPoolSnapshot previousPath token
+                if previous.Generation <> log.BaseGeneration || previous.TestsId <> snapshot.TestsId || previous.Lattice <> snapshot.Lattice
+                   || (previous.Pools |> Array.map _.Id |> Set.ofArray) <> (snapshot.Pools |> Array.map _.Id |> Set.ofArray) then
+                    invalidOp "Migration history snapshots have inconsistent generations, tests, pools or lattice positions."
+                current <- previous
+        events.ToArray() |> Array.rev
+
     /// Resolve the exact test input saved in the snapshot identity, without run metadata
     /// or a search that could select tests from a different parameter sweep.
     let loadPoolTests path (snapshot: sorterPoolSet) (token: CancellationToken) =
@@ -168,15 +242,18 @@ module FileInspection =
         let mutable currentPath = path
         let mutable current = snapshot
         let mutable currentMember = memberId
+        let mutable currentPoolIndex = poolIndex
         let mutable complete = false
         while not complete do
             token.ThrowIfCancellationRequested()
-            let previousPath, previous, lineage = loadPoolLineageInterval currentPath current poolIndex currentMember token
+            let previousPath, previous, lineage = loadPoolLineageInterval currentPath current currentPoolIndex currentMember token
             intervals.Add lineage
             let root = lineage[0]
             if root.ParentId.IsNone then complete <- true
             else
-                let earlierPool = previous.Pools[poolIndex]
+                if current.Pools[currentPoolIndex].Genealogy.Value.Version = 2 then
+                    currentPoolIndex <- previous.Pools |> Array.findIndex (fun pool -> pool.Members |> Array.exists (fun memberValue -> memberValue.Id = root.Id))
+                let earlierPool = previous.Pools[currentPoolIndex]
                 match earlierPool.Genealogy with
                 | Some genealogy when genealogy.BaseGeneration < previous.Generation ->
                     currentPath <- previousPath
