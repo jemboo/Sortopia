@@ -59,25 +59,32 @@ module SorterEvalReportExport =
 
     type private source = { Database: IRunDatabase; Output: plannedOutput; Metadata: reportRow; ParameterFile: string; Folder: string; Item: runParameters }
 
-    let private hasEvolution (source: source) = source.Item.Reporting.IsSome || source.Item.Sgd.IsSome
+    let private hasEvolution (item: runParameters) = item.Reporting.IsSome || item.Sgd.IsSome
 
-    let private writeEvolution sources columns temporary token =
-        let reporting = sources |> Array.filter hasEvolution |> Array.distinctBy (fun source -> source.Folder, source.Item.Id)
+    let private writeEvolution availableOnly sources columns temporary token =
+        let reporting = sources |> Array.filter (fun source -> hasEvolution source.Item) |> Array.distinctBy (fun source -> source.Folder, source.Item.Id)
         let mutable summaryRows = 0L
+        let path = Path.Combine(temporary, "EvolutionSummary.csv")
         if reporting.Length > 0 then
-            use summaryStream = File.Create(Path.Combine(temporary, "EvolutionSummary.csv"))
+            use summaryStream = File.Create(path)
             use summary = new CsvReportWriter(summaryStream, columns EvolutionReports.columns)
             for source in reporting do
-                let _, rows = RunOutputFiles.loadSamples source.Folder source.Item token
+                let rows =
+                    if availableOnly then
+                        RunOutputFiles.loadSummaryHistory source.Folder source.Item token
+                        |> Option.map (fun history -> history.Summary.Rows)
+                        |> Option.defaultValue [||]
+                    else RunOutputFiles.loadSamples source.Folder source.Item token |> snd
                 for row in rows do
                     summary.Write(ReportRow.combine source.Metadata (EvolutionReports.row row), token)
                     summaryRows <- summaryRows + 1L
-        reporting.Length > 0, summaryRows
+        if availableOnly && reporting.Length > 0 && summaryRows = 0L then File.Delete path
+        summaryRows
 
     /// Build the selected export before replacing the project's previous report files.
-    let exportFiles (parameterFiles: string array) (outputFolder: string) (token: CancellationToken) =
+    let private export availableOnly (parameterFiles: string array) (outputFolder: string) (token: CancellationToken) =
         token.ThrowIfCancellationRequested()
-        if parameterFiles.Length = 0 then invalidArg "parameterFiles" "Select at least one completed branch run parameter file with sorter evaluations."
+        if parameterFiles.Length = 0 then invalidArg "parameterFiles" "Select at least one branch run parameter file with saved results."
         let destination = Path.GetFullPath outputFolder
         if File.Exists destination then invalidArg "outputFolder" "Choose a report folder."
         if Directory.Exists destination && File.GetAttributes(destination).HasFlag FileAttributes.ReparsePoint then
@@ -118,27 +125,32 @@ module SorterEvalReportExport =
                     match dynamicColumns.TryGetValue name with
                     | true, old when old <> kind -> invalidOp $"Report column '{name}' has inconsistent saved value types."
                     | _ -> dynamicColumns[name] <- kind
-                plan |> Map.toArray |> Array.filter (fun (descriptor, _) -> isReportOutput descriptor.DataType) |> Array.map (fun (descriptor, output) ->
+                plan |> Map.toArray |> Array.filter (fun (descriptor, _) -> isReportOutput descriptor.DataType) |> Array.choose (fun (descriptor, output) ->
                     let dataType = descriptor.DataType
                     let reference = output.Key.Reference
+                    let resultsFile = store.GetPath reference
+                    let includeResult = not availableOnly || File.Exists resultsFile
+                    // SGD can publish summary batches before its final population exists.
+                    if not includeResult && not (hasEvolution item) then None else
                     if not (outputIds.Add(reference.ProjectId, reference.Id)) then invalidOp "Selected parameter files refer to the same results file. Select each results file only once."
                     let metadata = ReportRow.create ([
                         "ReportSchemaVersion", integer 1
                         "ProjectId", reportValue.Identifier (%item.ProjectId)
                         "RunId", reportValue.Identifier (%item.RunId)
                         "WorkItemId", reportValue.Identifier (%item.Id)
-                        "ResultsDataId", reportValue.Identifier (%reference.Id)
-                        "ResultsQueryId", reportValue.Identifier (%reference.QueryId)
+                        if includeResult then
+                            "ResultsDataId", reportValue.Identifier (%reference.Id)
+                            "ResultsQueryId", reportValue.Identifier (%reference.QueryId)
+                            "ResultsFile", reportValue.Text resultsFile
                         "ResultsFunction", reportValue.Text (string item.Results.FunctionName)
                         "ResultsFunctionVersion", reportValue.Text item.Results.FunctionVersion
                         "ResultsLabel", reportValue.Text (SortopiaDataType.text dataType)
                         "ParameterFile", reportValue.Text path
-                        "ResultsFile", reportValue.Text (store.GetPath reference)
                         "SetupSetNumber", optionalInteger item.SetupSetNumber
                         "ResultsSetNumber", integer item.SetNumber
                         "SetupSuffixStages", optionalInteger item.SetupSuffixStages
                         "ResultsSuffixStages", optionalInteger item.ResultsSuffixStages ] @ setupValues @ parameters)
-                    { Database = database; Output = output; Metadata = metadata; ParameterFile = path; Folder = folder; Item = item })
+                    Some { Database = database; Output = output; Metadata = metadata; ParameterFile = path; Folder = folder; Item = item })
             with
             | :? OperationCanceledException -> reraise ()
             | error -> invalidOp $"Cannot report '{path}': {error.GetBaseException().Message}")
@@ -149,7 +161,7 @@ module SorterEvalReportExport =
         // Put the comparison fields and metrics first; keep full provenance to the right.
         let setupColumns, resultColumns = queryColumns |> Array.partition (fun column -> column.Name.StartsWith("Setup.", StringComparison.Ordinal))
         let columns metrics = Array.concat [setupColumns; resultColumns; metrics; commonColumns; inputColumns]
-        let evaluations = sources |> Array.filter (hasEvolution >> not)
+        let evaluations = sources |> Array.filter (fun source -> not (hasEvolution source.Item))
         let parent = Path.GetDirectoryName destination
         if String.IsNullOrEmpty parent then invalidArg "outputFolder" "Choose a new report folder below an existing directory."
         Directory.CreateDirectory parent |> ignore
@@ -188,8 +200,10 @@ module SorterEvalReportExport =
                     with
                     | :? OperationCanceledException -> reraise ()
                     | error -> invalidOp $"Cannot report '{source.ParameterFile}': {error.GetBaseException().Message}"
-            let hasEvolution, evolutionRows = writeEvolution sources columns temporary token
+            let evolutionRows = writeEvolution availableOnly sources columns temporary token
             token.ThrowIfCancellationRequested()
+            if availableOnly && summaryRows = 0 && evolutionRows = 0L then
+                invalidOp "No evaluation results or evolution summaries have been published for the selected files yet."
             if not (Directory.Exists destination) then Directory.Move(temporary, destination)
             else
                 let lockPath = Path.Combine(destination, ".sortopia-export.lock")
@@ -222,10 +236,15 @@ module SorterEvalReportExport =
               SummaryPath = if evaluations.Length > 0 then Some (Path.Combine(destination, "Summary.csv")) else None
               DetailsPath = if evaluations.Length > 0 then Some (Path.Combine(destination, "Details.csv")) else None
               SummaryRows = summaryRows; DetailRows = detailRows
-              EvolutionSummaryPath = if hasEvolution then Some (Path.Combine(destination, "EvolutionSummary.csv")) else None
+              EvolutionSummaryPath = if evolutionRows > 0L then Some (Path.Combine(destination, "EvolutionSummary.csv")) else None
               EvolutionSummaryRows = evolutionRows }
         finally
             if removeTemporary && Directory.Exists temporary then Directory.Delete(temporary, true)
+
+    let exportFiles parameterFiles outputFolder token = export false parameterFiles outputFolder token
+
+    /// Include published outputs from partial invocations alongside completed results.
+    let exportAvailableFiles parameterFiles outputFolder token = export true parameterFiles outputFolder token
 
     let exportFolder parametersFolder runId outputFolder token =
         let files = RunParameterFiles.listWorkItems parametersFolder token
