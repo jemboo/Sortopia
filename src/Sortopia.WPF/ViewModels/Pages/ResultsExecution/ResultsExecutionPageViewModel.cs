@@ -221,7 +221,8 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
     public bool CanChooseRun => !IsBusy;
     public bool CanExecuteCommandLine => !IsBusy && LaunchLimitsError.Length == 0 && SelectedCount > 0 && Rows.Where(row => row.IsSelected).All(row => row.CanExecute);
     public bool CanExportReports => !IsBusy && SelectedCount > 0 && Rows.Where(row => row.IsSelected)
-        .All(row => row.State == outputState.Complete && row.Parameters is { } item && SorterEvalReportExport.isSupported(item));
+        .All(row => row.CanExecute && row.State is (outputState.Complete or outputState.Partial)
+            && row.Parameters is { } item && SorterEvalReportExport.isSupported(item));
     public RelayCommand ReturnCommand { get; }
     public RelayCommand BrowseCommand { get; }
     public RelayCommand RefreshCommand { get; }
@@ -486,7 +487,7 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
         var paths = SelectedPaths();
         Status = $"Exporting reports for {paths.Length:N0} selected files…";
         var destination = outputFolder ?? SorterEvalReportExport.nextOutputFolder(Folder);
-        var exported = await Task.Run(() => SorterEvalReportExport.exportFiles(paths, destination, token), token);
+        var exported = await Task.Run(() => SorterEvalReportExport.exportAvailableFiles(paths, destination, token), token);
         if (cancellation?.Token == token)
         {
             var reports = new List<string>();

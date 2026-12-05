@@ -248,6 +248,11 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
             row = model.Rows.Single(current => current.Path == row.Path);
             Assert.Equal(4, row.CompletedGenerations); Assert.Equal("4 / 10", row.GenerationsText);
             Assert.True(row.IsSelected); Assert.Equal(10, model.SnapshotProgressPercent);
+            Assert.True(model.ExportReportsCommand.CanExecute(null));
+            var destination = Path.Combine(temporary.FullName, "Partial report");
+            await model.ExportReportsAsync(destination); Assert.Empty(model.Error);
+            // The generation-zero summary is published. Generations 1–4 are still in the temporary checkpoint.
+            Assert.Equal(2, File.ReadAllLines(Path.Combine(destination, "EvolutionSummary.csv")).Length);
             report = await Task.Run(() => RunParameterExecution.executeFile(row.Path, null!, TestContext.Current.CancellationToken));
             Assert.Equal(runExecutionStatus.Completed, report.Status);
             Assert.Equal(4, row.CompletedGenerations);
@@ -255,6 +260,8 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
             row = model.Rows.Single(current => current.Path == row.Path);
             Assert.Equal(10, row.CompletedGenerations); Assert.Equal(outputState.Complete, row.State);
             Assert.Equal(25, model.SnapshotProgressPercent);
+            await model.ExportReportsAsync(destination); Assert.Empty(model.Error);
+            Assert.Equal(12, File.ReadAllLines(Path.Combine(destination, "EvolutionSummary.csv")).Length);
             workspace.Selected!.Editor!.SnapshotCount = "4";
             await workspace.SaveWorkspaceAsync(); Assert.Empty(workspace.Error);
             Assert.Equal("10 / 10", row.GenerationsText);

@@ -5,12 +5,50 @@ using System.Text.Json;
 using Microsoft.FSharp.Core;
 using Sortopia.Evaluation;
 using Sortopia.Evaluation.Sgd;
+using Sortopia.Functions;
 using Xunit;
 
 namespace Sortopia.FileDb.Tests;
 
 public sealed partial class PreparedExecutionTests
 {
+    [Fact]
+    public void Available_csv_combines_published_generations_from_partial_and_complete_files()
+    {
+        var (world, consumer) = SgdWorkspace(sgd: new(2, 2, null),
+            resultsSpans: [new() { keyName = "MutationMod", values = ["0", "1"] }]);
+        Completed(Prepare(world, consumer).Execution);
+        var folder = Isolate(Path.Combine(Root, new WorkspaceDocumentIndex(world).FindProject(consumer.Definition.id).RelativeFolder));
+        var files = Directory.GetFiles(Path.Combine(folder, "runParameters"), "*.msgpack").Order().ToArray();
+        var partial = RunParameterFiles.loadFile(files[0]);
+        var complete = RunParameterFiles.loadFile(files[1]);
+        Completed(ExecuteWithGenerations(files[1], [], Token));
+        using var cancel = new CancellationTokenSource();
+        var stopped = ExecuteWithGenerations(files[0], [], cancel.Token, generation => { if (generation == 2) cancel.Cancel(); });
+        Assert.Equal(runExecutionStatus.Cancelled, stopped.Status);
+        var destination = Path.Combine(temporary.FullName, "Published results");
+        var export = SorterEvalReportExport.exportAvailableFiles(files, destination, Token);
+        var rows = TypedReportTests.ReadCsv(export.EvolutionSummaryPath.Value);
+        var partialRows = rows.Where(row => row["WorkItemId"] == partial.Id.ToString()).ToArray();
+        var completeRows = rows.Where(row => row["WorkItemId"] == complete.Id.ToString()).ToArray();
+        Assert.Equal(8, export.EvolutionSummaryRows);
+        Assert.Equal(new[] { "0", "1", "2" }, partialRows.Select(row => row["Generation"]));
+        Assert.All(partialRows, row => {
+            Assert.Empty(row["ResultsDataId"]); Assert.Empty(row["ResultsQueryId"]); Assert.Empty(row["ResultsFile"]);
+        });
+        Assert.Equal(new[] { "0", "1", "2", "3", "4" }, completeRows.Select(row => row["Generation"]));
+        Assert.All(completeRows, row => Assert.Equal(RunOutputFiles.snapshotPath(folder, complete, 4), row["ResultsFile"]));
+
+        var previous = File.ReadAllBytes(export.EvolutionSummaryPath.Value);
+        var history = RunOutputFiles.loadSummaryHistory(folder, partial, Token).Value;
+        File.WriteAllBytes(history.Files[0].Item2, [0xc1]);
+        Assert.Throws<InvalidDataException>(() => SorterEvalReportExport.exportAvailableFiles(files, destination, Token));
+        foreach (var (_, path) in history.Files) File.Delete(path);
+        Assert.Contains("No evaluation results or evolution summaries", Assert.Throws<InvalidOperationException>(() =>
+            SorterEvalReportExport.exportAvailableFiles([files[0]], destination, Token)).Message);
+        Assert.Equal(previous, File.ReadAllBytes(export.EvolutionSummaryPath.Value));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
