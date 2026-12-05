@@ -237,11 +237,13 @@ internal sealed record InspectionReport(string Kind, string Description, IReadOn
         {
             if (category.Equals("runParameters", StringComparison.OrdinalIgnoreCase) && data.Kind == "Run parameters")
                 return ReadParameterHistory(path, data, token);
-            var summary = category.Equals("SorterPoolSummarySet", StringComparison.OrdinalIgnoreCase)
-                ? FileInspection.loadPoolSummary(path, token) : null;
+            var history = category.Equals("SorterPoolSummarySet", StringComparison.OrdinalIgnoreCase)
+                ? FileInspection.loadPoolSummaryHistory(path, token) : null;
+            var summary = history?.Summary;
+            var source = history is null ? null : new SummaryHistorySource(Directory.GetParent(folder)!.Parent!.Parent!.FullName, history.Files.Select(file => file.Item2).ToArray(), true);
             return new(data.Kind, summary is null ? data.Description
-                : "Saved pool histograms for the generations in this file. Select a population and generation, or play the sequence. Payload identity, checksum and summary contents validated.",
-                DecodeDetails(data.Json), [], summary, SummaryOnly: summary is not null,
+                : $"Saved pool statistics from {history!.Files.Length:N0} related summary sets. Choose a metric and generation, or play the saved sequence. New summaries appear automatically while this page is open.",
+                DecodeDetails(data.Json), [], summary, HistorySource: source, SummaryOnly: summary is not null,
                 PoolSnapshot: category.Equals("SorterPoolSet", StringComparison.OrdinalIgnoreCase));
         }
         var config = WorkspaceFileInspection.inspectConfiguration(root, path, token);

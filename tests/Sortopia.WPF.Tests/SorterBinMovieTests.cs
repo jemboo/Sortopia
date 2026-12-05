@@ -43,7 +43,7 @@ public sealed class SorterBinMovieTests : IDisposable
         Row(10, 0, [new(45, 8, 1), new(48, 9, 4)], []),
         Row(10, 1, [new(48, 9, 2)], [new(52, 10, 1)]),
         Row(40, 0, [], [new(48, 9, 3)]),
-        Row(40, 1, [new(48, 9, 2)], [new(52, 10, 1)]) ]);
+        Row(40, 1, [new(48, 9, 2)], [new(52, 10, 1)]) ], null);
 
     private string Save(sorterPoolSummarySet summary, string name = "Project", int? generation = null, int? repl = null)
     {
@@ -169,7 +169,7 @@ public sealed class SorterBinMovieTests : IDisposable
         Assert.Empty(movie.Visits.Counts);
         Assert.Equal("No successful sorters.", movie.EmptyMessage);
         Assert.DoesNotContain("not recorded", movie.Status);
-        using var unavailable = new SorterBinMovieViewModel(new(TestsId, [summary.Rows[0]]));
+        using var unavailable = new SorterBinMovieViewModel(new(TestsId, [summary.Rows[0]], null));
         Assert.False(unavailable.PlayPauseCommand.CanExecute(null));
     }
 
@@ -178,7 +178,7 @@ public sealed class SorterBinMovieTests : IDisposable
     {
         using var movie = new SorterBinMovieViewModel(new(TestsId, [
             Row(0, 0, [new(1000000, 100000, int.MaxValue)], []),
-            Row(0, 1, [new(1000000, 100000, int.MaxValue)], [])]));
+            Row(0, 1, [new(1000000, 100000, int.MaxValue)], [])], null));
         Assert.Equal(2L * int.MaxValue, Assert.Single(movie.Visits.Counts).Value);
         Assert.Null(movie.Visits.Current);
         Assert.Equal(2L * int.MaxValue, movie.FrequencyMaximum);
@@ -188,7 +188,7 @@ public sealed class SorterBinMovieTests : IDisposable
     public void Updating_history_preserves_paused_selection_by_generation_through_backfill_and_new_frames() => RunSta(() =>
     {
         var complete = Summary();
-        using var movie = new SorterBinMovieViewModel(new(TestsId, complete.Rows.Where(row => row.Generation != 10).ToArray()));
+        using var movie = new SorterBinMovieViewModel(new(TestsId, complete.Rows.Where(row => row.Generation != 10).ToArray(), null));
         var view = new SorterBinMovie { DataContext = movie };
         void Layout()
         {
@@ -201,7 +201,7 @@ public sealed class SorterBinMovieTests : IDisposable
         movie.SelectedGeneration = 40;
         movie.SelectBinCommand.Execute(new Point(9, 48));
         var pool = movie.SelectedPool;
-        var extended = new sorterPoolSummarySet(TestsId, [.. complete.Rows, Row(80, 0, [], [new(100, 50, 7)])]);
+        var extended = new sorterPoolSummarySet(TestsId, [.. complete.Rows, Row(80, 0, [], [new(100, 50, 7)])], null);
         movie.UpdateSummary(extended);
         Layout();
         Assert.Equal(new[] { 0, 10, 40, 80 }, movie.Generations);
@@ -215,7 +215,7 @@ public sealed class SorterBinMovieTests : IDisposable
         Assert.Same(pool, ((ComboBox)view.FindName("PoolSelector")).SelectedItem);
         Assert.Equal("Unsuccessful", ((ComboBox)view.FindName("HistogramSelector")).SelectedItem);
         Assert.Equal(2, ((Slider)view.FindName("GenerationSlider")).Value);
-        movie.UpdateSummary(new(TestsId, complete.Rows.Where(row => row.Generation < 40).ToArray()));
+        movie.UpdateSummary(new(TestsId, complete.Rows.Where(row => row.Generation < 40).ToArray(), null));
         Layout();
         Assert.Equal(10, movie.SelectedGeneration); // Only a removed frame needs a fallback.
         Assert.Equal("Unsuccessful", movie.SelectedHistogram); Assert.Same(pool, movie.SelectedPool);
@@ -229,12 +229,12 @@ public sealed class SorterBinMovieTests : IDisposable
         movie.SelectedPool = movie.PoolOptions.Single(pool => pool.Index == 1);
         movie.SelectedGeneration = 10;
         movie.PlayPauseCommand.Execute(null);
-        movie.UpdateSummary(new(TestsId, [.. Summary().Rows, Row(80, 1, [], [new(48, 9, 3)])]));
+        movie.UpdateSummary(new(TestsId, [.. Summary().Rows, Row(80, 1, [], [new(48, 9, 3)])], null));
         Assert.True(movie.IsPlaying); Assert.Equal(10, movie.SelectedGeneration);
         Assert.Equal("Unsuccessful", movie.SelectedHistogram); Assert.Equal(1, movie.SelectedPool.Index);
         movie.AdvanceFrame(); Assert.Equal(40, movie.SelectedGeneration); Assert.True(movie.IsPlaying);
         movie.AdvanceFrame(); Assert.Equal(80, movie.SelectedGeneration); Assert.False(movie.IsPlaying);
-        Assert.Throws<InvalidOperationException>(() => movie.UpdateSummary(new(Guid.NewGuid(), Summary().Rows)));
+        Assert.Throws<InvalidOperationException>(() => movie.UpdateSummary(new(Guid.NewGuid(), Summary().Rows, null)));
         Assert.Equal(80, movie.SelectedGeneration); Assert.Equal(4, movie.Generations.Count);
     });
 
@@ -269,7 +269,7 @@ public sealed class SorterBinMovieTests : IDisposable
         await inspector.InspectAsync(Entry(path));
         Assert.Empty(inspector.Error); Assert.True(inspector.HasBinMovie);
         Assert.Equal(5, inspector.BinMovie!.Visits.Counts[new Point(8, 45)]);
-        Assert.Contains("checksum and summary contents validated", inspector.Description);
+        Assert.Contains("related summary sets", inspector.Description);
         Assert.Equal(bytes, File.ReadAllBytes(path));
         var previous = inspector.BinMovie;
         var notes = Path.Combine(temporary.FullName, "notes.txt"); File.WriteAllText(notes, "keep");

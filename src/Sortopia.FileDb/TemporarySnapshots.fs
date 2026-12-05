@@ -134,19 +134,19 @@ module TemporarySnapshots =
                 match DataCodec.decodeStored "SorterPoolSet" snapshotLength snapshotPayload with
                 | sortopiaStorageData.SorterPoolSet snapshot -> snapshot
                 | _ -> invalidOp "Expected a temporary pool snapshot."
-            EvolutionSampling.checkSnapshot parameters envelope.Generation snapshot
+            EvolutionSampling.checkSnapshot parameters (UMX.tag envelope.Generation) snapshot
             let rows =
                 match summaryPayload with
                 | None -> [||]
                 | Some bytes ->
                     match DataCodec.decodeStored "SorterPoolSummarySet" summaryLength bytes with
-                    | sortopiaStorageData.SorterPoolSummarySet summary when summary.TestsId = UMX.untag snapshot.TestsId -> summary.Rows
+                    | sortopiaStorageData.SorterPoolSummarySet summary when summary.TestsId = snapshot.TestsId -> summary.Rows
                     | _ -> invalidOp "Temporary summaries do not match their snapshot."
             let expected = plan.Summaries |> Array.filter (fun (generations, _) -> Array.last generations > snapshot.Generation)
                            |> Array.collect (fst >> Array.filter (fun generation -> generation <= snapshot.Generation))
             if expected.Length = 0 then
                 if rows.Length <> 0 then invalidOp "Unexpected pending temporary summaries."
-            else EvolutionSampling.checkSummary parameters expected { TestsId = UMX.untag snapshot.TestsId; Rows = rows }
+            else EvolutionSampling.checkSummary parameters expected { TestsId = snapshot.TestsId; Rows = rows; Lattice = snapshot.Lattice }
             token.ThrowIfCancellationRequested()
             Some { Snapshot = snapshot; PendingSummaries = rows }
         with :? FileNotFoundException | :? DirectoryNotFoundException -> None
@@ -175,15 +175,15 @@ module TemporarySnapshots =
                 let snapshot, snapshotLength = DataCodec.encode (sortopiaStorageData.SorterPoolSet value.Snapshot)
                 let summaries, summariesLength =
                     if value.PendingSummaries.Length = 0 then None, 0L else
-                    let bytes, size = DataCodec.encode (sortopiaStorageData.SorterPoolSummarySet { TestsId = UMX.untag value.Snapshot.TestsId; Rows = value.PendingSummaries })
+                    let bytes, size = DataCodec.encode (sortopiaStorageData.SorterPoolSummarySet { TestsId = value.Snapshot.TestsId; Rows = value.PendingSummaries; Lattice = value.Snapshot.Lattice })
                     Some bytes, size
                 withWriter (fun () ->
-                    if tryGeneration folder id token |> Option.forall (fun generation -> generation <= value.Snapshot.Generation) then
+                    if tryGeneration folder id token |> Option.forall (fun generation -> generation <= int value.Snapshot.Generation) then
                         let staging = destination + "." + Guid.NewGuid().ToString("N") + ".tmp"
                         try
                             do
                                 use stream = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None)
-                                write stream id value.Snapshot.Generation (snapshot, snapshotLength) (summaries, summariesLength) token
+                                write stream id (int value.Snapshot.Generation) (snapshot, snapshotLength) (summaries, summariesLength) token
                                 stream.Flush(true)
                             token.ThrowIfCancellationRequested()
                             File.Move(staging, destination, true)

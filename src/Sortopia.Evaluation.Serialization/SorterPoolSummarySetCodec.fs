@@ -2,6 +2,7 @@ namespace Sortopia.Evaluation.Serialization
 
 open System
 open System.Buffers
+open FSharp.UMX
 open MessagePack
 open MessagePack.Formatters
 open MessagePack.Resolvers
@@ -13,23 +14,32 @@ type private SorterLengthHistogramBinFormatter() =
     interface IMessagePackFormatter<sorterLengthHistogramBin> with
         member _.Serialize(writer: byref<MessagePackWriter>, value, _) =
             writer.WriteArrayHeader 3
-            writer.Write value.CeLength
-            writer.Write value.StageLength
-            writer.Write value.Count
+            writer.Write (int value.CeLength)
+            writer.Write (int value.StageLength)
+            writer.Write (int value.Count)
 
         member _.Deserialize(reader: byref<MessagePackReader>, options) =
             options.Security.DepthStep(&reader)
             try
                 if reader.ReadArrayHeader() <> 3 then
                     raise (MessagePackSerializationException "A histogram bin must contain CE length, stage length and count.")
-                { CeLength = reader.ReadInt32(); StageLength = reader.ReadInt32(); Count = reader.ReadInt32() }
+                { CeLength = UMX.tag (reader.ReadInt32()); StageLength = UMX.tag (reader.ReadInt32()); Count = UMX.tag (reader.ReadInt32()) }
             finally
                 reader.Depth <- reader.Depth - 1
+
+/// Store only lengths and positions, using the same validated layout as snapshots.
+type private SummaryLatticeFormatter() =
+    interface IMessagePackFormatter<sorterPoolLattice> with
+        member _.Serialize(writer: byref<MessagePackWriter>, value, options) =
+            MessagePackSerializer.Serialize(&writer, SorterPoolLatticeDto.fromDomain value, options)
+        member _.Deserialize(reader: byref<MessagePackReader>, options) =
+            MessagePackSerializer.Deserialize<sorterPoolLatticeDto>(&reader, options) |> SorterPoolLatticeDto.toDomain
 
 module SorterPoolSummarySetCodec =
     let private options =
         let resolver = CompositeResolver.Create(
-            [| SorterLengthHistogramBinFormatter() :> IMessagePackFormatter |],
+            [| SorterLengthHistogramBinFormatter() :> IMessagePackFormatter
+               SummaryLatticeFormatter() :> IMessagePackFormatter |],
             [| MessagePackSetup.options.Resolver |])
         MessagePackSetup.options.WithResolver resolver
 

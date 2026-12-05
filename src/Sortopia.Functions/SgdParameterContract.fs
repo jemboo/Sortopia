@@ -83,6 +83,8 @@ module internal SgdParameterContract =
         |> ParameterDefaults.select context
 
     let private editorRules = Map.ofList [
+        ParameterRules.create ParamKeys.distinctSorterHashesKey ["True"; "False"]
+            "Retain the oldest representative of each evaluated sorter hash. On a toroidal lattice uniqueness spans the entire pool set, including migrant copies; pools may become empty and refill from neighbors. Without a lattice, uniqueness is per pool." (fun _ -> true)
         ParameterRules.create ParamKeys.trackGenealogyKey ["True"; "False"]
             "Record survivor ancestry back to the previous permanent snapshot. False skips history tracking; snapshots still support continuation and member inspection." (fun _ -> true)
         for key in [ParamKeys.sorterPoolCountKey; ParamKeys.sorterCountPerPoolKey; ParamKeys.sorterChildCountKey; ParamKeys.adjustCeLengthFrequencyKey] do
@@ -134,7 +136,7 @@ module internal SgdParameterContract =
                 "Select whole pools without replacement. Best ranks eligible members using Mean or BestMember; pools with no members passing the measure's filters are excluded. Ties use pool ID."
                 (fun value -> InitialPoolSelection.validate value; true)
             ParameterRules.create ParamKeys.sorterCountPerPoolKey []
-                "Evolution capacity per pool. Must accommodate every member of each selected source pool; members are never silently discarded." (fun value -> value > 0) ]
+                "Evolution capacity per pool. Must accommodate every source member before selection. On a lattice, DistinctSorterHashes removes duplicate seeds across the whole grid." (fun value -> value > 0) ]
         { original with
             EditorRules = ParameterRules.combine [original.EditorRules; rules]
             Defaults = fun context ->
@@ -161,3 +163,18 @@ module internal SgdParameterContract =
                 ParameterRules.minimum ParamKeys.migrationIntervalKey 1
                 ParameterRules.minimum ParamKeys.migrationCountKey 0
                 ParameterRules.create ParamKeys.sorterPoolCountKey [] "Must equal the number of pools in the source lattice. All source pools participate." (fun count -> count > 0) ]] }
+
+    let scanParameters parameters =
+        poolParameters parameters |> List.filter (fun key -> key.Name <> ParamKeys.initialPoolSelectionKey.Name)
+        |> fun keys -> keys @ [ParamKey.describe ParamKeys.dwellTimeKey]
+
+    let scanSupport original =
+        let original = poolSupport original
+        { original with
+            Defaults = fun context ->
+                original.Defaults context @ [ParameterBinding.create ParamKeys.dwellTimeKey 10]
+                |> ParameterDefaults.select context
+            Guidance = fun _ _ -> "Scan the entire fully occupied toroidal lattice. Each generation sends mutants one step forward along the active dimension. DwellTime generations per dimension; updates are synchronous."
+            EditorRules = ParameterRules.combine [original.EditorRules; Map.ofList [
+                ParameterRules.create ParamKeys.dwellTimeKey [] "Positive number of generations per dimension. Start with the first dimension and cycle in order; resuming preserves the scan phase." (fun value -> value > 0)
+                ParameterRules.create ParamKeys.sorterPoolCountKey [] "Must equal the number of pools in the source lattice, with a pool at every point." (fun count -> count > 0) ]] }

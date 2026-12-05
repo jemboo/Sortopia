@@ -162,8 +162,8 @@ module FileResultsHost =
                 let resume =
                     match TemporarySnapshots.tryGeneration folder id token with
                     | Some generation when generation <= SgdRun.target controls
-                                           && generation > (permanent |> Option.map _.Generation |> Option.defaultValue -1)
-                                           && (missing |> Option.forall (fun boundary -> generation < boundary)) ->
+                                           && generation > (permanent |> Option.map (fun snapshot -> int snapshot.Generation) |> Option.defaultValue -1)
+                                           && (missing |> Option.forall (fun boundary -> generation < int boundary)) ->
                         TemporarySnapshots.load folder id parameters samples token
                     | _ -> None
                 TemporarySnapshots.create folder id parameters resume token)

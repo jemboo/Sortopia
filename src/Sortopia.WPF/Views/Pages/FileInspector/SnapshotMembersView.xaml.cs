@@ -54,18 +54,15 @@ public partial class SnapshotMembersView : UserControl
         DetachSnapshot();
         model = current;
         if (model is null) return;
-        if (model.ShowLattice) OverviewRow.Height = new GridLength(Math.Max(520, OverviewRow.Height.Value));
         model.Zoom = layout.NetworkZoom;
         model.DisplayMode = layout.DisplayMode;
         model.RestoreViewerSelection(layout.SelectedPoolIndex, layout.SelectedTab, layout.SelectedMemberId, layout.SelectedAncestorId,
-            layout.IncludeEarlierSnapshots);
+            layout.IncludeEarlierSnapshots, layout.SelectedMemberPoolIndex);
         model.PropertyChanged += OnSnapshotChanged;
     }
 
     private void OnSnapshotChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SnapshotMembersViewModel.ShowLattice) && model?.ShowLattice == true)
-            OverviewRow.Height = new GridLength(Math.Max(520, OverviewRow.Height.Value));
         if (model is null || model.IsRestoringSelection) return;
         switch (e.PropertyName)
         {
@@ -82,7 +79,7 @@ public partial class SnapshotMembersView : UserControl
                 layout = layout with { SelectedTab = model.SelectedTab };
                 break;
             case nameof(SnapshotMembersViewModel.SelectedMember) when model.SelectedMember is { } member:
-                layout = layout with { SelectedMemberId = member.Id };
+                layout = layout with { SelectedMemberId = member.Id, SelectedMemberPoolIndex = member.PoolIndex };
                 break;
             case nameof(SnapshotMembersViewModel.SelectedAncestor) when model.SelectedAncestor is { } ancestor:
                 layout = layout with { SelectedAncestorId = ancestor.Id };

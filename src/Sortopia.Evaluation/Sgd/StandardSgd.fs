@@ -12,17 +12,17 @@ open Sortopia.Models.Sorting
 open Sortopia.Evaluation
 
 type standardSgdSettings = {
-    PoolCount: int
-    SortersPerPool: int
-    InitialSorterModelCount: int
+    PoolCount: int<sorterPoolCount>
+    SortersPerPool: int<sorterCount>
+    InitialSorterModelCount: int<sorterCount>
     ParentSorterFraction: float
-    ChildrenPerParent: int
+    ChildrenPerParent: int<sorterCount>
     InitialSorterSelection: initialSorterSelection
-    Generations: int
-    MutationMod: int
-    AdjustCeLengthFrequency: int
+    Generations: int<generation>
+    MutationMod: int<mutationMod>
+    AdjustCeLengthFrequency: int<adjustCeLengthFrequency>
     SortedFractionForSizeCutoff: float
-    PrioritizeNewMutants: bool
+    PrioritizeNewMutants: bool<prioritizeNewMutants>
     DistinctSorterHashes: bool
     SelectionMeasure: sorterEvalMeasure
     TrackGenealogy: bool
@@ -32,9 +32,9 @@ type standardSgdSettings = {
 /// Only the selected models are retained; the full source can be released.
 type preparedSgdPopulation = private {
     Configuration: Guid
-    SourceId: Guid
-    TestsId: Guid
-    RawCeLength: int
+    SourceId: Guid<sorterModelSetId>
+    TestsId: Guid<sortableTestsId>
+    RawCeLength: int<ceIndex>
     Seeds: (sorterModel * sorterEval) array array
 }
 
@@ -42,15 +42,18 @@ type preparedSgdPopulation = private {
 // Copyright (c) 2025 Tom Patterson. See GENESORT-LICENSE.txt.
 // This is the fixed-pool Standard pipeline; scheduling, storage and UI stay outside it.
 module StandardSgd =
-    let validateSettings settings =
-        if settings.PoolCount < 1 || settings.SortersPerPool < 1 || settings.ChildrenPerParent < 1 then
+    type private evolutionMode = Independent | Migrating of toroidalMigrationSettings | Scanning of toroidalScanSettings
+
+    let private validatePopulationSettings allowEmptyPools settings =
+        if settings.PoolCount < 1<sorterPoolCount> || settings.SortersPerPool < 1<sorterCount> || settings.ChildrenPerParent < 1<sorterCount> then
             invalidArg "settings" "Pool count, sorters per pool, and children per parent must be positive."
-        if settings.InitialSorterModelCount < settings.PoolCount
+        if int settings.InitialSorterModelCount < (if allowEmptyPools then 0 else int settings.PoolCount)
            || int64 settings.InitialSorterModelCount > int64 settings.PoolCount * int64 settings.SortersPerPool then
-            invalidArg "settings" "InitialSorterModelCount must be at least SorterPoolCount and at most SorterPoolCount * SorterCountPerPool."
+            invalidArg "settings" (if allowEmptyPools then "InitialSorterModelCount must be nonnegative and at most SorterPoolCount * SorterCountPerPool."
+                                   else "InitialSorterModelCount must be at least SorterPoolCount and at most SorterPoolCount * SorterCountPerPool.")
         if not (Double.IsFinite settings.ParentSorterFraction) || settings.ParentSorterFraction < 0.0 || settings.ParentSorterFraction > 1.0 then
             invalidArg "settings" "ParentSorterFraction must be finite and between zero and one."
-        if settings.Generations < 0 || settings.AdjustCeLengthFrequency < 1 then
+        if settings.Generations < 0<generation> || settings.AdjustCeLengthFrequency < 1<adjustCeLengthFrequency> then
             invalidArg "settings" "GenerationCount must be nonnegative and AdjustCeLengthFrequency positive."
         InitialSorterSelection.validate settings.InitialSorterSelection
         if not (Double.IsFinite settings.SortedFractionForSizeCutoff) || settings.SortedFractionForSizeCutoff <= 0.0 || settings.SortedFractionForSizeCutoff > 1.0 then
@@ -60,29 +63,53 @@ module StandardSgd =
            || int64 settings.Generations * int64 settings.ChildrenPerParent > int64 Int32.MaxValue then
             invalidArg "settings" "The requested population or mutation cursor exceeds the supported size."
 
+    let validateSettings settings = validatePopulationSettings false settings
+
     let private identity values = GuidUtils.guidFromObjs values
     let private score settings (memberValue: sorterPoolMember) =
         SorterEvalFunctions.getFunctionForMeasure settings.SelectionMeasure memberValue.Evaluation |> float
 
     /// GeneSort retains the oldest representative of a duplicate network before ranking survivors.
-    let prune settings (pool: sorterPool) =
+    let private prunePool allowEmpty settings (pool: sorterPool) =
         let eligible =
             if %(SorterEvalFunctions.getFilterUnsortedFlag settings.SelectionMeasure) then
                 // Adaptive RawCeLength is an inclusive last-CE index. The general
                 // getIsShortEnough helper instead expects an exclusive length bound.
                 pool.Members |> Array.filter (fun m ->
                     SorterEval.getIsSorted m.Evaluation
-                    && int (SorterEval.getLastCeIndex m.Evaluation) <= pool.RawCeLength)
+                    && SorterEval.getLastCeIndex m.Evaluation <= pool.RawCeLength)
             else pool.Members
         let recovering = Array.isEmpty eligible
         let candidates = (if recovering then pool.Members else eligible) |> Array.sortBy (fun m -> m.Birthday, m.Id)
         let candidates = if settings.DistinctSorterHashes then candidates |> Array.distinctBy (fun m -> SorterEval.getSequenceHash m.Evaluation) else candidates
         let members = candidates |> Array.sortBy (fun m ->
             let recoveryRank = if recovering then int (SorterEval.getUnsortedCount m.Evaluation) else 0
-            let cursor = if settings.PrioritizeNewMutants then m.MutationIndex else -m.MutationIndex
-            recoveryRank, score settings m, cursor, m.Id) |> Array.truncate settings.SortersPerPool
-        if Array.isEmpty members then invalidOp "SGD cannot continue with an empty pool."
+            let cursor = if %settings.PrioritizeNewMutants then m.MutationIndex else -m.MutationIndex
+            recoveryRank, score settings m, cursor, m.Id) |> Array.truncate (int settings.SortersPerPool)
+        if not allowEmpty && Array.isEmpty members then invalidOp "SGD cannot continue with an empty pool."
         { pool with Members = members }
+
+    let prune settings pool = prunePool false settings pool
+
+    /// Extend the local oldest-representative rule across the surviving grid.
+    /// Pool IDs break ties between copies of the same member. Two linear passes
+    /// retain only one index per hash, without keeping a grid's worth of mutants.
+    let private distinctAcrossPools (token: System.Threading.CancellationToken) (pools: sorterPool array) =
+        let winners = System.Collections.Generic.Dictionary<_, struct (int * sorterPoolMember)>()
+        pools |> Array.iteri (fun poolIndex pool ->
+            for memberValue in pool.Members do
+                token.ThrowIfCancellationRequested()
+                let hash = SorterEval.getSequenceHash memberValue.Evaluation
+                match winners.TryGetValue hash with
+                | true, struct (previousPool, previous) when
+                    (previous.Birthday, previous.Id, pools[previousPool].Id) <= (memberValue.Birthday, memberValue.Id, pool.Id) -> ()
+                | _ -> winners[hash] <- struct (poolIndex, memberValue))
+        pools |> Array.mapi (fun poolIndex pool ->
+            token.ThrowIfCancellationRequested()
+            let members = pool.Members |> Array.filter (fun memberValue ->
+                let struct (winnerPool, winner) = winners[SorterEval.getSequenceHash memberValue.Evaluation]
+                winnerPool = poolIndex && winner.Id = memberValue.Id)
+            { pool with Members = members })
 
     let adjustCeLength sortedFractionForSizeCutoff (pool: sorterPool) =
         let sorted = pool.Members |> Array.filter (fun m -> SorterEval.getIsSorted m.Evaluation)
@@ -91,15 +118,15 @@ module StandardSgd =
         else
             let index = max 0 (min (sorted.Length - 1) (int (Math.Ceiling(float sorted.Length * sortedFractionForSizeCutoff)) - 1))
             // Preserve GeneSort's raw cutoff convention (last CE index, not used CE count).
-            let cutoff = int (SorterEval.getLastCeIndex sorted[index].Evaluation) |> max 0
+            let cutoff = SorterEval.getLastCeIndex sorted[index].Evaluation |> max 0<ceIndex>
             { pool with RawCeLength = cutoff
-                        Members = pool.Members |> Array.filter (fun m -> int (SorterEval.getLastCeIndex m.Evaluation) <= cutoff) }
+                        Members = pool.Members |> Array.filter (fun m -> SorterEval.getLastCeIndex m.Evaluation <= cutoff) }
 
     // Bound materialized networks, CE blocks and evaluation scratch independently
     // of population size. Keep all candidate results for the existing selection rules.
     let private evaluationBatchSize = 128
 
-    let private evaluationLimit rawCeLength =
+    let private evaluationLimit (rawCeLength: int<ceIndex>) =
         min (float Int32.MaxValue) (float rawCeLength * 1.1) |> int |> UMX.tag<ceLength> |> Some
 
     let evaluateModels (options: ParallelOptions) tests rawCeLength (models: sorterModel array) =
@@ -167,32 +194,39 @@ module StandardSgd =
         let allModels = models.SorterModels
         for model in allModels do
             if SorterModel.getChannelCount model <> channels then invalidArg "models" "The models and tests must have the same channel count."
-        let required = settings.InitialSorterModelCount
-        let evaluate = evaluateModels options evaluationTests (int models.RawCeLength)
+        let required = int settings.InitialSorterModelCount
+        // The legacy initial cutoff uses the source's raw length value as an inclusive index.
+        let rawCeLength = int models.RawCeLength |> UMX.tag<ceIndex>
+        let evaluate = evaluateModels options evaluationTests rawCeLength
         let selected, evaluations = InitialSorterSelection.select settings.InitialSorterSelection required models evaluate
         let selected = Array.zip selected (evaluations |> Option.defaultWith (fun () -> evaluate selected))
         let seeds =
-            if required = settings.PoolCount * settings.SortersPerPool then
-                selected |> Array.chunkBySize settings.SortersPerPool
+            if required = int settings.PoolCount * int settings.SortersPerPool then
+                selected |> Array.chunkBySize (int settings.SortersPerPool)
             else
-                Array.init settings.PoolCount (fun poolIndex ->
-                    [| for index in poolIndex .. settings.PoolCount .. required - 1 -> selected[index] |])
+                Array.init (int settings.PoolCount) (fun poolIndex ->
+                    [| for index in poolIndex .. int settings.PoolCount .. required - 1 -> selected[index] |])
         options.CancellationToken.ThrowIfCancellationRequested()
-        { Configuration = initialConfiguration settings; SourceId = %models.Id; TestsId = %(SortableTests.getId tests)
-          RawCeLength = int models.RawCeLength; Seeds = seeds }
+        { Configuration = initialConfiguration settings; SourceId = models.Id; TestsId = SortableTests.getId tests
+          RawCeLength = rawCeLength; Seeds = seeds }
 
-    let private evolve (migration: toroidalMigrationSettings option) (snapshotGenerations: Set<int>) (observe: sorterPoolSet -> unit) (options: ParallelOptions) settings mutator (snapshot: sorterPoolSet) tests =
-        validateSettings settings
+    let private evolve mode (snapshotGenerations: Set<int<generation>>) (observe: sorterPoolSet -> unit) (options: ParallelOptions) settings mutator (snapshot: sorterPoolSet) tests =
+        validatePopulationSettings snapshot.Lattice.IsSome settings
+        let migration = match mode with Migrating value -> Some value | _ -> None
+        let scan = match mode with Scanning value -> Some value | _ -> None
+        let populationGenealogy = mode <> Independent
         migration |> Option.iter ToroidalMigration.validate
+        scan |> Option.iter ToroidalScan.validate
         options.CancellationToken.ThrowIfCancellationRequested()
         SorterPoolSet.validate snapshot |> ignore
+        if populationGenealogy then ToroidalMigration.validateCopies snapshot.Pools
         let neighbors = migration |> Option.map (fun _ ->
-            ToroidalMigration.validateCopies snapshot.Pools
             ToroidalMigration.neighborIndices snapshot)
+        let scanIncoming = scan |> Option.map (fun _ -> ToroidalScan.prepareIncoming options.CancellationToken snapshot)
         if snapshot.Generation > settings.Generations || snapshot.TestsId <> SortableTests.getId tests
-           || snapshot.Pools.Length <> settings.PoolCount
-           || (snapshot.Generation = 0 && (snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length)) <> settings.InitialSorterModelCount)
-           || snapshot.Pools |> Array.exists (fun pool -> pool.Members.Length > settings.SortersPerPool
+           || snapshot.Pools.Length <> int settings.PoolCount
+           || (snapshot.Generation = 0<generation> && (snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length)) <> int settings.InitialSorterModelCount)
+           || snapshot.Pools |> Array.exists (fun pool -> pool.Members.Length > int settings.SortersPerPool
                                                          || pool.Members |> Array.exists (fun memberValue -> memberValue.MutationMod <> settings.MutationMod)) then
             invalidArg "snapshot" "The checkpoint does not match this run's target, tests or pool settings."
         for pool in snapshot.Pools do
@@ -200,75 +234,91 @@ module StandardSgd =
                 int64 memberValue.MutationIndex + int64 (settings.Generations - snapshot.Generation) * int64 settings.ChildrenPerParent > int64 Int32.MaxValue) then
                 invalidArg "settings" "The saved mutation cursor and remaining generations exceed the supported size."
             match pool.Genealogy with
-            | Some genealogy when settings.TrackGenealogy && genealogy.Version <> (if migration.IsSome then 2 else 1) ->
+            | Some genealogy when settings.TrackGenealogy && genealogy.Version <> (if populationGenealogy then 2<genealogyVersion> else 1<genealogyVersion>) ->
                 invalidArg "snapshot" "The checkpoint's genealogy scope does not match this evolution function."
             | Some genealogy when settings.TrackGenealogy && genealogy.MutatorId <> SorterModelMutator.getId mutator ->
                 invalidArg "mutator" "The checkpoint genealogy requires its original mutator configuration."
             | _ -> ()
         let testsId = snapshot.TestsId
         let lattice = snapshot.Lattice
+        let prune = prunePool lattice.IsSome settings
+        let distinct = if settings.DistinctSorterHashes && lattice.IsSome then distinctAcrossPools options.CancellationToken else id
         let startGeneration = snapshot.Generation
         let evaluationTests = prepareTests options.CancellationToken tests
         let startTracking generation pools =
-            if migration.IsSome then
-                ({ Generation = generation; TestsId = testsId; Pools = pools; Lattice = lattice; MigrationLog = None }
+            if populationGenealogy then
+                ({ Generation = generation; TestsId = testsId; Pools = pools; Lattice = lattice }
                  |> SorterPoolGenealogy.startPopulation mutator settings.MutationMod).Pools
             else pools |> Array.map (SorterPoolGenealogy.start generation testsId mutator settings.MutationMod)
         let mutable pools = (SorterPoolSet.toV1 snapshot).Pools
         if not settings.TrackGenealogy then pools <- pools |> Array.map SorterPoolGenealogy.clear
         elif startGeneration < settings.Generations then
-            if migration.IsSome then
+            if populationGenealogy then
                 if pools |> Array.exists (fun pool -> pool.Genealogy.IsNone) then
                     if pools |> Array.exists (fun pool -> pool.Genealogy.IsSome) then
-                        invalidArg "snapshot" "Migrating pools must share one genealogy anchor."
+                        invalidArg "snapshot" "Interacting pools must share one genealogy anchor."
                     pools <- startTracking startGeneration pools
                 elif (pools |> Array.map _.Genealogy |> Array.distinct).Length <> 1 then
-                    invalidArg "snapshot" "Migrating pools must share one genealogy anchor."
+                    invalidArg "snapshot" "Interacting pools must share one genealogy anchor."
             else
                 pools <- pools |> Array.map (fun pool ->
                     if pool.Genealogy.IsSome then pool else SorterPoolGenealogy.start startGeneration testsId mutator settings.MutationMod pool)
         let mutable reported = snapshot
-        let mutable migrationLog = migration |> Option.map (fun _ ->
-            snapshot.MigrationLog |> Option.defaultValue { BaseGeneration = startGeneration; Events = [] })
         let report generation =
             options.CancellationToken.ThrowIfCancellationRequested()
-            reported <- { Generation = generation; TestsId = testsId; Pools = pools; Lattice = lattice; MigrationLog = migrationLog }
+            reported <- { Generation = generation; TestsId = testsId; Pools = pools; Lattice = lattice }
             observe reported
             // The saved snapshot describes the interval just completed. Only the
             // subsequent evolving state starts a new interval at this boundary.
             if settings.TrackGenealogy && snapshotGenerations.Contains generation && generation < settings.Generations then
                 pools <- startTracking generation pools
-            if snapshotGenerations.Contains generation && generation < settings.Generations then
-                migrationLog <- migrationLog |> Option.map (fun _ -> { BaseGeneration = generation; Events = [] })
         report startGeneration
-        for generation in startGeneration .. settings.Generations - 1 do
+        let mutable scanAxis = -1
+        let mutable incomingIndices = Array.empty<int>
+        for generation in startGeneration .. 1<generation> .. settings.Generations - 1<generation> do
             options.CancellationToken.ThrowIfCancellationRequested()
-            let adjust = generation % settings.AdjustCeLengthFrequency = 0
-            pools <- pools |> Array.map (fun pool ->
-                let parents = pool.Members |> Array.sortBy _.Id
-                let childMembers = Array.zeroCreate (parents.Length * settings.ChildrenPerParent)
+            match scan, scanIncoming with
+            | Some scan, Some incoming ->
+                let axis = ToroidalScan.activeDimension scan snapshot.Lattice.Value.Dimension generation
+                if axis <> scanAxis then
+                    incomingIndices <- incoming axis
+                    scanAxis <- axis
+            | _ -> ()
+            let adjust = int generation % int settings.AdjustCeLengthFrequency = 0
+            // Read only the previous generation while building the next. Each
+            // destination owns one incoming family, so candidate memory is bounded
+            // by one pool rather than all mutants across the lattice.
+            let previousPools = pools
+            pools <- previousPools |> Array.mapi (fun destination pool ->
+                options.CancellationToken.ThrowIfCancellationRequested()
+                let breedingPool = if scan.IsSome then previousPools[incomingIndices[destination]] else pool
+                let parents = breedingPool.Members |> Array.sortBy _.Id
+                let childMembers = Array.zeroCreate (parents.Length * int settings.ChildrenPerParent)
                 for offset in 0 .. evaluationBatchSize .. childMembers.Length - 1 do
                     options.CancellationToken.ThrowIfCancellationRequested()
                     let count = min evaluationBatchSize (childMembers.Length - offset)
                     let childModels =
                         Array.init count (fun index -> offset + index)
                         |> EvaluationParallel.map options (fun index ->
-                            let parent = parents[index / settings.ChildrenPerParent]
-                            let cursor = parent.MutationIndex + index % settings.ChildrenPerParent
-                            SorterModelMutator.makeMutantSorterModelFromIndexAndMod mutator parent.Model (UMX.tag cursor) (UMX.tag parent.MutationMod))
+                            let parent = parents[index / int settings.ChildrenPerParent]
+                            let cursor = parent.MutationIndex + UMX.tag (index % int settings.ChildrenPerParent)
+                            SorterModelMutator.makeMutantSorterModelFromIndexAndMod mutator parent.Model cursor parent.MutationMod)
                     let evaluations = evaluateModels options evaluationTests pool.RawCeLength childModels
                     for index in 0 .. count - 1 do
                         let childIndex = offset + index
-                        let parent = parents[childIndex / settings.ChildrenPerParent]
-                        let cursor = parent.MutationIndex + childIndex % settings.ChildrenPerParent
+                        let parent = parents[childIndex / int settings.ChildrenPerParent]
+                        let cursor = parent.MutationIndex + UMX.tag (childIndex % int settings.ChildrenPerParent)
                         childMembers[childIndex] <- {
                             Id = SorterPoolGenealogy.makeMemberId parent.Id cursor (SorterModelMutator.getId mutator)
-                            Model = childModels[index]; MutationIndex = 0; MutationMod = parent.MutationMod; Birthday = generation
+                            Model = childModels[index]; MutationIndex = 0<mutationIndex>; MutationMod = parent.MutationMod; Birthday = generation
                             ParentId = Some parent.Id; Evaluation = evaluations[index]; History = SorterPoolHistory.empty }
                 // Base the limit on pool capacity, including when the population is smaller.
                 let parentCandidateCount = int (Math.Floor(settings.ParentSorterFraction * float settings.SortersPerPool))
-                let parentCandidates = parents |> Array.sortBy (fun m -> score settings m, m.Id) |> Array.truncate parentCandidateCount
-                                               |> Array.map (fun m -> { m with MutationIndex = m.MutationIndex + settings.ChildrenPerParent })
+                // Residents compete with incoming children. Every resident also
+                // breeds toward +1, so advance its cursor even when its children
+                // compete elsewhere. Child evaluations use the receiving cutoff.
+                let parentCandidates = pool.Members |> Array.sortBy (fun m -> score settings m, m.Id) |> Array.truncate parentCandidateCount
+                                               |> Array.map (fun m -> { m with MutationIndex = m.MutationIndex + UMX.tag (int settings.ChildrenPerParent) })
                 let parentCandidates =
                     if adjust then
                         reevaluateRetained options evaluationTests pool.RawCeLength parentCandidates
@@ -276,7 +326,7 @@ module StandardSgd =
                 let selected =
                     { pool with Members = Array.append parentCandidates childMembers }
                     |> (if adjust then adjustCeLength settings.SortedFractionForSizeCutoff else id)
-                    |> prune settings
+                    |> prune
                 if settings.TrackGenealogy then
                     let survivors = System.Collections.Generic.Dictionary<_, int>()
                     selected.Members |> Array.iteri (fun index memberValue -> survivors.Add(memberValue.Id, index))
@@ -284,20 +334,21 @@ module StandardSgd =
                         let child = childMembers[index]
                         match survivors.TryGetValue child.Id with
                         | true, slot ->
-                            let parent = parents[index / settings.ChildrenPerParent]
+                            let parent = parents[index / int settings.ChildrenPerParent]
                             // Only winners allocate a node. Use the selected member,
                             // whose evaluation may have changed during cutoff adjustment.
                             selected.Members[slot] <-
                                 { selected.Members[slot] with
-                                    History = SorterPoolHistory.extend (parent.MutationIndex + index % settings.ChildrenPerParent) child.Birthday parent.History }
+                                    History = SorterPoolHistory.extend (parent.MutationIndex + UMX.tag (index % int settings.ChildrenPerParent)) child.Birthday parent.History }
                         | _ -> ()
                 selected)
+            pools <- distinct pools
             match migration, neighbors with
-            | Some migration, Some neighbors when migration.Count > 0 && (generation + 1) % migration.Interval = 0 ->
+            | Some migration, Some neighbors when migration.Count > 0<sorterCount> && (generation + 1<generation>) % migration.Interval = 0<generation> ->
                 // All exports come from the same completed local generation. No
                 // migrant can travel more than one edge during this exchange.
                 let exports = pools |> Array.map (fun pool ->
-                    pool.Members |> Array.sortBy (fun m -> score settings m, m.Id) |> Array.truncate migration.Count)
+                    pool.Members |> Array.sortBy (fun m -> score settings m, m.Id) |> Array.truncate (int migration.Count))
                 pools <- pools |> Array.mapi (fun destination pool ->
                     options.CancellationToken.ThrowIfCancellationRequested()
                     if neighbors[destination].Length = 0 then pool else
@@ -307,32 +358,27 @@ module StandardSgd =
                     // where necessary before comparing local and incoming models.
                     let selected =
                         { pool with Members = reevaluateRetained options evaluationTests pool.RawCeLength candidates }
-                        |> prune settings
-                    let residents = pool.Members |> Seq.map _.Id |> System.Collections.Generic.HashSet
-                    let retained = selected.Members |> Seq.map _.Id |> System.Collections.Generic.HashSet
-                    for source in neighbors[destination] do
-                        for memberValue in exports[source] do
-                            let event = {
-                                Generation = generation + 1; SourcePoolId = pools[source].Id; DestinationPoolId = pool.Id
-                                MemberId = memberValue.Id; AlreadyPresent = residents.Contains memberValue.Id; Retained = retained.Contains memberValue.Id }
-                            migrationLog <- migrationLog |> Option.map (fun log -> { log with Events = event :: log.Events })
-                    selected)
+                        |> prune
+                    selected) |> distinct
             | _ -> ()
-            report (generation + 1)
+            report (generation + 1<generation>)
         options.CancellationToken.ThrowIfCancellationRequested()
-        if migration.IsSome then ToroidalMigration.validateCopies reported.Pools
+        if populationGenealogy then ToroidalMigration.validateCopies reported.Pools
         SorterPoolSet.validate reported
 
     /// Continue from a complete population checkpoint without selecting or evaluating new seeds.
     let resumeObserved observe options settings mutator snapshot tests =
-        evolve None Set.empty observe options settings mutator snapshot tests
+        evolve Independent Set.empty observe options settings mutator snapshot tests
 
     /// Permanent snapshot boundaries rebase history; temporary checkpoints do not.
     let resumeObservedWithSnapshots snapshotGenerations observe options settings mutator snapshot tests =
-        evolve None snapshotGenerations observe options settings mutator snapshot tests
+        evolve Independent snapshotGenerations observe options settings mutator snapshot tests
 
     let resumeObservedMigratingWithSnapshots migration snapshotGenerations observe options settings mutator snapshot tests =
-        evolve (Some migration) snapshotGenerations observe options settings mutator snapshot tests
+        evolve (Migrating migration) snapshotGenerations observe options settings mutator snapshot tests
+
+    let resumeObservedScanningWithSnapshots scan snapshotGenerations observe options settings mutator snapshot tests =
+        evolve (Scanning scan) snapshotGenerations observe options settings mutator snapshot tests
 
     /// Explicitly reconstruct detail for one selected member against the original
     /// inputs. This never changes or retains detail in the evolving population.
@@ -362,7 +408,7 @@ module StandardSgd =
     let runObservedPreparedWithSnapshots snapshotGenerations observe (options: ParallelOptions) settings mutator (initial: preparedSgdPopulation) tests =
         validateSettings settings
         options.CancellationToken.ThrowIfCancellationRequested()
-        if initial.Configuration <> initialConfiguration settings || initial.TestsId <> %(SortableTests.getId tests) then
+        if initial.Configuration <> initialConfiguration settings || initial.TestsId <> SortableTests.getId tests then
             invalidArg "initial" "Prepared starting pools do not match the selection settings or tests."
         let pools = initial.Seeds |> Array.mapi (fun poolIndex seeds ->
             let poolId : Guid<sorterPoolId> =
@@ -372,39 +418,46 @@ module StandardSgd =
                 | initialSorterSelection.Best _ -> identity [box "Sortopia.StandardSgd/best-pool/v1"; box initial.SourceId; box initial.TestsId; box initial.Configuration; box poolIndex] |> UMX.tag
             let members = seeds |> Array.map (fun (model, evaluation) -> {
                 Id = identity [box poolId; box (SorterModel.getId model)] |> UMX.tag<sorterPoolMemberId>
-                Model = model; MutationIndex = 0; MutationMod = settings.MutationMod; Birthday = 0; ParentId = None; Evaluation = evaluation; History = SorterPoolHistory.empty })
+                Model = model; MutationIndex = 0<mutationIndex>; MutationMod = settings.MutationMod; Birthday = 0<generation>; ParentId = None; Evaluation = evaluation; History = SorterPoolHistory.empty })
             { Id = poolId; RawCeLength = initial.RawCeLength; Members = members; Genealogy = None }
-            |> (if settings.TrackGenealogy then SorterPoolGenealogy.start 0 (SortableTests.getId tests) mutator settings.MutationMod else id))
-        evolve None snapshotGenerations observe options settings mutator { Generation = 0; TestsId = SortableTests.getId tests; Pools = pools; Lattice = None; MigrationLog = None } tests
+            |> (if settings.TrackGenealogy then SorterPoolGenealogy.start 0<generation> (SortableTests.getId tests) mutator settings.MutationMod else id))
+        evolve Independent snapshotGenerations observe options settings mutator { Generation = 0<generation>; TestsId = SortableTests.getId tests; Pools = pools; Lattice = None } tests
 
     let runObservedPrepared observe options settings mutator initial tests =
         runObservedPreparedWithSnapshots Set.empty observe options settings mutator initial tests
 
     /// Fork selected whole pools into this run's generation zero. Source identities
     /// are retained as provenance; ancestry and birthdays belong to the new run.
-    let private runPools migration snapshotGenerations observe (options: ParallelOptions) settings mutator (source: sorterPoolSet) tests =
+    let private runPools mode snapshotGenerations observe (options: ParallelOptions) settings mutator (source: sorterPoolSet) tests =
         SorterPoolSet.validate source |> ignore
         options.CancellationToken.ThrowIfCancellationRequested()
         if source.TestsId <> SortableTests.getId tests then invalidArg "tests" "Pool-seeded evolution requires the source snapshot's exact SortableTests."
-        let settings = { settings with InitialSorterModelCount = source.Pools |> Array.sumBy (fun pool -> pool.Members.Length) }
-        validateSettings settings
+        let settings = { settings with InitialSorterModelCount = source.Pools |> Array.sumBy (fun pool -> pool.Members.Length) |> UMX.tag }
+        validatePopulationSettings source.Lattice.IsSome settings
         let pools = source.Pools |> Array.map (fun pool ->
-            if pool.Members.Length > settings.SortersPerPool then invalidArg "SorterCountPerPool" "Capacity must accommodate every member of each selected source pool."
+            if pool.Members.Length > int settings.SortersPerPool then invalidArg "SorterCountPerPool" "Capacity must accommodate every member of each selected source pool."
             let members = pool.Members |> Array.map (fun memberValue ->
-                { memberValue with Birthday = 0; ParentId = None; History = SorterPoolHistory.empty; MutationMod = settings.MutationMod })
-            { pool with Members = members; Genealogy = None }
-            |> (if settings.TrackGenealogy && Option.isNone migration then SorterPoolGenealogy.start 0 source.TestsId mutator settings.MutationMod else id))
-        let initial = { source with Generation = 0; Pools = pools; MigrationLog = None }
-        let initial = if settings.TrackGenealogy && Option.isSome migration then
-                          initial |> SorterPoolGenealogy.startPopulation mutator settings.MutationMod
-                      else initial
-        evolve migration snapshotGenerations observe options settings mutator initial tests
+                { memberValue with Birthday = 0<generation>; ParentId = None; History = SorterPoolHistory.empty; MutationMod = settings.MutationMod })
+            { pool with Members = members; Genealogy = None })
+        let pools = if settings.DistinctSorterHashes && source.Lattice.IsSome then distinctAcrossPools options.CancellationToken pools else pools
+        let settings = { settings with InitialSorterModelCount = pools |> Array.sumBy (fun pool -> pool.Members.Length) |> UMX.tag }
+        let initial = { source with Generation = 0<generation>; Pools = pools }
+        // Anchor after removing duplicate seeds, so generation-zero fingerprints
+        // describe exactly the population that observers and storage receive.
+        let initial =
+            if not settings.TrackGenealogy then initial
+            elif mode <> Independent then initial |> SorterPoolGenealogy.startPopulation mutator settings.MutationMod
+            else { initial with Pools = pools |> Array.map (SorterPoolGenealogy.start 0<generation> source.TestsId mutator settings.MutationMod) }
+        evolve mode snapshotGenerations observe options settings mutator initial tests
 
     let runObservedPoolsWithSnapshots snapshotGenerations observe options settings mutator source tests =
-        runPools None snapshotGenerations observe options settings mutator source tests
+        runPools Independent snapshotGenerations observe options settings mutator source tests
 
     let runObservedMigratingPoolsWithSnapshots migration snapshotGenerations observe options settings mutator source tests =
-        runPools (Some migration) snapshotGenerations observe options settings mutator source tests
+        runPools (Migrating migration) snapshotGenerations observe options settings mutator source tests
+
+    let runObservedScanningPoolsWithSnapshots scan snapshotGenerations observe options settings mutator source tests =
+        runPools (Scanning scan) snapshotGenerations observe options settings mutator source tests
 
     let runObservedWithSnapshots snapshotGenerations observe (options: ParallelOptions) settings mutator models tests =
         let evaluationTests = prepareTests options.CancellationToken tests

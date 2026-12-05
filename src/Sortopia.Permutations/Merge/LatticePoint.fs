@@ -12,20 +12,20 @@ open FSharp.UMX
 [<Struct; CustomEquality; CustomComparison>]
 type latticePoint = 
     private { 
-        coords: int[]
+        coords: int<latticeDistance>[]
         hashCode: int 
     }
     with
-        static member create(arr: int[]) = 
+        static member create(arr: int<latticeDistance>[]) =
             let copy = Array.copy arr
             let mutable h = 17
-            for x in copy do h <- h * 31 + x
+            for x in copy do h <- h * 31 + int x
             { coords = copy; hashCode = h }
 
-        static member createUnsafe(arr: int[], h: int) = 
+        static member createUnsafe(arr: int<latticeDistance>[], h: int) =
                 { coords = arr; hashCode = h }
         member p.Coords = p.coords
-        member p.Dimension = p.coords.Length
+        member p.Dimension : int<latticeDimension> = UMX.tag p.coords.Length
         member this.Item with get(i:int) = this.coords.[i]
         member this.Sum with get() = Array.sum this.coords
 
@@ -74,7 +74,7 @@ module LatticePoint =
                         yield latticePoint.create (Array.copy current)
                     else
                         for v in 0 .. %edgeLength do
-                            current.[pos] <- v
+                            current.[pos] <- UMX.tag v
                             yield! loop (pos + 1)
                 }
 
@@ -111,7 +111,7 @@ module LatticePoint =
                 let upperBound = min edge sumRemaining
 
                 for v in lowerBound .. upperBound do
-                    current.[pos] <- v
+                    current.[pos] <- UMX.tag v
                     loop (pos + 1) (sumRemaining - v)
 
         loop 0 level
@@ -127,12 +127,12 @@ module LatticePoint =
         let edge = %maxDistance
         let level = %latticeLevel
 
-        let rec generate (pos: int) (sumRemaining: int) (lastValue: int) (current: int[]) : seq<latticePoint> =
+        let rec generate (pos: int) (sumRemaining: int) (lastValue: int) (current: int<latticeDistance>[]) : seq<latticePoint> =
             seq {
                 if pos = d - 1 then
                     // The last element is determined by the remaining sum
                     if sumRemaining >= lastValue && sumRemaining <= edge then
-                        current.[pos] <- sumRemaining
+                        current.[pos] <- UMX.tag sumRemaining
                         // We MUST copy the array here so the yielded object 
                         // owns its own data, independent of the recursive buffer.
                         yield latticePoint.create (Array.copy current)
@@ -147,7 +147,7 @@ module LatticePoint =
                     let upperBound = min edge (sumRemaining / slotsLeft)
 
                     for v in lowerBound .. upperBound do
-                        current.[pos] <- v
+                        current.[pos] <- UMX.tag v
                         yield! generate (pos + 1) (sumRemaining - v) v current
             }
 
@@ -159,23 +159,23 @@ module LatticePoint =
 
 
     let getUnderCovers (subject:latticePoint) : latticePoint[] =
-        let n = subject.Dimension
+        let n = int subject.Dimension
         let results = ResizeArray<latticePoint>()
         for i in 0 .. n-1 do
-            if subject.[i] - 1 >= 0 then
+            if subject.[i] - 1<latticeDistance> >= 0<latticeDistance> then
                 let arr = Array.copy subject.coords
-                arr.[i] <- arr.[i] - 1
+                arr.[i] <- arr.[i] - 1<latticeDistance>
                 results.Add (latticePoint.create arr)
         results.ToArray()
 
 
     let getOverCovers (subject:latticePoint) (maxDistance:int<latticeDistance>) : latticePoint[] =
-        let n = subject.Dimension
+        let n = int subject.Dimension
         let results = ResizeArray<latticePoint>()
         for i in 0 .. n-1 do
-            if subject.[i] < %maxDistance then
+            if subject.[i] < maxDistance then
                 let arr = Array.copy subject.coords
-                arr.[i] <- arr.[i] + 1
+                arr.[i] <- arr.[i] + 1<latticeDistance>
                 results.Add (latticePoint.create arr)
         results.ToArray()
 
@@ -200,4 +200,4 @@ module LatticePoint =
                 (lowPoint:latticePoint) 
                 (hiPoint:latticePoint) : int =
         let index = getFirstDifferingIndex lowPoint hiPoint
-        %edgeLength * index +  %edgeLength - lowPoint.coords.[index] - 1
+        int (edgeLength * index + edgeLength - lowPoint.coords.[index] - 1<latticeDistance>)

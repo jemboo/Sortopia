@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
@@ -20,6 +21,7 @@ using Sortopia.Functions;
 using Sortopia.Models.Sorting;
 using Sortopia.Models.Sorting.Simple;
 using Sortopia.Models.Sorting.Serialization;
+using Sortopia.Permutations;
 using Sortopia.Runs;
 using Sortopia.Sorting.Inputs;
 using Sortopia.Sorting.Networks;
@@ -37,7 +39,7 @@ public sealed class SnapshotMembersTests : IDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private sealed record Fixture(string Folder, Dictionary<int, string> Paths, List<sorterPoolSet> Observed, sortableTests Tests, string TestsPath);
 
-    private Fixture Create(bool uf4 = false, bool genealogy = true, bool prefixed = false, int poolCount = 2)
+    private Fixture Create(bool uf4 = false, bool genealogy = true, bool prefixed = false, int poolCount = 2, bool duplicateMembers = false, bool emptyFirstPool = false)
     {
         var folder = Path.Combine(temporary.FullName, Guid.NewGuid().ToString());
         var project = Guid.NewGuid();
@@ -81,13 +83,39 @@ public sealed class SnapshotMembersTests : IDisposable
                 sortopiaDataType.NewSorterPoolSet(""), ListModule.OfSeq(query.ParamMap.Keys), query, ListModule.OfSeq(new[] { dependency, testsKey.Reference }));
             var snapshot = observed[generation];
             if (!genealogy) snapshot = new(snapshot.Generation, snapshot.TestsId, snapshot.Pools.Select(p => new sorterPool(p.Id, p.RawCeLength,
-                p.Members.Select(m => new sorterPoolMember(m.Id, m.Model, m.MutationIndex, m.MutationMod, m.Birthday, m.ParentId, m.Evaluation, SorterPoolHistory.empty)).ToArray(), null!)).ToArray(), snapshot.Lattice, snapshot.MigrationLog);
+                p.Members.Select(m => new sorterPoolMember(m.Id, m.Model, m.MutationIndex, m.MutationMod, m.Birthday, m.ParentId, m.Evaluation, SorterPoolHistory.empty)).ToArray(), null!)).ToArray(), snapshot.Lattice);
+            if (duplicateMembers) snapshot = new(snapshot.Generation, snapshot.TestsId, snapshot.Pools.Select(p =>
+                new sorterPool(p.Id, p.RawCeLength, snapshot.Pools[0].Members, null!)).ToArray(), snapshot.Lattice);
+            if (emptyFirstPool)
+            {
+                var pools = snapshot.Pools.Select((pool, index) => index == 0 ? new sorterPool(pool.Id, pool.RawCeLength, [], pool.Genealogy) : pool).ToArray();
+                snapshot = SorterPoolSet.withLattice([pools.Length, 1], MapModule.OfSeq(pools.Select((pool, index) => Tuple.Create(pool.Id, latticePoint.create([index, 0])))),
+                    new sorterPoolSet(snapshot.Generation, snapshot.TestsId, pools, null));
+            }
             var result = ((ISortopiaDb)store).GetOrCreate(key,
                 FuncConvert.FromFunc(() => FSharpResult<sortopiaStorageData, string>.NewOk(sortopiaStorageData.NewSorterPoolSet(snapshot))), Token);
             Assert.True(result.IsOk, result.IsError ? result.ErrorValue : "");
             paths[generation] = store.GetPath(key.Reference);
         }
         return new(folder, paths, observed, tests, store.GetPath(testsKey.Reference));
+    }
+
+    [Fact]
+    public async Task Empty_first_pool_loads_and_other_pools_still_support_ancestry()
+    {
+        var fixture = Create(emptyFirstPool: true);
+        using var page = new FileInspectorPageViewModel(() => { }, _ => null);
+        await page.OpenFileAsync(fixture.Folder, fixture.Paths[4]);
+        var model = page.SnapshotMembers!;
+        await model.LoadAsync();
+        model.SelectedPool = model.Pools[0];
+        Assert.Empty(model.Error); Assert.Empty(model.Members);
+        Assert.Null(model.SelectedMember); Assert.False(model.HasAncestors);
+        model.SelectedPool = model.Pools[1];
+        model.SelectedMember = model.Members.Last();
+        await model.PendingAncestors;
+        await model.LoadAncestorsAsync();
+        Assert.Empty(model.Error); Assert.NotEmpty(model.Lineage);
     }
 
     [Fact]
@@ -186,7 +214,7 @@ public sealed class SnapshotMembersTests : IDisposable
         foreach (var pool in model.Pools)
         {
             model.SelectedPool = pool;
-            Assert.Equal(pool.Pool.Members.Length, model.MemberPlot.Counts.Values.Sum());
+            Assert.Equal(pool.Pool!.Members.Length, model.MemberPlot.Counts.Values.Sum());
             foreach (var group in model.Members.GroupBy(row => new Point(row.CeCount, row.StageCount)))
                 Assert.Equal(group.LongCount(), model.MemberPlot.Counts[group.Key]);
             var member = model.Members.Last();
@@ -427,7 +455,7 @@ public sealed class SnapshotMembersTests : IDisposable
         Assert.False(model.HasSnapshot); Assert.Null(model.Network);
         File.WriteAllBytes(fixture.TestsPath, bytes);
         var snapshot = fixture.Observed[4];
-        var mismatch = new sorterPoolSet(snapshot.Generation, Guid.NewGuid(), snapshot.Pools, snapshot.Lattice, snapshot.MigrationLog);
+        var mismatch = new sorterPoolSet(snapshot.Generation, Guid.NewGuid(), snapshot.Pools, snapshot.Lattice);
         var exception = Assert.Throws<InvalidOperationException>(() => FileInspection.loadPoolTests(fixture.Paths[4], mismatch, Token));
         Assert.Contains("test ID", exception.Message);
         await model.LoadAsync(); await model.PendingPreview;
@@ -787,12 +815,12 @@ public sealed class SnapshotMembersTests : IDisposable
                     {
                         Assert.Equal(poolIndex, model.SnapshotMembers!.SelectedPool!.Index);
                         Assert.Equal(model.SnapshotMembers.SelectedPool, ((ComboBox)view.FindName("PoolSelector")).SelectedItem);
-                        Assert.Equal(1, model.SnapshotMembers.SelectedTab);
+                        Assert.Equal(hasAncestors ? 1 : 0, model.SnapshotMembers.SelectedTab);
                         Assert.True(model.SnapshotMembers.IncludeEarlierSnapshots);
                         Assert.Equal(3, model.SnapshotMembers.DisplayMode);
                         Assert.Equal(3, ((StageLayoutSelector)view.FindName("StageLayouts")).Mode);
                         Assert.Equal(3, ((NetworkDiagram)view.FindName("AncestorNetwork")).DisplayMode);
-                        Assert.Equal(1, ((TabControl)view.FindName("MemberTabs")).SelectedIndex);
+                        Assert.Equal(hasAncestors ? 1 : 0, ((TabControl)view.FindName("MemberTabs")).SelectedIndex);
                         if (hasAncestors) Assert.NotEmpty(model.SnapshotMembers.Lineage);
                         else Assert.Empty(model.SnapshotMembers.Lineage);
                         var expectedMember = model.SnapshotMembers.Members.FirstOrDefault(row => row.Id == chosenMember.Id)
@@ -810,7 +838,7 @@ public sealed class SnapshotMembersTests : IDisposable
                                 ((EvolutionPlot)view.FindName("MembersPlot")).SelectedPosition);
                             Assert.NotNull(model.SnapshotMembers.Network);
                         }
-                        Assert.Same(model.SnapshotMembers.AncestorPlot, ((EvolutionPlot)view.FindName("MembersPlot")).Visits);
+                        Assert.Same(model.SnapshotMembers.Plot, ((EvolutionPlot)view.FindName("MembersPlot")).Visits);
                         Assert.Equal(saved, new SnapshotViewerSettings(settingsPath).Load());
                     }
 
@@ -1086,5 +1114,139 @@ public sealed class SnapshotMembersTests : IDisposable
         thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
+    [Fact]
+    public async Task All_pools_plot_filters_members_and_reconstructs_the_selected_members_own_pool()
+    {
+        var fixture = Create();
+        using var model = new SnapshotMembersViewModel(fixture.Folder, fixture.Paths[4]);
+        await model.LoadAsync(); await model.PendingPreview;
+        var selected = model.Pools[1];
+        model.SelectedPool = selected;
+        var member = model.Members.Last();
+        model.SelectedPool = model.PoolChoices.Single(pool => pool.Index == -1);
+        Assert.Equal("All pool members", model.PlotTitle);
+        Assert.Equal(6, model.Members.Count);
+        Assert.Equal(6, model.MemberPlot.Counts.Values.Sum());
+        Assert.Equal(new[] { 0, 1 }, model.Members.Select(row => row.PoolIndex).Distinct());
+        Assert.Contains(member, model.Members); // Switching scope reuses evaluated rows.
+        model.SelectedMember = member;
+        await model.PendingPreview;
+        var preview = model.Network;
+        var point = model.SelectedMemberPosition!.Value;
+        model.SelectPlotPointCommand.Execute(point);
+        Assert.Same(member, model.SelectedMember);
+        Assert.Same(preview, model.Network);
+        Assert.Equal(model.MemberPlot.Counts[point], model.VisibleMembers.Count);
+        Assert.All(model.VisibleMembers, row => Assert.Equal(point, new Point(row.CeCount, row.StageCount)));
+        Assert.True(model.HasAncestors);
+        var pending = model.LoadAllAncestorsAsync();
+        Assert.True(model.HasAncestors); // The tab must stay enabled while reconstruction runs.
+        await pending;
+        Assert.Empty(model.Error);
+        Assert.Equal(5, model.Lineage.Count);
+        Assert.Equal(member.Id, model.Lineage[^1].Id);
+        model.RestoreViewerSelection(-1, 0, member.Id, memberPoolIndex: member.PoolIndex);
+        await model.LoadAsync(); await model.PendingPreview;
+        Assert.Equal(-1, model.SelectedPool!.Index);
+        Assert.Equal(member.Id, model.SelectedMember!.Id);
+        Assert.Equal(1, model.SelectedMember.PoolIndex);
+        Assert.Equal(6, model.MemberPlot.Counts.Values.Sum());
+    }
+
+    [Fact]
+    public async Task All_pools_counts_copied_members_per_pool_and_restores_the_correct_copy()
+    {
+        var fixture = Create(genealogy: false, duplicateMembers: true);
+        using var model = new SnapshotMembersViewModel(fixture.Folder, fixture.Paths[0]);
+        model.RestoreViewerSelection(-1, 0);
+        await model.LoadAsync(); await model.PendingPreview;
+        Assert.Equal(6, model.Members.Count);
+        Assert.Equal(3, model.Members.Select(row => row.Id).Distinct().Count());
+        Assert.Equal(6, model.MemberPlot.Counts.Values.Sum());
+        var copy = model.Members.Last();
+        model.SelectedMember = copy;
+        model.SelectPlotPointCommand.Execute(model.SelectedMemberPosition);
+        Assert.Same(copy, model.SelectedMember);
+        Assert.Equal(2, model.VisibleMembers.Count(row => row.Id == copy.Id));
+        var settings = new SnapshotViewerSettings(Path.Combine(temporary.FullName, "all-pools.json"));
+        settings.Save(SnapshotViewerLayout.Default with { SelectedPoolIndex = -1, SelectedMemberId = copy.Id, SelectedMemberPoolIndex = copy.PoolIndex });
+        var saved = settings.Load();
+        Assert.Equal(-1, saved.SelectedPoolIndex);
+        using var reopened = new SnapshotMembersViewModel(fixture.Folder, fixture.Paths[0]);
+        reopened.RestoreViewerSelection(saved.SelectedPoolIndex, saved.SelectedTab, saved.SelectedMemberId,
+            memberPoolIndex: saved.SelectedMemberPoolIndex);
+        await reopened.LoadAsync(); await reopened.PendingPreview;
+        Assert.Equal(copy.Id, reopened.SelectedMember!.Id);
+        Assert.Equal(copy.PoolIndex, reopened.SelectedMember.PoolIndex);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Unavailable_ancestry_stays_disabled_and_all_pools_remains_interactive(bool initial)
+    {
+        var fixture = Create(genealogy: initial);
+        var settingsPath = Path.Combine(temporary.FullName, "disabled-ancestors.json");
+        new SnapshotViewerSettings(settingsPath).Save(SnapshotViewerLayout.Default with { SelectedTab = 1 });
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+            dispatcher.BeginInvoke(async () =>
+            {
+                using var model = new SnapshotMembersViewModel(fixture.Folder, fixture.Paths[initial ? 0 : 4]);
+                SnapshotMembersView? view = null;
+                try
+                {
+                    view = new SnapshotMembersView { DividerSettings = new(settingsPath), DataContext = model };
+                    void Layout() { view.Measure(new Size(1200, 900)); view.Arrange(new Rect(0, 0, 1200, 900)); view.UpdateLayout(); }
+                    Layout();
+                    await model.LoadAsync(); await model.PendingPreview; Layout();
+                    var tabs = (TabControl)view.FindName("MemberTabs");
+                    var ancestorsTab = (TabItem)view.FindName("AncestorsTab");
+                    var selector = (ComboBox)view.FindName("PoolSelector");
+                    var grid = (DataGrid)view.FindName("MembersGrid");
+                    var plot = (EvolutionPlot)view.FindName("MembersPlot");
+                    Assert.False(ancestorsTab.IsEnabled);
+                    Assert.Equal(0, tabs.SelectedIndex); // Ignore a saved Ancestors selection.
+                    foreach (var choice in model.PoolChoices.Concat(model.PoolChoices.Reverse()))
+                    {
+                        selector.SetCurrentValue(Selector.SelectedItemProperty, choice);
+                        selector.GetBindingExpression(Selector.SelectedItemProperty)!.UpdateSource();
+                        Layout(); await model.PendingPreview;
+                        Assert.Same(choice, model.SelectedPool);
+                        Assert.Same(model.MemberPlot, plot.Visits);
+                        Assert.Equal(model.Members.Count, plot.Visits.Counts.Values.Sum());
+                        model.SelectedTab = 1;
+                        Assert.Equal(0, model.SelectedTab);
+                        Assert.False(ancestorsTab.IsEnabled);
+                        Assert.False(((Button)view.FindName("ViewAncestorsButton")).IsEnabled);
+                        grid.SetCurrentValue(Selector.SelectedItemProperty, model.Members.Last());
+                        grid.GetBindingExpression(Selector.SelectedItemProperty)!.UpdateSource();
+                        await model.PendingPreview; Layout();
+                        plot.SelectPointCommand!.Execute(model.SelectedMemberPosition);
+                        model.ShowAllMembersCommand.Execute(null);
+                        Layout();
+                        Assert.Same(model.SelectedMember, grid.SelectedItem);
+                        Assert.NotNull(model.Network);
+                        // WPF automation must not format an entire model/pool on navigation.
+                        var rowPeer = new DataGridItemAutomationPeer(model.SelectedMember!, new DataGridAutomationPeer(grid));
+                        Assert.Equal($"Pool {model.SelectedMember!.PoolNumber} · member {model.SelectedMember.ShortId}", rowPeer.GetName());
+                        Assert.Equal(choice.Label, choice.ToString());
+                        await dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                    }
+                    Assert.Empty(model.Error);
+                }
+                catch (Exception error) { failure = error; }
+                finally { if (view is not null) view.DataContext = null; model.Cancel(); dispatcher.InvokeShutdown(); }
+            });
+            Dispatcher.Run();
+        });
+        thread.SetApartmentState(ApartmentState.STA); thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "Snapshot interactions did not finish.");
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
     public void Dispose() => temporary.Delete(true);
 }

@@ -135,6 +135,19 @@ type SortopiaFileDb(projectFolder: string, projectId: Guid<projectId>) =
         use stream = new FileStream(filePath reference, FileMode.Open, FileAccess.Read, FileShare.Read)
         PoolSourceFile.select stream (DataEnvelope.readStreamHeader stream token) reference selection count token
 
+    member internal _.PoolSummaryLayout(summary: Sortopia.Evaluation.Sgd.sorterPoolSummarySet, inputs: storedDataReference list, token) =
+        match summary.Lattice with
+        | Some _ -> summary
+        | None ->
+            let sources = inputs |> List.filter (fun reference -> reference.DataType = sortopiaDataType.SorterPoolSet "")
+            let lattice =
+                match sources with
+                | [reference] when File.Exists(filePath reference) ->
+                    use stream = new FileStream(filePath reference, FileMode.Open, FileAccess.Read, FileShare.Read)
+                    PoolSourceFile.layout stream (DataEnvelope.readStreamHeader stream token) reference (UMX.untag summary.TestsId) token
+                | _ -> None
+            { summary with Lattice = lattice } |> Sortopia.Evaluation.Sgd.SorterPoolSummarySet.validate
+
     /// Resolve immutable identities without decoding their model populations.
     member _.FindResultReferences(key: dataKey, token: CancellationToken) = protect (fun () ->
         if key.Reference.Phase <> runExecutionPhase.Results then invalidArg "key" "Source queries address results data."

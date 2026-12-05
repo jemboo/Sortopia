@@ -37,10 +37,10 @@ module StandardSgdTests =
             |> simpleSorterModel.Msce |> sorterModel.Simple)
         sorterModelSet.create (UMX.tag (guid "sgd-models")) models (UMX.tag suffix.Length)
     let private settings = {
-        PoolCount = 1; SortersPerPool = 4; InitialSorterModelCount = 1 * 4; ParentSorterFraction = 1.0; ChildrenPerParent = 1
-        Generations = 3; MutationMod = 0; AdjustCeLengthFrequency = 2; SortedFractionForSizeCutoff = 0.99
+        PoolCount = 1<sorterPoolCount>; SortersPerPool = 4<sorterCount>; InitialSorterModelCount = 1 * 4<sorterCount>; ParentSorterFraction = 1.0; ChildrenPerParent = 1<sorterCount>
+        Generations = 3<generation>; MutationMod = 0<mutationMod>; AdjustCeLengthFrequency = 2<adjustCeLengthFrequency>; SortedFractionForSizeCutoff = 0.99
         InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 0))
-        PrioritizeNewMutants = false; DistinctSorterHashes = false; TrackGenealogy = true
+        PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = false; TrackGenealogy = true
         SelectionMeasure = SorterEvalMeasure.stageBiasedFilterUnsorted }
     let private mutator =
         SimpleSorterModelMutator.getMsceModelMutator (RngFactory.create rngType.Lcg) (UMX.tag true)
@@ -52,13 +52,13 @@ module StandardSgdTests =
     [<InlineData(false)>]
     let ``lattice positions survive observed evolution resume and pool forks without changing results`` trackGenealogy =
         let tests = inputs prefix
-        let configuration = { settings with PoolCount = 2; SortersPerPool = 2; TrackGenealogy = trackGenealogy }
-        let initial = run { configuration with Generations = 0 } (models prefix suffix) tests
-        let positions = initial.Pools |> Array.mapi (fun index pool -> pool.Id, latticePoint.create [|-5; index|]) |> Map.ofArray
-        let mapped = SorterPoolSet.withLattice [|3; 5|] positions initial
+        let configuration = { settings with PoolCount = 2<sorterPoolCount>; SortersPerPool = 2<sorterCount>; TrackGenealogy = trackGenealogy }
+        let initial = run { configuration with Generations = 0<generation> } (models prefix suffix) tests
+        let positions = initial.Pools |> Array.mapi (fun index pool -> pool.Id, latticePoint.create [|-5<latticeDistance>; UMX.tag index|]) |> Map.ofArray
+        let mapped = SorterPoolSet.withLattice [|3<latticeDistance>; 5<latticeDistance>|] positions initial
         let options = ParallelOptions(MaxDegreeOfParallelism = 1)
         let snapshots = ResizeArray<sorterPoolSet>()
-        let first = StandardSgd.resumeObservedWithSnapshots (set [0; 1]) snapshots.Add options { configuration with Generations = 1 } mutator mapped tests
+        let first = StandardSgd.resumeObservedWithSnapshots (set [0<generation>; 1<generation>]) snapshots.Add options { configuration with Generations = 1<generation> } mutator mapped tests
         let restored = first |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain
         let final = StandardSgd.resumeObserved snapshots.Add options configuration mutator restored tests
         let expected = StandardSgd.resumeObserved ignore options configuration mutator initial tests
@@ -66,8 +66,8 @@ module StandardSgdTests =
             { snapshot with Lattice = None; Pools = snapshot.Pools |> Array.map SorterPoolGenealogy.clear }
             |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize
         Assert.Equal<byte>(withoutMetadata expected, withoutMetadata final)
-        let fork = StandardSgd.runObservedPoolsWithSnapshots (set [0; 2]) snapshots.Add options configuration mutator final tests
-        let plainFork = StandardSgd.runObservedPoolsWithSnapshots (set [0; 2]) ignore options configuration mutator (SorterPoolSet.withoutLattice final) tests
+        let fork = StandardSgd.runObservedPoolsWithSnapshots (set [0<generation>; 2<generation>]) snapshots.Add options configuration mutator final tests
+        let plainFork = StandardSgd.runObservedPoolsWithSnapshots (set [0<generation>; 2<generation>]) ignore options configuration mutator (SorterPoolSet.withoutLattice final) tests
         Assert.Equal<byte>(withoutMetadata plainFork, withoutMetadata fork)
         for snapshot in snapshots do Assert.Equal(mapped.Lattice, snapshot.Lattice)
         Assert.Equal(mapped.Lattice, fork.Lattice)
@@ -75,15 +75,15 @@ module StandardSgdTests =
     [<Fact>]
     let ``pool forks reject incompatible tests capacity and exhausted mutation cursors`` () =
         let tests = inputs prefix
-        let initial = run { settings with Generations = 0; TrackGenealogy = false } (models prefix suffix) tests
+        let initial = run { settings with Generations = 0<generation>; TrackGenealogy = false } (models prefix suffix) tests
         let options = ParallelOptions(MaxDegreeOfParallelism = 1)
         let fork configuration source tests = StandardSgd.runObservedPoolsWithSnapshots Set.empty ignore options configuration mutator source tests |> ignore
         let wrongTests = sortableBinaryTests.create (UMX.tag (guid "different-pool-tests")) 4<channelCount> [||] |> sortableTests.Bools
         Assert.Throws<ArgumentException>(fun () -> fork settings initial wrongTests) |> ignore
-        Assert.Throws<ArgumentException>(fun () -> fork { settings with SortersPerPool = 1 } initial tests) |> ignore
+        Assert.Throws<ArgumentException>(fun () -> fork { settings with SortersPerPool = 1<sorterCount> } initial tests) |> ignore
         let exhaustedPools =
             initial.Pools |> Array.map (fun pool ->
-                { pool with Members = pool.Members |> Array.map (fun memberValue -> { memberValue with MutationIndex = Int32.MaxValue }) })
+                { pool with Members = pool.Members |> Array.map (fun memberValue -> { memberValue with MutationIndex = UMX.tag Int32.MaxValue }) })
         let exhausted = { initial with Pools = exhaustedPools }
         let error = Assert.Throws<ArgumentException>(fun () -> fork settings exhausted tests)
         Assert.Contains("mutation cursor", error.Message)
@@ -111,15 +111,15 @@ module StandardSgdTests =
         // All networks score equally. Existing parents win ties, so any admitted
         // parent survives and its identity exposes the candidate limit.
         let configuration = { settings with SortersPerPool = capacity; InitialSorterModelCount = initialCount
-                                            ParentSorterFraction = fraction; Generations = 1 }
+                                            ParentSorterFraction = fraction; Generations = 1<generation> }
         let snapshots = ResizeArray<sorterPoolSet>()
         let result = StandardSgd.runObserved snapshots.Add (ParallelOptions(MaxDegreeOfParallelism = 1))
                          configuration mutator (samplingSource ()) (inputs prefix)
         let initialIds = snapshots[0].Pools[0].Members |> Array.map _.Id |> Set.ofArray
         let parents = result.Pools[0].Members |> Array.filter (fun memberValue -> initialIds.Contains memberValue.Id)
         Assert.Equal(expectedParents, parents.Length)
-        Assert.All(parents, fun parent -> Assert.Equal(1, parent.MutationIndex))
-        Assert.Equal(min capacity (initialCount + expectedParents), result.Pools[0].Members.Length)
+        Assert.All(parents, fun parent -> Assert.Equal(1<mutationIndex>, parent.MutationIndex))
+        Assert.Equal(min (int capacity) (int initialCount + expectedParents), result.Pools[0].Members.Length)
 
     [<Theory>]
     [<InlineData(-0.01)>]
@@ -152,9 +152,9 @@ module StandardSgdTests =
         for count in [3; 4; 5; 8; 11; 12] do
             let fullSource = samplingSource ()
             let source = sorterModelSet.create fullSource.Id (fullSource.SorterModels |> Array.take (count + 1)) fullSource.RawCeLength
-            let initial = { settings with Generations = 0; PoolCount = 3; InitialSorterModelCount = count
+            let initial = { settings with Generations = 0<generation>; PoolCount = 3<sorterPoolCount>; InitialSorterModelCount = UMX.tag count
                                           InitialSorterSelection = if best then (initialSorterSelection.Best (SorterEvalMeasure.stageBiasedFilterUnsorted, false)) else (initialSorterSelection.Random (rngType.Smx, 0)) }
-            let flat = run { initial with PoolCount = 1; SortersPerPool = count; ParentSorterFraction = 1.0 } source (inputs prefix)
+            let flat = run { initial with PoolCount = 1<sorterPoolCount>; SortersPerPool = UMX.tag count; ParentSorterFraction = 1.0 } source (inputs prefix)
                        |> sampledIds |> Array.exactlyOne
             let actual = run initial source (inputs prefix) |> sampledIds
             Assert.Equal(3, actual.Length)
@@ -170,7 +170,7 @@ module StandardSgdTests =
     [<InlineData(false)>]
     [<InlineData(true)>]
     let ``smaller initial populations grow to capacity and resume from initial and grown snapshots`` best =
-        let configuration = { settings with PoolCount = 2; InitialSorterModelCount = 3; Generations = 2
+        let configuration = { settings with PoolCount = 2<sorterPoolCount>; InitialSorterModelCount = 3<sorterCount>; Generations = 2<generation>
                                             InitialSorterSelection = if best then (initialSorterSelection.Best (SorterEvalMeasure.stageBiasedFilterUnsorted, false)) else (initialSorterSelection.Random (rngType.Smx, 0)) }
         let source, tests = samplingSource (), inputs prefix
         let options = ParallelOptions(MaxDegreeOfParallelism = 2)
@@ -185,7 +185,7 @@ module StandardSgdTests =
             let restored = serialize snapshot |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain
             let resumed = StandardSgd.resumeObserved ignore options configuration mutator restored tests
             Assert.Equal<byte>(serialize result, serialize resumed)
-        let changed = { configuration with InitialSorterModelCount = 4 }
+        let changed = { configuration with InitialSorterModelCount = 4<sorterCount> }
         Assert.Throws<ArgumentException>(fun () ->
             StandardSgd.resumeObserved ignore options changed mutator snapshots[0] tests |> ignore) |> ignore
         let prepared = StandardSgd.prepareInitialPopulation options configuration source tests
@@ -198,12 +198,12 @@ module StandardSgdTests =
     [<InlineData(13)>]
     let ``initial count must fit between pool count and total capacity`` count =
         let error = Assert.Throws<ArgumentException>(fun () ->
-            run { settings with PoolCount = 3; InitialSorterModelCount = count } (samplingSource ()) (inputs prefix) |> ignore)
+            run { settings with PoolCount = 3<sorterPoolCount>; InitialSorterModelCount = count } (samplingSource ()) (inputs prefix) |> ignore)
         Assert.Contains("InitialSorterModelCount", error.Message)
 
     [<Fact>]
     let ``best selection only requires the requested number of eligible distinct seeds`` () =
-        let initial = { settings with Generations = 0; InitialSorterModelCount = 1
+        let initial = { settings with Generations = 0<generation>; InitialSorterModelCount = 1<sorterCount>
                                       InitialSorterSelection = (initialSorterSelection.Best (SorterEvalMeasure.stageBiasedFilterUnsorted, true)); DistinctSorterHashes = true }
         let result = run initial (samplingSource ()) (inputs prefix)
         Assert.Single(result.Pools[0].Members) |> ignore
@@ -212,25 +212,25 @@ module StandardSgdTests =
     let ``initial pool sampling is stable without replacement and does not change the source`` () =
         let source = samplingSource ()
         let before = source |> SorterModelSetDto.fromDomain |> MessagePackSetup.serialize
-        let sampled = run { settings with Generations = 0; PoolCount = 2; InitialSorterModelCount = 8 } source (inputs prefix)
+        let sampled = run { settings with Generations = 0<generation>; PoolCount = 2<sorterPoolCount>; InitialSorterModelCount = 8<sorterCount> } source (inputs prefix)
         let ids = sampledIds sampled |> Array.concat
         let sourceIds = source.SorterModels |> Array.map (SorterModel.getId >> UMX.untag)
         // Fixed SplitMix64 / partial Fisher-Yates vector protects saved replay identities.
         Assert.Equal<Guid>([|33; 36; 4; 20; 22; 2; 14; 29|] |> Array.map (fun index -> sourceIds[index]), ids)
         Assert.Equal(8, ids |> Array.distinct |> Array.length)
         Assert.Equal<byte>(before, source |> SorterModelSetDto.fromDomain |> MessagePackSetup.serialize)
-        let smaller = run { settings with Generations = 0 } source (inputs prefix)
+        let smaller = run { settings with Generations = 0<generation> } source (inputs prefix)
         Assert.Equal<Guid>((sampledIds smaller)[0], (sampledIds sampled)[0])
 
     [<Fact>]
     let ``initial pool seed is independent of mutation settings source insertion and workers`` () =
         let source = samplingSource ()
         let reversed = sorterModelSet.create source.Id (source.SorterModels |> Array.rev) source.RawCeLength
-        let initial = { settings with Generations = 0; InitialSorterSelection = initialSorterSelection.Random (rngType.Smx, 7) }
+        let initial = { settings with Generations = 0<generation>; InitialSorterSelection = initialSorterSelection.Random (rngType.Smx, 7) }
         let expected = run initial source (inputs prefix)
         let otherMutator = SimpleSorterModelMutator.getMsceModelMutator (RngFactory.create rngType.Smx) (UMX.tag true)
                                (UMX.tag 0.1) (UMX.tag 0.8) (UMX.tag 0.1) (UMX.tag 0.1) mutatorVariant.V1 |> sorterModelMutator.Simple
-        let actual = StandardSgd.run (ParallelOptions(MaxDegreeOfParallelism = 4)) { initial with MutationMod = 15 }
+        let actual = StandardSgd.run (ParallelOptions(MaxDegreeOfParallelism = 4)) { initial with MutationMod = 15<mutationMod> }
                          otherMutator reversed (inputs prefix)
         Assert.Equal<Guid>((sampledIds expected)[0], (sampledIds actual)[0])
         Assert.Equal(expected.Pools[0].Id, actual.Pools[0].Id)
@@ -247,27 +247,27 @@ module StandardSgdTests =
             msce.create (UMX.tag (Guid(sprintf "00000000-0000-0000-0000-%012d" (i+1)))) 4<channelCount> [||] (ces |> Array.map Ce.toIndex)
             |> simpleSorterModel.Msce |> sorterModel.Simple)
         let source = sorterModelSet.create (UMX.tag (guid "ranked-source")) models 7<ceLength>
-        let baseline = run { settings with Generations = 0; SortersPerPool = 5; InitialSorterModelCount = 5; ParentSorterFraction = 1.0 } source (inputs [||])
+        let baseline = run { settings with Generations = 0<generation>; SortersPerPool = 5<sorterCount>; InitialSorterModelCount = 5<sorterCount>; ParentSorterFraction = 1.0 } source (inputs [||])
         let measure = SorterEvalFunctions.getFunctionForMeasure SorterEvalMeasure.stageBiasedFilterUnsorted
         let expected = baseline.Pools[0].Members |> Array.filter (fun m -> SorterEval.getIsSorted m.Evaluation)
                        |> Array.sortBy (fun m -> float (measure m.Evaluation), SorterModel.getId m.Model)
                        |> Array.distinctBy (fun m -> SorterEval.getSequenceHash m.Evaluation) |> Array.take 2
                        |> Array.map (fun m -> UMX.untag (SorterModel.getId m.Model))
-        let best = { settings with Generations = 0; SortersPerPool = 2; InitialSorterModelCount = 2; ParentSorterFraction = 1.0;
+        let best = { settings with Generations = 0<generation>; SortersPerPool = 2<sorterCount>; InitialSorterModelCount = 2<sorterCount>; ParentSorterFraction = 1.0;
                                   InitialSorterSelection = (initialSorterSelection.Best (SorterEvalMeasure.stageBiasedFilterUnsorted, true)); DistinctSorterHashes = true }
         let first = run best source (inputs [||])
-        let second = run { best with MutationMod = 15 } source (inputs [||])
+        let second = run { best with MutationMod = 15<mutationMod> } source (inputs [||])
         Assert.Equal<Guid>(expected, (sampledIds first)[0])
         Assert.Equal<Guid>(expected, (sampledIds second)[0])
         Assert.Equal(first.Pools[0].Id, second.Pools[0].Id)
         Assert.DoesNotContain(first.Pools[0].Members, fun m -> not (SorterEval.getIsSorted m.Evaluation))
         let options = ParallelOptions(MaxDegreeOfParallelism = 4)
         let prepared = StandardSgd.prepareInitialPopulation options best source (inputs [||])
-        let replay = StandardSgd.runObservedPrepared ignore options { best with Generations = 2 } mutator prepared (inputs [||])
-        let direct = run { best with Generations = 2 } source (inputs [||])
+        let replay = StandardSgd.runObservedPrepared ignore options { best with Generations = 2<generation> } mutator prepared (inputs [||])
+        let direct = run { best with Generations = 2<generation> } source (inputs [||])
         let bytes value = value |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize
         Assert.Equal<byte>(bytes direct, bytes replay)
-        Assert.Throws<ArgumentException>(fun () -> StandardSgd.runObservedPrepared ignore options { best with SortersPerPool = 3 } mutator prepared (inputs [||]) |> ignore) |> ignore
+        Assert.Throws<ArgumentException>(fun () -> StandardSgd.runObservedPrepared ignore options { best with SortersPerPool = 3<sorterCount> } mutator prepared (inputs [||]) |> ignore) |> ignore
 
     [<Fact>]
     let ``initial ranking filters and scores are independent of evolution and prepared seeds`` () =
@@ -281,7 +281,7 @@ module StandardSgdTests =
         let shortMeasure = SorterEvalFunctions.fromCompactString "CeLen(fUnsorted=false, fRefl=false)"
         let sortedMeasure = SorterEvalFunctions.fromCompactString "CeLen(fUnsorted=true, fRefl=false)"
         let correctnessMeasure = SorterEvalFunctions.fromCompactString "CeStUc(stW=0, ucW=100, fRefl=false)"
-        let initial = { settings with Generations = 0; SortersPerPool = 1; InitialSorterModelCount = 1; ParentSorterFraction = 1.0
+        let initial = { settings with Generations = 0<generation>; SortersPerPool = 1<sorterCount>; InitialSorterModelCount = 1<sorterCount>; ParentSorterFraction = 1.0
                                       InitialSorterSelection = initialSorterSelection.Best (shortMeasure, false); SelectionMeasure = sortedMeasure }
         let id value = (sampledIds value)[0] |> Array.exactlyOne
         let expected = run initial source tests
@@ -299,7 +299,7 @@ module StandardSgdTests =
                 StandardSgd.runObservedPrepared ignore options differentInitial mutator prepared tests |> ignore) |> ignore
         // Evolution's filtering/ranking still uses its own measure on the same candidates.
         let candidates = (run { initial with InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 0));
-                                            SortersPerPool = 2; InitialSorterModelCount = 2; ParentSorterFraction = 1.0 } source tests).Pools[0]
+                                            SortersPerPool = 2<sorterCount>; InitialSorterModelCount = 2<sorterCount>; ParentSorterFraction = 1.0 } source tests).Pools[0]
         let selected settings = (StandardSgd.prune settings candidates).Members |> Array.exactlyOne |> _.Model |> SorterModel.getId
         Assert.Equal(SorterModel.getId complete, selected initial)
         Assert.Equal(SorterModel.getId short, selected { initial with InitialSorterSelection = initialSorterSelection.Best (sortedMeasure, false); SelectionMeasure = shortMeasure })
@@ -308,7 +308,7 @@ module StandardSgdTests =
     let ``initial selection ignores evolution scoring and duplicate policy when reusing prepared seeds`` () =
         let source = samplingSource ()
         let tests = inputs prefix
-        let initial = { settings with Generations = 0 }
+        let initial = { settings with Generations = 0<generation> }
         let options = ParallelOptions(MaxDegreeOfParallelism = 1)
         let prepared = StandardSgd.prepareInitialPopulation options initial source tests
         let changed = { initial with DistinctSorterHashes = true
@@ -340,16 +340,16 @@ module StandardSgdTests =
                 SorterSetEval.makeSorterEvals [|sorter.create (UMX.tag id) 4<channelCount> ces|]
                     (inputs [||]) version (UMX.tag false) |> Array.exactlyOne
             { Id = UMX.tag id; Model = model; Evaluation = evaluation
-              MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None; History = SorterPoolHistory.empty }
+              MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>; Birthday = 0<generation>; ParentId = None; History = SorterPoolHistory.empty }
         let boundaryA = memberFor "boundary-a" (Array.append [|ce.create 0 0|] network)
         let boundaryB = memberFor "boundary-b" (Array.append [|ce.create 1 1|] alternative)
         let shorter = memberFor "shorter" network
         let tooLong = memberFor "too-long" (Array.append [|ce.create 0 0; ce.create 1 1|] network)
         let unsorted = memberFor "unsorted" [|ce.create 0 1|]
-        let pool: sorterPool = { Id = UMX.tag (guid "boundary-pool"); RawCeLength = 20; Members = [|boundaryA; boundaryB|]; Genealogy = None }
-        let limits = { settings with SortersPerPool = 2; InitialSorterModelCount = settings.PoolCount * 2; ParentSorterFraction = 1.0; DistinctSorterHashes = true }
+        let pool: sorterPool = { Id = UMX.tag (guid "boundary-pool"); RawCeLength = 20<ceIndex>; Members = [|boundaryA; boundaryB|]; Genealogy = None }
+        let limits = { settings with SortersPerPool = 2<sorterCount>; InitialSorterModelCount = int settings.PoolCount * 2<sorterCount>; ParentSorterFraction = 1.0; DistinctSorterHashes = true }
         let adjusted = StandardSgd.adjustCeLength 1.0 pool
-        Assert.Equal(5, adjusted.RawCeLength)
+        Assert.Equal(5<ceIndex>, adjusted.RawCeLength)
         Assert.NotEqual(SorterEval.getSequenceHash boundaryA.Evaluation, SorterEval.getSequenceHash boundaryB.Evaluation)
         Assert.All(adjusted.Members, fun m -> Assert.Equal(5, int (SorterEval.getLastCeIndex m.Evaluation)))
         Assert.Equal(4, int (SorterEval.getLastCeIndex shorter.Evaluation))
@@ -371,10 +371,10 @@ module StandardSgdTests =
         let source = models prefix suffix
         let before = source |> SorterModelSetDto.fromDomain |> MessagePackSetup.serialize
         let result = run settings source (inputs prefix)
-        Assert.Equal(3, result.Generation)
+        Assert.Equal(3<generation>, result.Generation)
         Assert.Equal<byte>(before, source |> SorterModelSetDto.fromDomain |> MessagePackSetup.serialize)
         for m in result.Pools[0].Members do
-            Assert.Equal(3, m.MutationIndex)
+            Assert.Equal(3<mutationIndex>, m.MutationIndex)
             Assert.True(SorterEval.getIsSorted m.Evaluation)
             // Fixed prefix CEs count but are not evaluated against the filtered inputs.
             Assert.Equal(5, int (SorterEval.getCeLength m.Evaluation))
@@ -399,11 +399,11 @@ module StandardSgdTests =
         let observe snapshot = snapshots.Add(snapshot, snapshot |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize)
         let result = StandardSgd.runObserved observe (ParallelOptions(MaxDegreeOfParallelism = 2)) settings mutator source tests
         Assert.Equal<byte>(expected, result |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize)
-        Assert.Equal<int>([|0; 1; 2; 3|], snapshots |> Seq.map (fst >> _.Generation))
+        Assert.Equal<int<generation>>([|0<generation>; 1<generation>; 2<generation>; 3<generation>|], snapshots |> Seq.map (fst >> _.Generation))
         Assert.Equal<byte>(expected, snd snapshots[snapshots.Count - 1])
         for snapshot, bytes in snapshots do
             Assert.Equal<byte>(bytes, snapshot |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize)
-        Assert.All((fst snapshots[0]).Pools[0].Members, fun m -> Assert.Equal(0, m.MutationIndex))
+        Assert.All((fst snapshots[0]).Pools[0].Members, fun m -> Assert.Equal(0<mutationIndex>, m.MutationIndex))
 
     [<Fact>]
     let ``worker budgets and prepared SIMD inputs preserve complete SGD populations`` () =
@@ -428,8 +428,8 @@ module StandardSgdTests =
             msce.create (UMX.tag (guid ("batch-" + string index))) 4<channelCount> prefix (suffix |> Array.map Ce.toIndex)
             |> simpleSorterModel.Msce |> sorterModel.Simple)
                      |> fun models -> sorterModelSet.create (UMX.tag (guid "batch-source")) models (UMX.tag suffix.Length)
-        let configuration = { settings with PoolCount = 2; SortersPerPool = 129; InitialSorterModelCount = 2 * 129; ParentSorterFraction = 1.0
-                                            ChildrenPerParent = 3; Generations = 4
+        let configuration = { settings with PoolCount = 2<sorterPoolCount>; SortersPerPool = 129<sorterCount>; InitialSorterModelCount = 2 * 129<sorterCount>; ParentSorterFraction = 1.0
+                                            ChildrenPerParent = 3<sorterCount>; Generations = 4<generation>
                                             InitialSorterSelection = if best then (initialSorterSelection.Best (SorterEvalMeasure.stageBiasedFilterUnsorted, false)) else (initialSorterSelection.Random (rngType.Smx, 0)) }
         let tests = inputs prefix
         let serialize value = value |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize
@@ -450,7 +450,7 @@ module StandardSgdTests =
     let ``SGD final state round trips all models evaluations and mutation cursors`` () =
         let value = run { settings with ParentSorterFraction = 0.0 } (models prefix suffix) (inputs prefix)
         let dto = SorterPoolSetDto.fromDomain value
-        Assert.Equal(6, dto.Version)
+        Assert.Equal(7, dto.Version)
         for pool, savedPool in Array.zip value.Pools dto.Pools do
             Assert.Equal(%pool.Id, savedPool.Id)
             for memberValue, savedMember in Array.zip pool.Members savedPool.Members do
@@ -462,7 +462,7 @@ module StandardSgdTests =
         Assert.Equal(value, restored)
         Assert.Equal<byte>(bytes, restored |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize)
         Assert.Throws<ArgumentException>(fun () -> { dto with Version = 1 } |> SorterPoolSetDto.toDomain |> ignore) |> ignore
-        Assert.Throws<ArgumentException>(fun () -> { restored with Generation = -1 } |> SorterPoolSet.validate |> ignore) |> ignore
+        Assert.Throws<ArgumentException>(fun () -> { restored with Generation = -1<generation> } |> SorterPoolSet.validate |> ignore) |> ignore
 
     [<Fact>]
     let ``strict pruning recovers rather than losing an all-unsorted pool`` () =
@@ -473,7 +473,7 @@ module StandardSgdTests =
 
     [<Fact>]
     let ``duplicate suppression keeps a live representative and multiple pools remain independent`` () =
-        let result = run { settings with PoolCount = 2; SortersPerPool = 2; InitialSorterModelCount = 2 * 2; ParentSorterFraction = 1.0; DistinctSorterHashes = true }
+        let result = run { settings with PoolCount = 2<sorterPoolCount>; SortersPerPool = 2<sorterCount>; InitialSorterModelCount = 2 * 2<sorterCount>; ParentSorterFraction = 1.0; DistinctSorterHashes = true }
                          (models prefix suffix) (inputs prefix)
         Assert.Equal(2, result.Pools.Length)
         Assert.All(result.Pools, fun pool -> Assert.Single(pool.Members) |> ignore)
@@ -482,16 +482,16 @@ module StandardSgdTests =
     [<Fact>]
     let ``generation zero evaluates the seed and does not mutate it`` () =
         let source = models prefix suffix
-        let result = run { settings with Generations = 0 } source (inputs prefix)
-        Assert.Equal(0, result.Generation)
-        Assert.All(result.Pools[0].Members, fun m -> Assert.Equal(0, m.MutationIndex); Assert.True(m.ParentId.IsNone))
+        let result = run { settings with Generations = 0<generation> } source (inputs prefix)
+        Assert.Equal(0<generation>, result.Generation)
+        Assert.All(result.Pools[0].Members, fun m -> Assert.Equal(0<mutationIndex>, m.MutationIndex); Assert.True(m.ParentId.IsNone))
         Assert.Equal<Guid>(source.SorterModels |> Array.map (SorterModel.getId >> UMX.untag) |> Array.sort, result.Pools[0].Members |> Array.map (fun m -> UMX.untag (SorterModel.getId m.Model)) |> Array.sort)
 
     [<Fact>]
     let ``insufficient seeds and invalid settings fail before evolution`` () =
         let source = models prefix suffix
-        Assert.Throws<ArgumentException>(fun () -> run { settings with SortersPerPool = 5; InitialSorterModelCount = 5 } source (inputs prefix) |> ignore) |> ignore
-        Assert.Throws<ArgumentException>(fun () -> run { settings with AdjustCeLengthFrequency = 0 } source (inputs prefix) |> ignore) |> ignore
+        Assert.Throws<ArgumentException>(fun () -> run { settings with SortersPerPool = 5<sorterCount>; InitialSorterModelCount = 5<sorterCount> } source (inputs prefix) |> ignore) |> ignore
+        Assert.Throws<ArgumentException>(fun () -> run { settings with AdjustCeLengthFrequency = 0<adjustCeLengthFrequency> } source (inputs prefix) |> ignore) |> ignore
         Assert.Throws<ArgumentException>(fun () -> run { settings with SortedFractionForSizeCutoff = Double.NaN } source (inputs prefix) |> ignore) |> ignore
         Assert.Throws<ArgumentException>(fun () -> run { settings with InitialSorterSelection = initialSorterSelection.Random (rngType.Smx, -1) } source (inputs prefix) |> ignore) |> ignore
 
@@ -507,7 +507,7 @@ module StandardSgdTests =
                 msce.create (UMX.tag (guid ("independent-prefix-" + string index))) 4<channelCount> prefix [|Ce.toIndex (ce.create 0 0)|]
                 |> simpleSorterModel.Msce |> sorterModel.Simple)
             |> fun models -> sorterModelSet.create (UMX.tag (guid "independent-prefixes")) models 1<ceLength>
-        let configuration = { settings with Generations = 1; SortersPerPool = 3; InitialSorterModelCount = 3; ParentSorterFraction = 1.0
+        let configuration = { settings with Generations = 1<generation>; SortersPerPool = 3<sorterCount>; InitialSorterModelCount = 3<sorterCount>; ParentSorterFraction = 1.0
                                             InitialSorterSelection = if best then (initialSorterSelection.Best (SorterEvalMeasure.stageBiased_UnsortedCount, false)) else (initialSorterSelection.Random (rngType.Smx, 0))
                                             SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount }
         let snapshots = ResizeArray<sorterPoolSet>()
@@ -590,12 +590,12 @@ module StandardSgdTests =
                         else evaluate tests oldLimit
                     let parent : sorterPoolMember =
                         { Id = UMX.tag (guid "reuse-parent"); Model = model; Evaluation = saved
-                          MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None; History = SorterPoolHistory.empty }
+                          MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>; Birthday = 0<generation>; ParentId = None; History = SorterPoolHistory.empty }
                     let snapshot: sorterPoolSet =
-                        { Generation = 1; TestsId = SortableTests.getId tests; Lattice = None; MigrationLog = None
-                          Pools = [|{ Id = UMX.tag (guid "reuse-pool"); RawCeLength = rawLimit; Members = [|parent|]; Genealogy = None }|] }
-                    let configuration = { settings with Generations = 2; SortersPerPool = 1; InitialSorterModelCount = 1; ParentSorterFraction = 1.0
-                                                        AdjustCeLengthFrequency = 1; DistinctSorterHashes = true
+                        { Generation = 1<generation>; TestsId = SortableTests.getId tests; Lattice = None
+                          Pools = [|{ Id = UMX.tag (guid "reuse-pool"); RawCeLength = UMX.tag rawLimit; Members = [|parent|]; Genealogy = None }|] }
+                    let configuration = { settings with Generations = 2<generation>; SortersPerPool = 1<sorterCount>; InitialSorterModelCount = 1<sorterCount>; ParentSorterFraction = 1.0
+                                                        AdjustCeLengthFrequency = 1<adjustCeLengthFrequency>; DistinctSorterHashes = true
                                                         SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount }
                     let expected = evaluate tests (int (float rawLimit * 1.1))
                     let actual = StandardSgd.resumeObserved ignore options configuration mutator snapshot tests
@@ -632,10 +632,10 @@ module StandardSgdTests =
             let expected = SorterSetEval.makeSorterModelEvalsWithOptions options [|model|] (Some (UMX.tag cutoff)) tests sorterEvalType.V2 (UMX.tag false) |> Array.exactlyOne
             let memberValue : sorterPoolMember =
                 { Id = UMX.tag (guid "detail-member"); Model = model; Evaluation = SorterEval.toV1 expected
-                  MutationIndex = 0; MutationMod = 0; Birthday = 0; ParentId = None; History = SorterPoolHistory.empty }
+                  MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>; Birthday = 0<generation>; ParentId = None; History = SorterPoolHistory.empty }
             let compact: sorterPoolSet =
-                { Generation = 0; TestsId = SortableTests.getId tests; Lattice = None; MigrationLog = None
-                  Pools = [|{ Id = UMX.tag (guid "detail-pool"); RawCeLength = 0; Members = [|memberValue|]; Genealogy = None }|] }
+                { Generation = 0<generation>; TestsId = SortableTests.getId tests; Lattice = None
+                  Pools = [|{ Id = UMX.tag (guid "detail-pool"); RawCeLength = 0<ceIndex>; Members = [|memberValue|]; Genealogy = None }|] }
             let dto = SorterPoolSetDto.fromDomain compact
             let oldMember = { dto.Pools[0].Members[0] with Evaluation = SorterEvalDto.fromDomain expected }
             let oldDto = { dto with Pools = [|{ dto.Pools[0] with Members = [|oldMember|] }|] }
@@ -646,7 +646,7 @@ module StandardSgdTests =
             Assert.Equal(SorterEval.toV1 expected, loaded.Pools[0].Members[0].Evaluation)
             let legacy = { compact with Pools = [|{ compact.Pools[0] with Members = [|{ memberValue with Evaluation = expected }|] }|] }
             let observed = ResizeArray<sorterPoolSet>()
-            let resumed = StandardSgd.resumeObserved observed.Add options { settings with Generations = 0; InitialSorterModelCount = 1 } mutator legacy tests
+            let resumed = StandardSgd.resumeObserved observed.Add options { settings with Generations = 0<generation>; InitialSorterModelCount = 1<sorterCount> } mutator legacy tests
             Assert.Equal(compact, resumed)
             Assert.Equal(compact, Assert.Single observed)
             let wrongTests = sortableBinaryTests.create (UMX.tag (guid "wrong-detail-tests")) 4<channelCount> [||] |> sortableTests.Bools

@@ -2,15 +2,17 @@ namespace Sortopia.FileDb
 
 open Sortopia.Runs
 open Sortopia.Functions
+open Sortopia.Sorting
+open Sortopia.Evaluation
 open Sortopia.Evaluation.Sgd
 open FSharp.UMX
 
-type evolutionOutputPlan = { Snapshots: (int * dataKey) array; Summaries: (int array * dataKey) array }
-type evolutionSamples = { Generation: int; Snapshots: int array; SummaryGenerations: int array; PoolCount: int }
+type evolutionOutputPlan = { Snapshots: (int<generation> * dataKey) array; Summaries: (int<generation> array * dataKey) array }
+type evolutionSamples = { Generation: int<generation>; Snapshots: int<generation> array; SummaryGenerations: int<generation> array; PoolCount: int<sorterPoolCount> }
 type evolutionSummaryHistory = {
     Summary: sorterPoolSummarySet
-    Files: (int array * string) array
-    MissingGenerations: int array
+    Files: (int<generation> array * string) array
+    MissingGenerations: int<generation> array
 }
 
 /// One output plan and database for final results, snapshots and summary batches.
@@ -47,7 +49,7 @@ module RunOutputFiles =
         SortopiaFileDb(folder, item.ProjectId).GetPath (snapshot item generation).Reference
 
     let temporarySnapshotPath folder (item: runParameters) =
-        TemporarySnapshots.path folder (TemporarySnapshots.identity (snapshot item 0) item.Reporting)
+        TemporarySnapshots.path folder (TemporarySnapshots.identity (snapshot item 0<generation>) item.Reporting)
 
     /// Latest published summary for this invocation, ordered by generation rather than file timestamps.
     let latestSummaryPath folder (item: runParameters) (token: System.Threading.CancellationToken) =
@@ -72,9 +74,10 @@ module RunOutputFiles =
         let store = SortopiaFileDb(folder, item.ProjectId)
         let database = FileRunDatabase(store, outputs, token) :> IRunDatabase
         let rows = ResizeArray<sgdPoolStatistics>()
-        let files = ResizeArray<int array * string>()
-        let missing = ResizeArray<int>()
-        let mutable testsId = System.Guid.Empty
+        let files = ResizeArray<int<generation> array * string>()
+        let missing = ResizeArray<int<generation>>()
+        let mutable testsId : Guid<sortableTestsId> = UMX.tag System.Guid.Empty
+        let mutable lattice = None
         for generations, output in batches do
             token.ThrowIfCancellationRequested()
             let key = outputs[output].Key
@@ -88,15 +91,20 @@ module RunOutputFiles =
                 with
                 | :? System.OperationCanceledException -> reraise ()
                 | error -> raise (System.IO.InvalidDataException($"Cannot read pool summary '{path}': {error.Message}", error))
-            if testsId <> System.Guid.Empty && testsId <> summary.TestsId then
+            if %testsId <> System.Guid.Empty && testsId <> summary.TestsId then
                 invalidOp $"Pool summary '{path}' belongs to a different test set."
             testsId <- summary.TestsId
+            match lattice, summary.Lattice with
+            | Some existing, Some other when existing <> other -> invalidOp "Pool summary batches have inconsistent lattice layouts."
+            | None, Some value -> lattice <- Some value
+            | _ -> ()
             rows.AddRange summary.Rows
             files.Add(generations, path)
         token.ThrowIfCancellationRequested()
         if rows.Count = 0 then None else
-        let combined = { TestsId = testsId; Rows = rows.ToArray() |> Array.sortBy (fun row -> row.Generation, row.PoolIndex) }
+        let combined = { TestsId = testsId; Rows = rows.ToArray() |> Array.sortBy (fun row -> row.Generation, row.PoolIndex); Lattice = lattice }
                        |> SorterPoolSummarySet.validate
+        let combined = store.PoolSummaryLayout(combined, item.SetupInputs, token)
         let last = combined.Rows[combined.Rows.Length - 1].Generation
         Some { Summary = combined; Files = files.ToArray(); MissingGenerations = missing.ToArray() |> Array.filter (fun generation -> generation <= last) }
 
@@ -108,6 +116,7 @@ module RunOutputFiles =
         // Read the replaceable file first: a retained snapshot can retire it concurrently.
         let temporary = TemporarySnapshots.tryGeneration folder (TemporarySnapshots.identity (snd samples.Snapshots[0]) item.Reporting) token
                         |> Option.filter (fun generation -> generation <= SgdRun.target item.Sgd.Value)
+                        |> Option.map UMX.tag<generation>
         let permanent = samples.Snapshots |> Array.rev |> Array.tryPick (fun (generation, key) ->
             token.ThrowIfCancellationRequested()
             let path = store.GetPath key.Reference
@@ -134,4 +143,4 @@ module RunOutputFiles =
         { Generation = EvolutionSampling.target item.Sgd
           Snapshots = samples.Snapshots |> Array.map fst
           SummaryGenerations = samples.Summaries |> Array.collect fst
-          PoolCount = FunctionParameters.required ParamKeys.sorterPoolCountKey item.Parameters }, rows
+          PoolCount = FunctionParameters.required ParamKeys.sorterPoolCountKey item.Parameters |> UMX.tag }, rows

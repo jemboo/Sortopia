@@ -46,23 +46,23 @@ module ToroidalPoolSetTests =
     let ``every model is assigned once in round robin order on a fully occupied torus`` width height modelCount =
         let source, inputs = models modelCount, tests 4
         let value = create width height source inputs
-        let count = width * height
-        Assert.Equal(0, value.Generation)
+        let count = int width * int height
+        Assert.Equal(0<generation>, value.Generation)
         Assert.Equal(SortableTests.getId inputs, value.TestsId)
         Assert.Equal(count, value.Pools.Length)
         Assert.Equal(bigint count, value.Lattice.Value.Count)
-        Assert.Equal<int>([|width; height|], value.Lattice.Value.Lengths)
+        Assert.Equal<int<latticeDistance>>([|width; height|], value.Lattice.Value.Lengths)
         let ordered = source.SorterModels
         value.Pools |> Array.iteri (fun poolIndex pool ->
             let expected = [|for index in poolIndex .. count .. modelCount - 1 -> ordered[index]|]
             Assert.Equal<sorterModel>(expected, pool.Members |> Array.map _.Model)
-            Assert.Equal(5, pool.RawCeLength)
+            Assert.Equal(5<ceIndex>, pool.RawCeLength)
             Assert.Equal(None, pool.Genealogy)
-            Assert.Equal(latticePoint.create [|poolIndex % width; poolIndex / width|], value.Lattice.Value.Positions[pool.Id])
+            Assert.Equal(latticePoint.create [|UMX.tag (poolIndex % int width); UMX.tag (poolIndex / int width)|], value.Lattice.Value.Positions[pool.Id])
             for memberValue in pool.Members do
-                Assert.Equal(0, memberValue.MutationIndex)
-                Assert.Equal(0, memberValue.MutationMod)
-                Assert.Equal(0, memberValue.Birthday)
+                Assert.Equal(0<mutationIndex>, memberValue.MutationIndex)
+                Assert.Equal(0<mutationMod>, memberValue.MutationMod)
+                Assert.Equal(0<generation>, memberValue.Birthday)
                 Assert.Equal(None, memberValue.ParentId)
                 Assert.Equal(SorterPoolHistory.empty, memberValue.History)
                 Assert.Equal(0, int (SorterEval.getUnsortedCount memberValue.Evaluation)))
@@ -73,12 +73,12 @@ module ToroidalPoolSetTests =
         let restored = value |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize
                              |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain
         Assert.Equal(value, restored)
-        Assert.Equal(Some value.Pools[count - 1], SorterPoolSet.tryGetPoolAt (latticePoint.create [|-1; -1|]) value)
+        Assert.Equal(Some value.Pools[count - 1], SorterPoolSet.tryGetPoolAt (latticePoint.create [|-1<latticeDistance>; -1<latticeDistance>|]) value)
 
     [<Fact>]
     let ``changing lattice shape gives pools distinct identities`` () =
         let source, inputs = models 6, tests 4
-        let first, second = create 2 3 source inputs, create 3 2 source inputs
+        let first, second = create 2<latticeDistance> 3<latticeDistance> source inputs, create 3<latticeDistance> 2<latticeDistance> source inputs
         Assert.Empty(Set.intersect (first.Pools |> Seq.map _.Id |> Set.ofSeq) (second.Pools |> Seq.map _.Id |> Set.ofSeq))
 
     [<Theory>]
@@ -93,50 +93,50 @@ module ToroidalPoolSetTests =
     [<InlineData(0)>]
     [<InlineData(5)>]
     let ``too few models cannot leave empty pools`` count =
-        let error = Assert.Throws<ArgumentException>(fun () -> create 2 3 (models count) (tests 4) |> ignore)
+        let error = Assert.Throws<ArgumentException>(fun () -> create 2<latticeDistance> 3<latticeDistance> (models count) (tests 4) |> ignore)
         Assert.Contains("at least one model", error.Message)
 
     [<Fact>]
     let ``source models and tests must have matching widths`` () =
-        Assert.Throws<ArgumentException>(fun () -> create 2 3 (models 6) (tests 8) |> ignore) |> ignore
+        Assert.Throws<ArgumentException>(fun () -> create 2<latticeDistance> 3<latticeDistance> (models 6) (tests 8) |> ignore) |> ignore
 
     [<Fact>]
     let ``cancelled initialization does not evaluate models`` () =
         use cancellation = new CancellationTokenSource()
         cancellation.Cancel()
         let options = ParallelOptions(CancellationToken = cancellation.Token)
-        Assert.Throws<OperationCanceledException>(fun () -> ToroidalPoolSet.create options 2 3 (models 6) (tests 4) |> ignore) |> ignore
+        Assert.Throws<OperationCanceledException>(fun () -> ToroidalPoolSet.create options 2<latticeDistance> 3<latticeDistance> (models 6) (tests 4) |> ignore) |> ignore
 
     [<Fact>]
     let ``best selected population fills each site and preserves rank round robin order`` () =
         let source, inputs = models 12, tests 4
         let options = ParallelOptions(MaxDegreeOfParallelism = 1)
         let selection = initialSorterSelection.Best(SorterEvalMeasure.stageBiasedFilterUnsorted, false)
-        let value = ToroidalPoolSet.createSelected options 2 2 2 selection source inputs
+        let value = ToroidalPoolSet.createSelected options 2<latticeDistance> 2<latticeDistance> 2<sorterCount> selection source inputs
         // Equal-scoring networks break ties by model ID, independently of source insertion order.
         let expected = source.SorterModels |> Array.take 8
         Assert.Equal(12, source.Count)
-        Assert.Equal<int>([|2; 2|], value.Lattice.Value.Lengths)
+        Assert.Equal<int<latticeDistance>>([|2<latticeDistance>; 2<latticeDistance>|], value.Lattice.Value.Lengths)
         value.Pools |> Array.iteri (fun index pool ->
             Assert.Equal<sorterModel>([|expected[index]; expected[index + 4]|], pool.Members |> Array.map _.Model)
             Assert.All(pool.Members, fun memberValue -> Assert.Equal(0, int (SorterEval.getUnsortedCount memberValue.Evaluation))))
-        Assert.Equal(value, ToroidalPoolSet.createSelected options 2 2 2 selection source inputs)
-        let different = ToroidalPoolSet.createSelected options 2 2 1 selection source inputs
+        Assert.Equal(value, ToroidalPoolSet.createSelected options 2<latticeDistance> 2<latticeDistance> 2<sorterCount> selection source inputs)
+        let different = ToroidalPoolSet.createSelected options 2<latticeDistance> 2<latticeDistance> 1<sorterCount> selection source inputs
         Assert.Empty(Set.intersect (value.Pools |> Seq.map _.Id |> Set.ofSeq) (different.Pools |> Seq.map _.Id |> Set.ofSeq))
         let deduplicated = initialSorterSelection.Best(SorterEvalMeasure.stageBiasedFilterUnsorted, true)
-        Assert.Throws<ArgumentException>(fun () -> ToroidalPoolSet.createSelected options 2 2 2 deduplicated source inputs |> ignore) |> ignore
+        Assert.Throws<ArgumentException>(fun () -> ToroidalPoolSet.createSelected options 2<latticeDistance> 2<latticeDistance> 2<sorterCount> deduplicated source inputs |> ignore) |> ignore
 
     [<Fact>]
     let ``random selection is reproducible and never duplicates or invents source models`` () =
         let source, inputs = models 12, tests 4
         let options = ParallelOptions(MaxDegreeOfParallelism = 1)
         let selection = initialSorterSelection.Random(rngType.Smx, 42)
-        let value = ToroidalPoolSet.createSelected options 2 2 2 selection source inputs
+        let value = ToroidalPoolSet.createSelected options 2<latticeDistance> 2<latticeDistance> 2<sorterCount> selection source inputs
         let ids = value.Pools |> Array.collect _.Members |> Array.map (fun memberValue -> SorterModel.getId memberValue.Model)
         Assert.Equal(8, (Array.distinct ids).Length)
         Assert.All(ids, fun id -> Assert.Contains(id, source.SorterModels |> Array.map SorterModel.getId))
         Assert.All(value.Pools, fun pool -> Assert.Equal(2, pool.Members.Length))
-        Assert.Equal(value, ToroidalPoolSet.createSelected options 2 2 2 selection source inputs)
+        Assert.Equal(value, ToroidalPoolSet.createSelected options 2<latticeDistance> 2<latticeDistance> 2<sorterCount> selection source inputs)
 
     [<Theory>]
     [<InlineData(0)>]
@@ -144,4 +144,4 @@ module ToroidalPoolSetTests =
     [<InlineData(2147483647)>]
     let ``invalid or unavailable selected population sizes are rejected`` size =
         Assert.Throws<ArgumentException>(fun () ->
-            ToroidalPoolSet.createSelected (ParallelOptions()) 2 2 size InitialSorterSelection.defaultValue (models 12) (tests 4) |> ignore) |> ignore
+            ToroidalPoolSet.createSelected (ParallelOptions()) 2<latticeDistance> 2<latticeDistance> size InitialSorterSelection.defaultValue (models 12) (tests 4) |> ignore) |> ignore

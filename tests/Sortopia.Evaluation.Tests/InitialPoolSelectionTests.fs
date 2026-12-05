@@ -20,10 +20,10 @@ module InitialPoolSelectionTests =
             let evaluation = sorterEvalV1.create (UMX.tag id) (UMX.tag "all") 4<channelCount> 0<sortableCount> (UMX.tag 0)
                                 (UMX.tag (score - 1)) 1<stageLength> (UMX.tag score) (UMX.tag false) 0<stageCrossings> (UMX.tag 0)
                              |> sorterEval.V1
-            { Id = UMX.tag id; Model = model; Evaluation = evaluation; MutationIndex = 7; MutationMod = 0
-              Birthday = 4; ParentId = None; History = SorterPoolHistory.empty })
-        { Id = UMX.tag (guid name); RawCeLength = 50; Members = members; Genealogy = None }
-    let private source pools = { Generation = 5; TestsId = UMX.tag (guid "pool-tests"); Pools = pools; Lattice = None; MigrationLog = None }
+            { Id = UMX.tag id; Model = model; Evaluation = evaluation; MutationIndex = 7<mutationIndex>; MutationMod = 0<mutationMod>
+              Birthday = 4<generation>; ParentId = None; History = SorterPoolHistory.empty })
+        { Id = UMX.tag (guid name); RawCeLength = 50<ceIndex>; Members = members; Genealogy = None }
+    let private source pools = { Generation = 5<generation>; TestsId = UMX.tag (guid "pool-tests"); Pools = pools; Lattice = None }
 
     [<Theory>]
     [<InlineData("LCG")>]

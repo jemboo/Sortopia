@@ -14,9 +14,16 @@ open FunctionParameters
 
 module SgdFunctions =
     type private modelFamily = Msuf4 | Msrs
-    type private populationSource = ModelSource | SelectedPoolSource | ToroidalPoolSource
+    type private populationSource = ModelSource | SelectedPoolSource | ToroidalPoolSource | ToroidalScanSource
+
+    let private usesLattice = function ToroidalPoolSource | ToroidalScanSource -> true | _ -> false
 
     let private familyName = function Msuf4 -> "MSUF4" | Msrs -> "MSRS"
+
+    let private latticeDistinctDescription =
+        " On a lattice, DistinctSorterHashes=true retains one survivor per evaluated sorter hash across the entire grid, including migrant copies. " +
+        "Keep the oldest birthday, then lowest member ID, then lowest pool ID. Apply this at generation zero and after survivor selection and migration. " +
+        "Pools may become empty; their positions and CE limits remain, and incoming mutants or migrants can refill them."
 
     let private accepts family = function
         | sorterModel.Simple (simpleSorterModel.Msuf4 _) -> family = Msuf4
@@ -33,17 +40,17 @@ module SgdFunctions =
 
     let private readSettings fromPools (host: runHost) : standardSgdSettings =
         let parameters = host.Parameters
-        { PoolCount = required ParamKeys.sorterPoolCountKey parameters
-          SortersPerPool = required ParamKeys.sorterCountPerPoolKey parameters
-          InitialSorterModelCount = if fromPools then required ParamKeys.sorterPoolCountKey parameters else required ParamKeys.initialSorterModelCountKey parameters
+        { PoolCount = required ParamKeys.sorterPoolCountKey parameters |> UMX.tag
+          SortersPerPool = required ParamKeys.sorterCountPerPoolKey parameters |> UMX.tag
+          InitialSorterModelCount = (if fromPools then required ParamKeys.sorterPoolCountKey parameters else required ParamKeys.initialSorterModelCountKey parameters) |> UMX.tag
           InitialSorterSelection = if fromPools then InitialSorterSelection.defaultValue else required ParamKeys.initialSorterSelectionKey parameters
           ParentSorterFraction = required ParamKeys.parentSorterFractionKey parameters
-          ChildrenPerParent = required ParamKeys.sorterChildCountKey parameters
+          ChildrenPerParent = required ParamKeys.sorterChildCountKey parameters |> UMX.tag
           Generations = EvolutionSampling.target host.Sgd
-          MutationMod = required ParamKeys.mutationModKey parameters
-          AdjustCeLengthFrequency = required ParamKeys.adjustCeLengthFrequencyKey parameters
+          MutationMod = required ParamKeys.mutationModKey parameters |> UMX.tag
+          AdjustCeLengthFrequency = required ParamKeys.adjustCeLengthFrequencyKey parameters |> UMX.tag
           SortedFractionForSizeCutoff = required ParamKeys.sortedFractionForSizeCutoffKey parameters
-          PrioritizeNewMutants = required ParamKeys.prioritizeNewMutantsKey parameters
+          PrioritizeNewMutants = required ParamKeys.prioritizeNewMutantsKey parameters |> UMX.tag
           DistinctSorterHashes = required ParamKeys.distinctSorterHashesKey parameters
           TrackGenealogy = required ParamKeys.trackGenealogyKey parameters
           SelectionMeasure = required ParamKeys.sorterEvalMeasureKey parameters |> SorterEvalFunctions.fromCompactString }
@@ -85,31 +92,31 @@ module SgdFunctions =
             cache.GetOrAdd(key, fun () -> box (prepare ())) :?> preparedSgdPopulation
         | _ -> prepare ()
 
-    let private initialPools family migrating (host: runHost) settings tests =
+    let private initialPools family toroidal (host: runHost) settings tests =
         let reference = inputReference host poolType
-        let selection = if migrating then InitialPoolSelection.defaultValue else required ParamKeys.initialPoolSelectionKey host.Parameters
+        let selection = if toroidal then InitialPoolSelection.defaultValue else required ParamKeys.initialPoolSelectionKey host.Parameters
         let prepare () =
             let source =
-                if migrating then
+                if toroidal then
                     match host.Database.Load reference with
                     | sortopiaStorageData.SorterPoolSet value ->
                         SorterPoolSet.validate value |> ignore
-                        if value.Lattice.IsNone then invalidArg "source" "Toroidal migration requires a lattice mapping."
-                        if value.Pools.Length <> settings.PoolCount then invalidArg "SorterPoolCount" "Must match the entire source pool set for toroidal migration."
+                        if value.Lattice.IsNone then invalidArg "source" "Toroidal evolution requires a lattice mapping."
+                        if value.Pools.Length <> int settings.PoolCount then invalidArg "SorterPoolCount" "Must match the entire source pool set for toroidal evolution."
                         value
                     | _ -> invalidOp "Expected source sorter pools."
                 else
                     match host.Database with
-                    | :? ISelectedPoolSource as store -> store.SelectPools(reference, selection, settings.PoolCount)
+                    | :? ISelectedPoolSource as store -> store.SelectPools(reference, selection, int settings.PoolCount)
                     | _ ->
                         match host.Database.Load reference with
-                        | sortopiaStorageData.SorterPoolSet value -> InitialPoolSelection.selectSet selection settings.PoolCount value
+                        | sortopiaStorageData.SorterPoolSet value -> InitialPoolSelection.selectSet selection (int settings.PoolCount) value
                         | _ -> invalidOp "Expected source sorter pools."
             if source.TestsId <> SortableTests.getId tests then invalidArg "tests" "Pool-seeded evolution requires the source snapshot's exact SortableTests."
             let selected = source.Pools
             for pool in selected do
                 host.CancellationToken.ThrowIfCancellationRequested()
-                if pool.Members.Length > settings.SortersPerPool then invalidArg "SorterCountPerPool" "Capacity must accommodate every member of each selected source pool."
+                if pool.Members.Length > int settings.SortersPerPool then invalidArg "SorterCountPerPool" "Capacity must accommodate every member of each selected source pool."
                 for memberValue in pool.Members do
                     if not (accepts family memberValue.Model) then invalidArg "source" $"Pool-seeded {familyName family} SGD requires Simple {familyName family} models."
                     if SorterModel.getChannelCount memberValue.Model <> SortableTests.getChannelCount tests then invalidArg "source" "Source pool members and tests must have matching channel counts."
@@ -118,7 +125,7 @@ module SgdFunctions =
             { source with Pools = selected |> Array.map SorterPoolGenealogy.clear }
         match host.PreparationCache with
         | Some cache ->
-            let key = GuidUtils.guidFromObjs [box "StandardSgd/pool-preparation/v2"; box migrating; box (familyName family); box (sprintf "%A" reference);
+            let key = GuidUtils.guidFromObjs [box "StandardSgd/pool-preparation/v2"; box toroidal; box (familyName family); box (sprintf "%A" reference);
                                              box (InitialPoolSelection.toString selection); box settings.PoolCount; box settings.SortersPerPool;
                                              box (SortableTests.getId tests)] |> string
             cache.GetOrAdd(key, fun () -> box (prepare ())) :?> sorterPoolSet
@@ -133,7 +140,7 @@ module SgdFunctions =
                 Set.singleton sourceReference
             elif host.PreparationCache.IsSome then
                 let tests = loadTests host
-                if fromPools then initialPools family (sourceMode = ToroidalPoolSource) host configuration tests |> ignore
+                if fromPools then initialPools family (usesLattice sourceMode) host configuration tests |> ignore
                 else initialPopulation family host configuration tests |> ignore
                 Set.singleton sourceReference
             else Set.empty
@@ -166,8 +173,9 @@ module SgdFunctions =
     let private evolve family sourceMode (host: runHost) (sampler: EvolutionSampler) (plan: evolutionSamplingPlan) =
         let fromPools = sourceMode <> ModelSource
         let migration = if sourceMode = ToroidalPoolSource then
-                            Some { Interval = required ParamKeys.migrationIntervalKey host.Parameters; Count = required ParamKeys.migrationCountKey host.Parameters }
+                            Some { Interval = required ParamKeys.migrationIntervalKey host.Parameters |> UMX.tag; Count = required ParamKeys.migrationCountKey host.Parameters |> UMX.tag }
                         else None
+        let scan = if sourceMode = ToroidalScanSource then Some { DwellTime = required ParamKeys.dwellTimeKey host.Parameters |> UMX.tag } else None
         let tests = loadTests host
         let configuration = readSettings fromPools host
         let mutator = createMutator family (SortableTests.getChannelCount tests) host.Parameters
@@ -175,26 +183,29 @@ module SgdFunctions =
         let observe (snapshot: sorterPoolSet) =
             sampler.Observe snapshot
             // Publish checkpoints before notifying callers, which may cancel at a boundary.
-            if Set.contains snapshot.Generation snapshotGenerations || snapshot.Generation % SgdRun.tempInterval (EvolutionSampling.requireControls host.Sgd) = 0 then
-                host.GenerationProgress |> Option.iter (fun report -> report snapshot.Generation)
+            if Set.contains snapshot.Generation snapshotGenerations || int snapshot.Generation % SgdRun.tempInterval (EvolutionSampling.requireControls host.Sgd) = 0 then
+                host.GenerationProgress |> Option.iter (fun report -> report (int snapshot.Generation))
         let options = EvaluationScheduling.options host.EvaluationParallelism host.EvaluationBudget host.CancellationToken
         match host.ResumeSnapshot with
         | Some snapshot ->
-            let configuration = if fromPools then { configuration with InitialSorterModelCount = snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length) } else configuration
-            match migration with
-            | Some migration -> StandardSgd.resumeObservedMigratingWithSnapshots migration snapshotGenerations observe options configuration mutator snapshot tests
-            | None -> StandardSgd.resumeObservedWithSnapshots snapshotGenerations observe options configuration mutator snapshot tests
+            let configuration = if fromPools then { configuration with InitialSorterModelCount = snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length) |> UMX.tag } else configuration
+            match migration, scan with
+            | Some migration, _ -> StandardSgd.resumeObservedMigratingWithSnapshots migration snapshotGenerations observe options configuration mutator snapshot tests
+            | _, Some scan -> StandardSgd.resumeObservedScanningWithSnapshots scan snapshotGenerations observe options configuration mutator snapshot tests
+            | _ -> StandardSgd.resumeObservedWithSnapshots snapshotGenerations observe options configuration mutator snapshot tests
         | None when fromPools ->
-            let source = initialPools family migration.IsSome host configuration tests
-            match migration with
-            | Some migration -> StandardSgd.runObservedMigratingPoolsWithSnapshots migration snapshotGenerations observe options configuration mutator source tests
-            | None -> StandardSgd.runObservedPoolsWithSnapshots snapshotGenerations observe options configuration mutator source tests
+            let source = initialPools family (usesLattice sourceMode) host configuration tests
+            match migration, scan with
+            | Some migration, _ -> StandardSgd.runObservedMigratingPoolsWithSnapshots migration snapshotGenerations observe options configuration mutator source tests
+            | _, Some scan -> StandardSgd.runObservedScanningPoolsWithSnapshots scan snapshotGenerations observe options configuration mutator source tests
+            | _ -> StandardSgd.runObservedPoolsWithSnapshots snapshotGenerations observe options configuration mutator source tests
         | None -> StandardSgd.runObservedPreparedWithSnapshots snapshotGenerations observe options configuration mutator (initialPopulation family host configuration tests) tests
 
     /// Recreate the original mutation configuration from saved snapshot query values.
     let snapshotMutator parameters (snapshot: sorterPoolSet) =
         SorterPoolSet.validate snapshot |> ignore
-        let model = snapshot.Pools[0].Members[0].Model
+        let model = snapshot.Pools |> Array.tryPick (fun pool -> pool.Members |> Array.tryHead |> Option.map _.Model)
+                    |> Option.defaultWith (fun () -> invalidArg "snapshot" "An empty population has no member ancestry to reconstruct.")
         let family =
             match model with
             | sorterModel.Simple (simpleSorterModel.Msuf4 _) -> Msuf4
@@ -207,7 +218,7 @@ module SgdFunctions =
         let plan = EvolutionSampling.planForRun host.Parameters basis host.Reporting host.Sgd
         let sampler = EvolutionSampler(host.Parameters, plan, host.Database, host.CancellationToken,
                                        ?resumeGeneration = (host.ResumeSnapshot |> Option.map _.Generation),
-                                       tempSnapshotInterval = SgdRun.tempInterval (EvolutionSampling.requireControls host.Sgd))
+                                       tempSnapshotInterval = (SgdRun.tempInterval (EvolutionSampling.requireControls host.Sgd) |> UMX.tag))
         evolve family sourceMode host sampler plan |> sampler.Complete
 
     let private definition family version parameters support =
@@ -250,7 +261,7 @@ module SgdFunctions =
             "Use the exact source SortableTests. Preserve member models, evaluations, mutation cursors and each pool's comparator cutoff. SorterCountPerPool must accommodate every selected member. " +
             "Generation and birthdays start at zero, parent links and genealogy are rebased, and this run's mutation settings apply. " +
             "The frozen setup dependency identifies the source snapshot; pool and starting member IDs identify their source counterparts. " +
-            "Snapshots, summaries, temporary checkpoints and extensions use this run's own generation count.")
+            "Snapshots, summaries, temporary checkpoints and extensions use this run's own generation count." + latticeDistinctDescription)
 
     let fromPoolsMsuf4Simple = poolDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
     let fromPoolsMsrsSimple = poolDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
@@ -265,9 +276,25 @@ module SgdFunctions =
             "SorterPoolCount must match the entire source and SorterCountPerPool must accommodate its members. " +
             "Every MigrationInterval completed generations (default 10), synchronously copy up to MigrationCount best members (default 1) to each occupied one-step axis neighbor, including wraparound. " +
             "Rank exports by SorterEvalMeasure with member-ID ties; reevaluate candidates at each destination's CE limit and apply normal survivor selection. Empty sites and self-neighbors are skipped; duplicate member identities are merged. " +
-            "MigrationCount zero disables exchange. Copies retain their model, identity, mutation cursor and ancestry. " +
-            "Every delivered copy is recorded with its generation, source, destination, member identity, prior presence and survivor outcome, independently of TrackGenealogy. " +
-            "Snapshots, temporary checkpoints and continuation preserve these events.")
+            "MigrationCount zero disables exchange. Copies retain their model, identity, mutation cursor and ancestry." + latticeDistinctDescription)
 
-    let toroidalMsuf4Simple = migrationDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
-    let toroidalMsrsSimple = migrationDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
+    let toroidalStandardMsuf4Simple = migrationDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
+    let toroidalStandardMsrsSimple = migrationDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
+
+    let private scanDefinition family parameters support =
+        let parameters = SgdParameterContract.scanParameters parameters
+        FunctionDefinition.results "1" parameters
+            [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
+            (SgdParameterContract.scanSupport support) (execute family ToroidalScanSource)
+        |> fun definition -> { definition with Prepare = prepare family ToroidalScanSource; SupportsEvolutionReporting = true }
+        |> FunctionDefinition.describe ($"Scan a fully occupied d-dimensional toroidal lattice using Simple {familyName family} models and the exact source SortableTests. " +
+            "SorterPoolCount must match the source and SorterCountPerPool must accommodate its members. Axis lengths may differ. " +
+            "DwellTime (positive, default 10 generations) starts on dimension zero, advances through the dimensions in order, then repeats. " +
+            "Each generation is synchronous: every starting member breeds mutants which compete at the +1 neighbor along the active axis, with wraparound. " +
+            "The receiving pool's ParentSorterFraction admits its existing members; incoming children are evaluated at its CE limit before normal cutoff adjustment and survivor selection. " +
+            "Singleton axes send children to the same pool. Pool positions and identities stay fixed. " +
+            "Generation zero begins a new scan; checkpoints and extensions preserve the scan phase. Cross-pool genealogy and ordinary snapshots, summaries and heat maps are supported. " +
+            "Candidates are processed one destination at a time, with bounded mutation/evaluation batches and only the active axis's neighbor indices retained." + latticeDistinctDescription)
+
+    let toroidalScanMsuf4Simple = scanDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
+    let toroidalScanMsrsSimple = scanDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport

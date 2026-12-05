@@ -1,51 +1,55 @@
 <UserControl x:Class="Sortopia.WPF.Views.Pages.FileInspector.ToroidalLatticeView"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:controls="clr-namespace:Sortopia.WPF.Views.Shared.Controls"
- Foreground="{DynamicResource Workspace.TextPrimary}" AutomationProperties.Name="Toroidal pool lattice">
- <UserControl.Resources><BooleanToVisibilityConverter x:Key="VisibleWhen" /></UserControl.Resources>
- <Grid>
-  <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-  <TextBlock Text="{Binding Summary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Summary}" FontSize="11" Margin="0,0,0,4" />
-  <StackPanel Grid.Row="1" Margin="0,0,0,4">
-  <DockPanel>
-   <Button DockPanel.Dock="Left" Content="Load earlier events" Command="{Binding LoadComparisonsCommand}" FontSize="11" Padding="6,2" MinHeight="24" Margin="0,0,6,0" ToolTip="Load recorded copies across earlier snapshot intervals from the same evolution" />
-   <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelCommand}" Visibility="{Binding IsBusy, Converter={StaticResource VisibleWhen}}" FontSize="11" Padding="6,2" MinHeight="24" />
-   <ComboBox x:Name="ComparisonSelector" ItemsSource="{Binding Comparisons}" SelectedItem="{Binding Comparison}" DisplayMemberPath="Label" MinHeight="24" Padding="6,2" FontSize="11" AutomationProperties.Name="Migration history starting generation" />
-  </DockPanel>
-  <ComboBox x:Name="MigrationGenerationSelector" ItemsSource="{Binding Generations}" SelectedItem="{Binding Generation}" DisplayMemberPath="Label" MinHeight="24" Padding="6,2" FontSize="11" Margin="0,4,0,0" AutomationProperties.Name="Recorded migration generation" />
-  <WrapPanel Margin="0,4,0,0">
-   <Button x:Name="PreviousGenerationButton" Content="Previous" Command="{Binding PreviousCommand}" FontSize="11" Padding="6,2" MinHeight="24" Margin="0,0,4,0" ToolTip="Pause and step to the previous recorded migration generation; from All, show the last" AutomationProperties.Name="Previous recorded migration generation" />
-   <Button x:Name="PlayPauseButton" Content="{Binding PlayPauseLabel}" Command="{Binding PlayPauseCommand}" FontSize="11" Padding="6,2" MinHeight="24" MinWidth="50" Margin="0,0,4,0" ToolTip="Play or pause recorded migration generations; restart from the beginning at the end" AutomationProperties.Name="Play or pause migration generations" />
-   <Button x:Name="NextGenerationButton" Content="Next" Command="{Binding NextCommand}" FontSize="11" Padding="6,2" MinHeight="24" Margin="0,0,8,0" ToolTip="Pause and step to the next recorded migration generation; from All, show the first" AutomationProperties.Name="Next recorded migration generation" />
-   <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
-    <TextBlock Text="Speed" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" />
-    <ComboBox x:Name="PlaybackSpeedSelector" ItemsSource="{Binding PlaybackSpeeds}" SelectedItem="{Binding PlaybackSpeed, Mode=TwoWay}" Width="68" MinHeight="24" Padding="6,2" FontSize="11" ToolTip="{Binding PlaybackSpeedDescription}" AutomationProperties.Name="Migration playback speed">
+ Foreground="{DynamicResource Workspace.TextPrimary}" AutomationProperties.Name="Pool lattice heat map">
+ <UserControl.Resources>
+  <ResourceDictionary><ResourceDictionary.MergedDictionaries>
+   <ResourceDictionary Source="/Sortopia.WPF;component/Styles/WorkspaceTheme.xaml" />
+  </ResourceDictionary.MergedDictionaries></ResourceDictionary>
+ </UserControl.Resources>
+ <StackPanel>
+  <TextBlock Text="Pool lattice heat map" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
+  <WrapPanel>
+   <StackPanel Margin="0,0,12,8">
+    <TextBlock Text="Value" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
+    <ComboBox x:Name="MetricSelector" ItemsSource="{Binding Metrics}" SelectedItem="{Binding SelectedMetric}" DisplayMemberPath="Label" MinWidth="170" AutomationProperties.Name="Heat map statistic" />
+   </StackPanel>
+   <StackPanel Margin="0,0,12,8">
+    <TextBlock Text="Generation" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
+    <ComboBox x:Name="GenerationSelector" ItemsSource="{Binding Generations}" SelectedItem="{Binding SelectedGeneration}" MinWidth="100" AutomationProperties.Name="Heat map generation" />
+   </StackPanel>
+   <StackPanel Margin="0,0,12,8">
+    <TextBlock Text="Color scale" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
+    <ComboBox x:Name="ColorScaleSelector" ItemsSource="{Binding ColorScales}" SelectedItem="{Binding SelectedColorScale}" MinWidth="175" AutomationProperties.Name="Heat map color scale" />
+   </StackPanel>
+   <StackPanel Margin="0,0,0,8">
+    <TextBlock Text="Speed" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
+    <ComboBox x:Name="PlaybackSpeedSelector" ItemsSource="{Binding PlaybackSpeeds}" SelectedItem="{Binding PlaybackSpeed}" MinWidth="70" AutomationProperties.Name="Heat map playback speed">
      <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding StringFormat={}{0:0.##}×}" /></DataTemplate></ComboBox.ItemTemplate>
     </ComboBox>
    </StackPanel>
-   <TextBlock Text="{Binding PlaybackStatus}" ToolTip="{Binding PlaybackStatus}" FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
   </WrapPanel>
-  </StackPanel>
-  <controls:ToroidalLatticeDiagram x:Name="LatticeDiagram" Grid.Row="2" Model="{Binding}" MinHeight="85" AutomationProperties.Name="Pool lattice. Select a pool with the mouse or arrow keys. Opposite edges wrap." />
-  <TextBlock Grid.Row="3" Text="{Binding SelectionSummary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectionSummary}" FontSize="11" Margin="0,4,0,0" />
-  <Expander x:Name="MigrationDetails" Grid.Row="4" Header="{Binding TransferSummary}" Foreground="{DynamicResource Workspace.TextPrimary}" FontSize="11" Margin="0,4,0,0" ToolTip="Select a recorded copy to isolate its arrow; double-click to inspect the member if it still exists">
-   <DataGrid x:Name="TransfersGrid" ItemsSource="{Binding VisibleTransfers}" SelectedItem="{Binding SelectedTransfer}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
-             SelectionMode="Single" Height="120" MouseDoubleClick="InspectTransfer" KeyDown="TransferKeyDown" AutomationProperties.Name="Recorded migration copies and selection outcomes">
-    <DataGrid.RowStyle><Style TargetType="DataGridRow"><Setter Property="ToolTip" Value="{Binding Explanation}" /></Style></DataGrid.RowStyle>
-    <DataGrid.Columns>
-     <DataGridTextColumn Header="Gen." Binding="{Binding Generation}" Width="50" />
-     <DataGridTextColumn Header="Member" Binding="{Binding Member}" Width="85" />
-     <DataGridTextColumn Header="From" Binding="{Binding From}" Width="115" />
-     <DataGridTextColumn Header="To" Binding="{Binding To}" Width="115" />
-     <DataGridTextColumn Header="Outcome" Binding="{Binding Outcome}" Width="90" />
-     <DataGridCheckBoxColumn Header="Already present" Binding="{Binding Event.AlreadyPresent, Mode=OneWay}" Width="110" />
-    </DataGrid.Columns>
-   </DataGrid>
-  </Expander>
-  <StackPanel Grid.Row="5" Margin="0,3,0,0">
-   <TextBlock Text="{Binding Legend}" FontSize="10" TextWrapping="Wrap" Foreground="{DynamicResource Workspace.TextSecondary}" />
-   <TextBlock Text="{Binding Status}" FontSize="10" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}" Foreground="{DynamicResource Workspace.TextSecondary}" AutomationProperties.LiveSetting="Polite" />
-   <TextBlock Text="{Binding Error}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Workspace.Warning}" AutomationProperties.LiveSetting="Assertive" />
-  </StackPanel>
- </Grid>
+  <Grid Margin="0,2,0,10">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+   <StackPanel Orientation="Horizontal">
+    <Button Content="Previous" Command="{Binding PreviousCommand}" Margin="0,0,4,0" AutomationProperties.Name="Previous heat map generation" />
+    <Button x:Name="PlayPauseButton" Content="{Binding PlayPauseLabel}" Command="{Binding PlayPauseCommand}" MinWidth="55" Margin="0,0,4,0" AutomationProperties.Name="Play or pause heat map generations" />
+    <Button Content="Next" Command="{Binding NextCommand}" AutomationProperties.Name="Next heat map generation" />
+   </StackPanel>
+   <Slider Grid.Column="1" Minimum="0" Maximum="{Binding LastFrameIndex}" Value="{Binding SelectedFrameIndex, Mode=TwoWay}" IsEnabled="{Binding HasMultipleGenerations}"
+    IsSnapToTickEnabled="True" TickFrequency="1" SmallChange="1" LargeChange="1" Margin="10,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Seek heat map generation" />
+  </Grid>
+  <Border BorderBrush="{DynamicResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="4">
+   <controls:ToroidalLatticeDiagram x:Name="LatticeDiagram" Model="{Binding}" Height="380" AutomationProperties.Name="Pool lattice heat map. Select a cell to inspect its value." />
+  </Border>
+  <Grid Margin="0,8,0,4">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+   <TextBlock Text="{Binding MinimumLabel}" FontSize="11" />
+   <Border Grid.Column="1" Height="10" Margin="8,0" Background="{x:Static controls:ToroidalLatticeDiagram.Legend}" />
+   <TextBlock Grid.Column="2" Text="{Binding MaximumLabel}" FontSize="11" />
+  </Grid>
+  <TextBlock Text="{Binding ScaleDescription}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Workspace.TextSecondary}" />
+  <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,8,0,4" AutomationProperties.LiveSetting="Polite" />
+  <TextBlock Text="{Binding SelectionText}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Workspace.TextSecondary}" />
+ </StackPanel>
 </UserControl>

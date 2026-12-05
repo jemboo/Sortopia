@@ -1,0 +1,172 @@
+namespace Sortopia.Evaluation.Tests
+
+open System
+open System.Threading.Tasks
+open FSharp.UMX
+open Xunit
+open Sortopia.Core
+open Sortopia.Core.Serialization
+open Sortopia.Permutations
+open Sortopia.Sorting
+open Sortopia.Sorting.Inputs
+open Sortopia.Sorting.Networks
+open Sortopia.Models.Sorting
+open Sortopia.Models.Sorting.Simple
+open Sortopia.Models.Sorting.Simple.Ce
+open Sortopia.Evaluation
+open Sortopia.Evaluation.Sgd
+open Sortopia.Evaluation.Serialization
+
+module ToroidalDistinctHashesTests =
+    let private options = ParallelOptions(MaxDegreeOfParallelism = 1)
+    let private guid index = Guid(sprintf "00000000-0000-0000-0000-%012d" index)
+    let private tests =
+        Array.init 16 (fun mask -> sortableBoolArray.create(Array.init 4 (fun bit -> mask &&& (1 <<< bit) <> 0), 4<channelCount>))
+        |> sortableBinaryTests.create (UMX.tag (guid 1000)) 4<channelCount> |> sortableTests.Bools
+    let private mutator =
+        SimpleSorterModelMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
+            (UMX.tag 0.0) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.Simple
+    let private source sequences =
+        let pools: sorterPool array = sequences |> Array.mapi (fun index sequence ->
+            let model = msce.create (UMX.tag (guid (100 + index))) 4<channelCount> [||] (sequence |> Array.map Ce.toIndex)
+                        |> simpleSorterModel.Msce |> sorterModel.Simple
+            let memberValue: sorterPoolMember = {
+                Id = UMX.tag (guid (if index = 1 then 1 else 10 + index)); Model = model
+                Evaluation = (StandardSgd.evaluateModels options tests 10<ceIndex> [|model|])[0]
+                Birthday = 0<generation>; MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>; ParentId = None; History = SorterPoolHistory.empty }
+            { Id = UMX.tag (guid (200 + index)); RawCeLength = 10<ceIndex>; Members = [|memberValue|]; Genealogy = None })
+        let positions = pools |> Array.mapi (fun index pool -> pool.Id, latticePoint.create [|UMX.tag index; 0<latticeDistance>|]) |> Map.ofArray
+        { Generation = 0<generation>; TestsId = SortableTests.getId tests; Pools = pools; Lattice = None }
+        |> SorterPoolSet.withLattice [|UMX.tag pools.Length; 1<latticeDistance>|] positions
+    let private duplicates () = source (Array.create 4 [|ce.create 0 1|])
+    let private settings (value: sorterPoolSet) generations distinct track = {
+        PoolCount = UMX.tag value.Pools.Length; SortersPerPool = 1<sorterCount>; InitialSorterModelCount = UMX.tag value.Pools.Length
+        ParentSorterFraction = 0.0; ChildrenPerParent = 1<sorterCount>; InitialSorterSelection = InitialSorterSelection.defaultValue
+        Generations = generations; MutationMod = 0<mutationMod>; AdjustCeLengthFrequency = 1000<adjustCeLengthFrequency>
+        SortedFractionForSizeCutoff = 1.0; PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = distinct
+        SelectionMeasure = sorterEvalMeasure.UnsortedCount (unsortedCountMeasure.create false); TrackGenealogy = track }
+    let private scan = { DwellTime = 2<generation> }
+    let private migration = { Interval = 1<generation>; Count = 1<sorterCount> }
+    let private run scanning boundaries observe configuration value =
+        if scanning then StandardSgd.runObservedScanningPoolsWithSnapshots scan boundaries observe options configuration mutator value tests
+        else StandardSgd.runObservedMigratingPoolsWithSnapshots migration boundaries observe options configuration mutator value tests
+    let private resume scanning boundaries configuration value =
+        if scanning then StandardSgd.resumeObservedScanningWithSnapshots scan boundaries ignore options configuration mutator value tests
+        else StandardSgd.resumeObservedMigratingWithSnapshots migration boundaries ignore options configuration mutator value tests
+    let private restore value = value |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize
+                                     |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain
+    let private assertDistinct (value: sorterPoolSet) =
+        let hashes = value.Pools |> Array.collect _.Members |> Array.map (fun m -> SorterEval.getSequenceHash m.Evaluation)
+        Assert.Equal(hashes.Length, (Array.distinct hashes).Length)
+        SorterPoolSet.validate value |> ignore
+
+    [<Theory>]
+    [<InlineData(false)>]
+    [<InlineData(true)>]
+    let ``distinct seeds span the whole grid without changing positions or source`` scanning =
+        let value = duplicates ()
+        let before = restore value
+        let configuration = settings value 0<generation> true true
+        let result = run scanning Set.empty ignore configuration value
+        assertDistinct result
+        Assert.Single(result.Pools |> Array.collect _.Members) |> ignore
+        Assert.Equal(value.Pools[1].Members[0].Id, (Assert.Single result.Pools[1].Members).Id)
+        Assert.Empty result.Pools[0].Members
+        Assert.Equal(value.Lattice, result.Lattice)
+        Assert.Equal(before, value)
+        Assert.Equal(result, restore result)
+        let reordered = run scanning Set.empty ignore configuration { value with Pools = Array.rev value.Pools }
+        Assert.Equal<sorterPool>(result.Pools, Array.rev reordered.Pools)
+        let unrestricted = run scanning Set.empty ignore { configuration with DistinctSorterHashes = false } value
+        Assert.Equal(4, unrestricted.Pools |> Array.sumBy (fun p -> p.Members.Length))
+
+    [<Fact>]
+    let ``unmapped populations retain the per-pool distinct policy`` () =
+        let value = duplicates () |> SorterPoolSet.withoutLattice
+        let result = StandardSgd.runObservedPoolsWithSnapshots Set.empty ignore options (settings value 1<generation> true false) mutator value tests
+        Assert.All(result.Pools, fun pool -> Assert.Single pool.Members |> ignore)
+        let hashes = result.Pools |> Array.collect _.Members |> Array.map (fun m -> SorterEval.getSequenceHash m.Evaluation) |> Array.distinct
+        Assert.Single hashes |> ignore
+        let invalid = { value with Pools = value.Pools |> Array.map (fun p -> { p with Members = [||] }) }
+        Assert.Throws<ArgumentException>(fun () -> SorterPoolSet.validate invalid |> ignore) |> ignore
+
+    [<Theory>]
+    [<InlineData(false, false)>]
+    [<InlineData(false, true)>]
+    [<InlineData(true, false)>]
+    [<InlineData(true, true)>]
+    let ``empty pools refill and distinct populations resume with genealogy and summaries`` scanning track =
+        let value = duplicates ()
+        let configuration = settings value 6<generation> true track
+        let boundaries = set [0<generation>; 2<generation>; 4<generation>; 6<generation>; 8<generation>]
+        let snapshots = ResizeArray<sorterPoolSet>()
+        let final = run scanning boundaries snapshots.Add configuration value
+        Assert.Empty snapshots[0].Pools[if scanning then 2 else 0].Members
+        Assert.Single snapshots[1].Pools[if scanning then 2 else 0].Members |> ignore
+        for current in snapshots do
+            assertDistinct current
+            Assert.Equal(current, restore current)
+            let summary = { TestsId = current.TestsId; Lattice = current.Lattice; Rows = EvolutionReports.summarize configuration.SelectionMeasure current }
+            Assert.Equal(summary, summary |> SorterPoolSummarySetCodec.encode |> SorterPoolSummarySetCodec.decode)
+            let emptyRows = summary.Rows |> Array.filter (fun row -> row.MemberCount = 0<sorterCount>)
+            Assert.Equal(3, emptyRows.Length)
+            for row in emptyRows do
+                Assert.Empty row.SuccessfulLengthHistogram.Value
+                Assert.Empty row.UnsuccessfulLengthHistogram.Value
+                Assert.Equal(Sortopia.Reporting.reportValue.Missing, (EvolutionReports.row row)["MeanScore"])
+        for generation in 1..5 do Assert.Equal(final, resume scanning boundaries configuration (restore snapshots[generation]))
+        let extended = { configuration with Generations = 8<generation> }
+        Assert.Equal(run scanning boundaries ignore extended value, resume scanning boundaries extended (restore final))
+        if track then
+            for generation in 1..6 do
+                let current = snapshots[generation]
+                let previous = snapshots[int current.Pools[0].Genealogy.Value.BaseGeneration]
+                for poolIndex in 0..current.Pools.Length - 1 do
+                    for memberValue in current.Pools[poolIndex].Members do
+                        let lineage = SorterPoolGenealogy.reconstructLineage mutator previous current poolIndex memberValue.Id
+                        Assert.Equal(SorterModel.getId memberValue.Model, SorterModel.getId (Array.last lineage).Model)
+
+    [<Theory>]
+    [<InlineData(false)>]
+    [<InlineData(true)>]
+    let ``new cross-pool duplicate hashes are removed after destination evaluation`` scanning =
+        let value = source [|[|ce.create 0 1; ce.create 0 2|]; [|ce.create 0 1; ce.create 1 2|]; [|ce.create 0 1; ce.create 2 3|]|]
+        assertDistinct value
+        // Saved full evaluations differ, but every newly evaluated child is
+        // truncated to the same first comparator by the receiving pool's cutoff.
+        let checkpoint = { value with Generation = 1<generation>; Pools = value.Pools |> Array.map (fun p -> { p with RawCeLength = 1<ceIndex> }) }
+        let result = resume scanning Set.empty (settings checkpoint 2<generation> true false) checkpoint
+        assertDistinct result
+        Assert.Single(result.Pools |> Array.collect _.Members) |> ignore
+
+    [<Fact>]
+    let ``enabling global uniqueness on an older checkpoint preserves its ancestry anchors`` () =
+        let value = duplicates ()
+        let boundaries = set [0<generation>; 2<generation>; 4<generation>]
+        let older = ResizeArray<sorterPoolSet>()
+        let checkpoint = run true boundaries older.Add (settings value 1<generation> false true) value |> restore
+        let continued = ResizeArray<sorterPoolSet>()
+        let configuration = settings value 3<generation> true true
+        let final = StandardSgd.resumeObservedScanningWithSnapshots scan boundaries continued.Add options configuration mutator checkpoint tests
+        // The input checkpoint remains the exact stored anchor; only subsequent
+        // generations are newly selected under the global policy.
+        Assert.Equal(checkpoint, continued[0])
+        for current in continued |> Seq.skip 1 do
+            assertDistinct current
+            let previous = if current.Pools[0].Genealogy.Value.BaseGeneration = 0<generation> then older[0] else continued[1]
+            for poolIndex in 0..current.Pools.Length - 1 do
+                for memberValue in current.Pools[poolIndex].Members do
+                    let lineage = SorterPoolGenealogy.reconstructLineage mutator previous current poolIndex memberValue.Id
+                    Assert.Equal(SorterModel.getId memberValue.Model, SorterModel.getId (Array.last lineage).Model)
+        Assert.Equal(final, resume true boundaries configuration (restore continued[1]))
+
+    [<Fact>]
+    let ``an entirely empty lattice can be summarized checkpointed and continued`` () =
+        let value = duplicates ()
+        let value = { value with Pools = value.Pools |> Array.map (fun pool -> { pool with Members = [||] }) }
+        let configuration = settings value 2<generation> true true
+        let result = run true Set.empty ignore configuration value
+        Assert.All(result.Pools, fun pool -> Assert.Empty pool.Members)
+        Assert.Equal(result, restore result)
+        let summary = { TestsId = result.TestsId; Lattice = result.Lattice; Rows = EvolutionReports.summarize configuration.SelectionMeasure result }
+        Assert.Equal(summary, summary |> SorterPoolSummarySetCodec.encode |> SorterPoolSummarySetCodec.decode)

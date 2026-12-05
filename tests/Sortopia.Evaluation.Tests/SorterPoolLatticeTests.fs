@@ -40,16 +40,18 @@ type legacyUnboundedLatticeSetDto = {
 }
 
 module SorterPoolLatticeTests =
+    let private maximumDistance = UMX.tag<latticeDistance> Int32.MaxValue
+    let private minimumDistance = UMX.tag<latticeDistance> Int32.MinValue
     let private sourceWithPoolCount count : sorterPoolSet =
         let pools: sorterPool array = Array.init count (fun index ->
             let id = GuidUtils.guidFromObjs [box "lattice"; box index]
             let model = msce.create (UMX.tag id) 4<channelCount> [||] [|1|] |> simpleSorterModel.Msce |> sorterModel.Simple
             let evaluation = sorterEvalV1.create (UMX.tag id) (UMX.tag "all") 4<channelCount> 0<sortableCount> (UMX.tag 0)
                                 (UMX.tag 0) 1<stageLength> (UMX.tag 1) (UMX.tag false) 0<stageCrossings> (UMX.tag 0) |> sorterEval.V1
-            { Id = UMX.tag id; RawCeLength = 1; Genealogy = None
-              Members = [|{ Id = UMX.tag id; Model = model; Evaluation = evaluation; MutationIndex = 0; MutationMod = 0
-                            Birthday = 0; ParentId = None; History = SorterPoolHistory.empty }|] })
-        { Generation = 0; TestsId = UMX.tag (Guid.NewGuid()); Pools = pools; Lattice = None; MigrationLog = None }
+            { Id = UMX.tag id; RawCeLength = 1<ceIndex>; Genealogy = None
+              Members = [|{ Id = UMX.tag id; Model = model; Evaluation = evaluation; MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>
+                            Birthday = 0<generation>; ParentId = None; History = SorterPoolHistory.empty }|] })
+        { Generation = 0<generation>; TestsId = UMX.tag (Guid.NewGuid()); Pools = pools; Lattice = None }
 
     let private source () = sourceWithPoolCount 3
 
@@ -60,15 +62,15 @@ module SorterPoolLatticeTests =
 
     let private place dimension (value: sorterPoolSet) =
         let positions = value.Pools |> Array.mapi (fun index pool ->
-            pool.Id, latticePoint.create (Array.init dimension (fun axis -> index * 10 - axis))) |> Map.ofArray
-        SorterPoolSet.withLattice (Array.init dimension (fun axis -> 31 + axis)) positions value
+            pool.Id, latticePoint.create (Array.init dimension (fun axis -> UMX.tag (index * 10 - axis)))) |> Map.ofArray
+        SorterPoolSet.withLattice (Array.init dimension (fun axis -> UMX.tag (31 + axis))) positions value
 
     let private bytes value = value |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize
     let private restore value = bytes value |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain
 
     [<Fact>]
     let ``lattice count includes empty sites and survives selection and persistence`` () =
-        let value = placeAt [|4; 6|] [| [|0; 0|]; [|1; 0|]; [|0; 1|] |]
+        let value = placeAt [|4<latticeDistance>; 6<latticeDistance>|] [| [|0<latticeDistance>; 0<latticeDistance>|]; [|1<latticeDistance>; 0<latticeDistance>|]; [|0<latticeDistance>; 1<latticeDistance>|] |]
         Assert.Equal(24I, value.Lattice.Value.Count)
         Assert.Equal(3, value.Lattice.Value.Positions.Count)
         let selected = InitialPoolSelection.selectSet InitialPoolSelection.defaultValue 1 value |> restore
@@ -91,7 +93,7 @@ module SorterPoolLatticeTests =
     let ``toroidal lattice maps positions by identity and preserves unequal lengths through persistence`` dimension =
         let value = source () |> place dimension
         Assert.Equal(UMX.tag<latticeDimension> dimension, value.Lattice.Value.Dimension)
-        Assert.Equal<int>(Array.init dimension (fun axis -> 31 + axis), value.Lattice.Value.Lengths)
+        Assert.Equal<int<latticeDistance>>(Array.init dimension (fun axis -> UMX.tag (31 + axis)), value.Lattice.Value.Lengths)
         let reordered = { value with Pools = Array.rev value.Pools } |> SorterPoolSet.validate
         Assert.Equal(value.Lattice, reordered.Lattice)
         for pool in value.Pools do
@@ -105,44 +107,44 @@ module SorterPoolLatticeTests =
     [<Fact>]
     let ``each axis wraps at its own boundary in both directions`` () =
         let value = source ()
-        let input = [| [|-1; 6|]; [|4; -1|]; [|5; 13|] |]
+        let input = [| [|-1; 6|]; [|4; -1|]; [|5; 13|] |] |> Array.map (Array.map UMX.tag)
         let positions = Array.map2 (fun (pool: sorterPool) coords -> pool.Id, latticePoint.create coords) value.Pools input |> Map.ofArray
-        let mapped = SorterPoolSet.withLattice [|4; 6|] positions value
-        let expected = [| [|3; 0|]; [|0; 5|]; [|1; 1|] |]
+        let mapped = SorterPoolSet.withLattice [|4<latticeDistance>; 6<latticeDistance>|] positions value
+        let expected = [| [|3; 0|]; [|0; 5|]; [|1; 1|] |] |> Array.map (Array.map UMX.tag)
         Array.iter2 (fun (pool: sorterPool) coords -> Assert.Equal(latticePoint.create coords, mapped.Lattice.Value.Positions[pool.Id])) value.Pools expected
-        Assert.Equal(latticePoint.create [|0; 0|], SorterPoolLattice.wrapPoint [|4; 6|] (latticePoint.create [|-8; -12|]))
+        Assert.Equal(latticePoint.create [|0<latticeDistance>; 0<latticeDistance>|], SorterPoolLattice.wrapPoint [|4<latticeDistance>; 6<latticeDistance>|] (latticePoint.create [|-8<latticeDistance>; -12<latticeDistance>|]))
 
     [<Fact>]
     let ``wrapping handles extreme integers and singleton axes without overflow`` () =
-        let wrapped = SorterPoolLattice.wrapPoint [|Int32.MaxValue; 1; 2|] (latticePoint.create [|Int32.MinValue; Int32.MaxValue; -1|])
-        Assert.Equal(latticePoint.create [|Int32.MaxValue - 1; 0; 1|], wrapped)
+        let wrapped = SorterPoolLattice.wrapPoint [|maximumDistance; 1<latticeDistance>; 2<latticeDistance>|] (latticePoint.create [|minimumDistance; maximumDistance; -1<latticeDistance>|])
+        Assert.Equal(latticePoint.create [|maximumDistance - 1<latticeDistance>; 0<latticeDistance>; 1<latticeDistance>|], wrapped)
         let value = source ()
-        let positions = value.Pools |> Array.mapi (fun index pool -> pool.Id, latticePoint.create [|-1; index; 7|]) |> Map.ofArray
-        let mapped = SorterPoolSet.withLattice [|1; 3; 1|] positions value |> restore
-        value.Pools |> Array.iteri (fun index pool -> Assert.Equal(latticePoint.create [|0; index; 0|], mapped.Lattice.Value.Positions[pool.Id]))
+        let positions = value.Pools |> Array.mapi (fun index pool -> pool.Id, latticePoint.create [|-1<latticeDistance>; UMX.tag index; 7<latticeDistance>|]) |> Map.ofArray
+        let mapped = SorterPoolSet.withLattice [|1<latticeDistance>; 3<latticeDistance>; 1<latticeDistance>|] positions value |> restore
+        value.Pools |> Array.iteri (fun index pool -> Assert.Equal(latticePoint.create [|0<latticeDistance>; UMX.tag index; 0<latticeDistance>|], mapped.Lattice.Value.Positions[pool.Id]))
 
     [<Fact>]
     let ``positions that coincide after wrapping are rejected`` () =
         let value = source ()
-        let positions = value.Pools |> Array.mapi (fun index pool -> pool.Id, latticePoint.create [|index; 0|]) |> Map.ofArray
-        Assert.Throws<ArgumentException>(fun () -> SorterPoolSet.withLattice [|2; 1|] positions value |> ignore) |> ignore
-        let aliases = positions |> Map.add value.Pools[0].Id (latticePoint.create [|-1; 6|])
-                                |> Map.add value.Pools[1].Id (latticePoint.create [|3; 0|])
-        Assert.Throws<ArgumentException>(fun () -> SorterPoolSet.withLattice [|4; 6|] aliases value |> ignore) |> ignore
+        let positions = value.Pools |> Array.mapi (fun index pool -> pool.Id, latticePoint.create [|UMX.tag index; 0<latticeDistance>|]) |> Map.ofArray
+        Assert.Throws<ArgumentException>(fun () -> SorterPoolSet.withLattice [|2<latticeDistance>; 1<latticeDistance>|] positions value |> ignore) |> ignore
+        let aliases = positions |> Map.add value.Pools[0].Id (latticePoint.create [|-1<latticeDistance>; 6<latticeDistance>|])
+                                |> Map.add value.Pools[1].Id (latticePoint.create [|3<latticeDistance>; 0<latticeDistance>|])
+        Assert.Throws<ArgumentException>(fun () -> SorterPoolSet.withLattice [|4<latticeDistance>; 6<latticeDistance>|] aliases value |> ignore) |> ignore
 
     [<Fact>]
     let ``construction and DTO conversion copy lengths and positions`` () =
         let value = source ()
-        let lengths = [|4; 6|]
-        let positions = value.Pools |> Array.mapi (fun index pool -> pool.Id, latticePoint.create [|index; 0|]) |> Map.ofArray
+        let lengths = [|4<latticeDistance>; 6<latticeDistance>|]
+        let positions = value.Pools |> Array.mapi (fun index pool -> pool.Id, latticePoint.create [|UMX.tag index; 0<latticeDistance>|]) |> Map.ofArray
         let mapped = SorterPoolSet.withLattice lengths positions value
-        lengths[0] <- 1
-        positions[value.Pools[0].Id].Coords[0] <- 3
+        lengths[0] <- 1<latticeDistance>
+        positions[value.Pools[0].Id].Coords[0] <- 3<latticeDistance>
         let dto = SorterPoolSetDto.fromDomain mapped
         dto.Lattice.Value.Lengths[0] <- 5
         dto.Lattice.Value.Positions[0].Coordinates[1] <- 1
-        Assert.Equal<int>([|4; 6|], mapped.Lattice.Value.Lengths)
-        Assert.Equal(latticePoint.create [|0; 0|], mapped.Lattice.Value.Positions[value.Pools[0].Id])
+        Assert.Equal<int<latticeDistance>>([|4<latticeDistance>; 6<latticeDistance>|], mapped.Lattice.Value.Lengths)
+        Assert.Equal(latticePoint.create [|0<latticeDistance>; 0<latticeDistance>|], mapped.Lattice.Value.Positions[value.Pools[0].Id])
 
     [<Fact>]
     let ``unmapped pools remain optional and a mapping can be removed`` () =
@@ -155,7 +157,7 @@ module SorterPoolLatticeTests =
     let ``duplicate coordinates are rejected even when a point has a stale cached hash`` () =
         let value = source () |> place 2
         let first, second = value.Lattice.Value.Positions[value.Pools[0].Id], value.Lattice.Value.Positions[value.Pools[1].Id]
-        Array.Copy(first.Coords, second.Coords, first.Dimension)
+        Array.Copy(first.Coords, second.Coords, int first.Dimension)
         Assert.Throws<ArgumentException>(fun () -> SorterPoolSet.validate value |> ignore) |> ignore
 
     [<Theory>]
@@ -181,14 +183,14 @@ module SorterPoolLatticeTests =
         let changed =
             match failure with
             | "empty lengths" -> { lattice with Lengths = [||] }
-            | "zero length" -> { lattice with Lengths = [|0; 32|] }
-            | "negative length" -> { lattice with Lengths = [|31; -1|] }
+            | "zero length" -> { lattice with Lengths = [|0<latticeDistance>; 32<latticeDistance>|] }
+            | "negative length" -> { lattice with Lengths = [|31<latticeDistance>; -1<latticeDistance>|] }
             | "null lengths" -> { lattice with Lengths = null }
-            | "wrong dimension" -> { lattice with Lengths = [|31; 32; 33|] }
-            | "negative coordinate" -> { lattice with Positions = Map.add id (latticePoint.create [|-1; 0|]) lattice.Positions }
-            | "coordinate at length" -> { lattice with Positions = Map.add id (latticePoint.create [|31; 0|]) lattice.Positions }
+            | "wrong dimension" -> { lattice with Lengths = [|31<latticeDistance>; 32<latticeDistance>; 33<latticeDistance>|] }
+            | "negative coordinate" -> { lattice with Positions = Map.add id (latticePoint.create [|-1<latticeDistance>; 0<latticeDistance>|]) lattice.Positions }
+            | "coordinate at length" -> { lattice with Positions = Map.add id (latticePoint.create [|31<latticeDistance>; 0<latticeDistance>|]) lattice.Positions }
             | "missing pool" -> { lattice with Positions = Map.remove id lattice.Positions }
-            | "extra pool" -> { lattice with Positions = Map.add (UMX.tag (Guid.NewGuid())) (latticePoint.create [|50; 50|]) lattice.Positions }
+            | "extra pool" -> { lattice with Positions = Map.add (UMX.tag (Guid.NewGuid())) (latticePoint.create [|50<latticeDistance>; 50<latticeDistance>|]) lattice.Positions }
             | "unknown pool" -> { lattice with Positions = lattice.Positions |> Map.remove id |> Map.add (UMX.tag (Guid.NewGuid())) lattice.Positions[id] }
             | "duplicate point" -> { lattice with Positions = Map.add id lattice.Positions[other] lattice.Positions }
             | "empty coordinates" -> { lattice with Positions = Map.add id (latticePoint.create [||]) lattice.Positions }
@@ -258,7 +260,7 @@ module SorterPoolLatticeTests =
             let selected = InitialPoolSelection.selectSet InitialPoolSelection.defaultValue count value |> SorterPoolSet.validate
             Assert.Equal(count, selected.Lattice.Value.Positions.Count)
             Assert.Equal(3<latticeDimension>, selected.Lattice.Value.Dimension)
-            Assert.Equal<int>(value.Lattice.Value.Lengths, selected.Lattice.Value.Lengths)
+            Assert.Equal<int<latticeDistance>>(value.Lattice.Value.Lengths, selected.Lattice.Value.Lengths)
             for pool in selected.Pools do
                 Assert.Equal(value.Lattice.Value.Positions[pool.Id], selected.Lattice.Value.Positions[pool.Id])
 
@@ -267,10 +269,10 @@ module SorterPoolLatticeTests =
     [<InlineData(2)>]
     [<InlineData(5)>]
     let ``neighbors include both directions on every axis and wrap unequal boundaries`` dimension =
-        let lengths = Array.init dimension (fun axis -> axis + 4)
+        let lengths = Array.init dimension (fun axis -> UMX.tag (axis + 4))
         let origin = Array.zeroCreate dimension
         let adjacent = [| for axis in 0 .. dimension - 1 do
-                             for coordinate in [1; lengths[axis] - 1] do
+                             for coordinate in [1<latticeDistance>; lengths[axis] - 1<latticeDistance>] do
                                  let point = Array.copy origin
                                  point[axis] <- coordinate
                                  yield point |]
@@ -284,12 +286,12 @@ module SorterPoolLatticeTests =
 
     [<Fact>]
     let ``interior neighbors exclude diagonals and distant pools`` () =
-        let value = placeAt [|5; 7|] [| [|2; 3|]; [|1; 3|]; [|3; 3|]; [|2; 2|]; [|2; 4|]; [|3; 4|]; [|4; 3|] |]
+        let value = placeAt [|5<latticeDistance>; 7<latticeDistance>|] [| [|2<latticeDistance>; 3<latticeDistance>|]; [|1<latticeDistance>; 3<latticeDistance>|]; [|3<latticeDistance>; 3<latticeDistance>|]; [|2<latticeDistance>; 2<latticeDistance>|]; [|2<latticeDistance>; 4<latticeDistance>|]; [|3<latticeDistance>; 4<latticeDistance>|]; [|4<latticeDistance>; 3<latticeDistance>|] |]
         Assert.Equal<sorterPool>(value.Pools[1..4], SorterPoolSet.getNeighbors value.Pools[0].Id value)
 
     [<Fact>]
     let ``sparse neighbors ignore empty sites without jumping to the next occupied site`` () =
-        let value = placeAt [|5; 7|] [| [|0; 0|]; [|4; 0|]; [|0; 2|]; [|4; 6|] |]
+        let value = placeAt [|5<latticeDistance>; 7<latticeDistance>|] [| [|0<latticeDistance>; 0<latticeDistance>|]; [|4<latticeDistance>; 0<latticeDistance>|]; [|0<latticeDistance>; 2<latticeDistance>|]; [|4<latticeDistance>; 6<latticeDistance>|] |]
         Assert.Equal<sorterPool>([|value.Pools[1]|], SorterPoolSet.getNeighbors value.Pools[0].Id value)
         let selected = { value with Pools = [|value.Pools[0]; value.Pools[2]|]
                                     Lattice = value.Lattice |> Option.map (SorterPoolLattice.restrict [value.Pools[0].Id; value.Pools[2].Id]) }
@@ -298,14 +300,14 @@ module SorterPoolLatticeTests =
 
     [<Fact>]
     let ``length one and two axes exclude self and duplicate neighbors`` () =
-        let value = placeAt [|1; 2; 2|] [| [|0; 0; 0|]; [|0; 1; 0|]; [|0; 0; 1|]; [|0; 1; 1|] |]
+        let value = placeAt [|1<latticeDistance>; 2<latticeDistance>; 2<latticeDistance>|] [| [|0<latticeDistance>; 0<latticeDistance>; 0<latticeDistance>|]; [|0<latticeDistance>; 1<latticeDistance>; 0<latticeDistance>|]; [|0<latticeDistance>; 0<latticeDistance>; 1<latticeDistance>|]; [|0<latticeDistance>; 1<latticeDistance>; 1<latticeDistance>|] |]
         Assert.Equal<sorterPool>(value.Pools[1..2], SorterPoolSet.getNeighbors value.Pools[0].Id value)
-        let singleton = placeAt [|1; 1; 1|] [|[|0; 0; 0|]|]
+        let singleton = placeAt [|1<latticeDistance>; 1<latticeDistance>; 1<latticeDistance>|] [|[|0<latticeDistance>; 0<latticeDistance>; 0<latticeDistance>|]|]
         Assert.Empty(SorterPoolSet.getNeighbors singleton.Pools[0].Id singleton)
 
     [<Fact>]
     let ``neighbors handle maximum axis lengths without overflow`` () =
-        let value = placeAt [|Int32.MaxValue|] [| [|0|]; [|Int32.MaxValue - 1|]; [|1|]; [|Int32.MaxValue - 2|] |]
+        let value = placeAt [|maximumDistance|] [| [|0<latticeDistance>|]; [|maximumDistance - 1<latticeDistance>|]; [|1<latticeDistance>|]; [|maximumDistance - 2<latticeDistance>|] |]
         Assert.Equal<sorterPool>(value.Pools[1..2], SorterPoolSet.getNeighbors value.Pools[0].Id value)
         Assert.Equal<sorterPool>([|value.Pools[0]; value.Pools[3]|], SorterPoolSet.getNeighbors value.Pools[1].Id value)
 
@@ -317,7 +319,7 @@ module SorterPoolLatticeTests =
 
     [<Fact>]
     let ``neighbors follow pool order and survive snapshot persistence`` () =
-        let value = placeAt [|4; 6|] [| [|0; 0|]; [|3; 0|]; [|0; 5|] |]
+        let value = placeAt [|4<latticeDistance>; 6<latticeDistance>|] [| [|0<latticeDistance>; 0<latticeDistance>|]; [|3<latticeDistance>; 0<latticeDistance>|]; [|0<latticeDistance>; 5<latticeDistance>|] |]
         let reordered = { value with Pools = Array.rev value.Pools } |> restore
         Assert.Equal<sorterPool>(reordered.Pools[0..1], SorterPoolSet.getNeighbors value.Pools[0].Id reordered)
 
@@ -329,45 +331,45 @@ module SorterPoolLatticeTests =
     [<InlineData(4, -1, 1)>]
     [<InlineData(-7, 13, 2)>]
     let ``pool lookup wraps signed coordinates independently without changing the inputs`` x y poolIndex =
-        let value = placeAt [|4; 6|] [| [|3; 0|]; [|0; 5|]; [|1; 1|] |]
+        let value = placeAt [|4<latticeDistance>; 6<latticeDistance>|] [| [|3<latticeDistance>; 0<latticeDistance>|]; [|0<latticeDistance>; 5<latticeDistance>|]; [|1<latticeDistance>; 1<latticeDistance>|] |]
         let point = latticePoint.create [|x; y|]
         let before = bytes value
         let found = SorterPoolSet.tryGetPoolAt point value
         Assert.Same(value.Pools[poolIndex], found.Value)
-        Assert.Equal<int>([|x; y|], point.Coords)
+        Assert.Equal<int<latticeDistance>>([|x; y|], point.Coords)
         Assert.Equal<byte>(before, bytes value)
 
     [<Fact>]
     let ``pool lookup returns None for empty sites and unmapped sets`` () =
-        let value = placeAt [|4; 6|] [| [|3; 0|]; [|0; 5|]; [|1; 1|] |]
+        let value = placeAt [|4<latticeDistance>; 6<latticeDistance>|] [| [|3<latticeDistance>; 0<latticeDistance>|]; [|0<latticeDistance>; 5<latticeDistance>|]; [|1<latticeDistance>; 1<latticeDistance>|] |]
         for coords in [ [|2; 2|]; [|6; -4|]; [|-2; 8|] ] do
-            Assert.Equal(None, SorterPoolSet.tryGetPoolAt (latticePoint.create coords) value)
-        Assert.Equal(None, SorterPoolSet.tryGetPoolAt (latticePoint.create [|3; 0|]) (SorterPoolSet.withoutLattice value))
+            Assert.Equal(None, SorterPoolSet.tryGetPoolAt (latticePoint.create (coords |> Array.map UMX.tag)) value)
+        Assert.Equal(None, SorterPoolSet.tryGetPoolAt (latticePoint.create [|3<latticeDistance>; 0<latticeDistance>|]) (SorterPoolSet.withoutLattice value))
 
     [<Fact>]
     let ``pool lookup handles singleton axes and extreme integer coordinates`` () =
-        let value = placeAt [|Int32.MaxValue; 1; 2|] [| [|Int32.MaxValue - 1; 0; 1|]; [|0; 0; 0|] |]
-        let negative = latticePoint.create [|Int32.MinValue; Int32.MaxValue; -1|]
-        let multiples = latticePoint.create [|Int32.MaxValue; Int32.MinValue; Int32.MinValue|]
+        let value = placeAt [|maximumDistance; 1<latticeDistance>; 2<latticeDistance>|] [| [|maximumDistance - 1<latticeDistance>; 0<latticeDistance>; 1<latticeDistance>|]; [|0<latticeDistance>; 0<latticeDistance>; 0<latticeDistance>|] |]
+        let negative = latticePoint.create [|minimumDistance; maximumDistance; -1<latticeDistance>|]
+        let multiples = latticePoint.create [|maximumDistance; minimumDistance; minimumDistance|]
         Assert.Equal(Some value.Pools[0], SorterPoolSet.tryGetPoolAt negative value)
         Assert.Equal(Some value.Pools[1], SorterPoolSet.tryGetPoolAt multiples value)
 
     [<Fact>]
     let ``pool lookup rejects invalid point dimensions on a mapped set`` () =
         let value = source () |> place 2
-        let invalid = [ latticePoint.create [||]; latticePoint.create [|0|]; latticePoint.create [|0; 0; 0|]; Unchecked.defaultof<latticePoint> ]
+        let invalid = [ latticePoint.create [||]; latticePoint.create [|0<latticeDistance>|]; latticePoint.create [|0<latticeDistance>; 0<latticeDistance>; 0<latticeDistance>|]; Unchecked.defaultof<latticePoint> ]
         for point in invalid do
             Assert.Throws<ArgumentException>(fun () -> SorterPoolSet.tryGetPoolAt point value |> ignore) |> ignore
 
     [<Fact>]
     let ``pool lookup follows identity after reordering and persistence`` () =
-        let value = placeAt [|4; 6|] [| [|3; 0|]; [|0; 5|]; [|1; 1|] |]
+        let value = placeAt [|4<latticeDistance>; 6<latticeDistance>|] [| [|3<latticeDistance>; 0<latticeDistance>|]; [|0<latticeDistance>; 5<latticeDistance>|]; [|1<latticeDistance>; 1<latticeDistance>|] |]
         let reordered = { value with Pools = Array.rev value.Pools } |> restore
-        Assert.Equal(Some value.Pools[0], SorterPoolSet.tryGetPoolAt (latticePoint.create [|-1; 0|]) reordered)
+        Assert.Equal(Some value.Pools[0], SorterPoolSet.tryGetPoolAt (latticePoint.create [|-1<latticeDistance>; 0<latticeDistance>|]) reordered)
 
     [<Fact>]
     let ``pool lookup compares coordinates even when a stored point has a stale cached hash`` () =
-        let value = placeAt [|4; 6|] [| [|3; 0|]; [|0; 5|]; [|1; 1|] |]
-        value.Lattice.Value.Positions[value.Pools[0].Id].Coords[1] <- 2
+        let value = placeAt [|4<latticeDistance>; 6<latticeDistance>|] [| [|3<latticeDistance>; 0<latticeDistance>|]; [|0<latticeDistance>; 5<latticeDistance>|]; [|1<latticeDistance>; 1<latticeDistance>|] |]
+        value.Lattice.Value.Positions[value.Pools[0].Id].Coords[1] <- 2<latticeDistance>
         SorterPoolSet.validate value |> ignore
-        Assert.Equal(Some value.Pools[0], SorterPoolSet.tryGetPoolAt (latticePoint.create [|-1; 8|]) value)
+        Assert.Equal(Some value.Pools[0], SorterPoolSet.tryGetPoolAt (latticePoint.create [|-1<latticeDistance>; 8<latticeDistance>|]) value)

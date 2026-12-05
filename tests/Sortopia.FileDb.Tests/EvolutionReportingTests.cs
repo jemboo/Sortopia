@@ -220,7 +220,7 @@ public sealed partial class PreparedExecutionTests
         // A shared file with the wrong final generation must fail full validation,
         // even if its schema and checksum are valid.
         var initial = RunOutputFiles.loadSnapshot(folder, item, 0, Token);
-        var wrong = new sorterPoolSet(generations + 1, initial.TestsId, initial.Pools, initial.Lattice, initial.MigrationLog);
+        var wrong = new sorterPoolSet(generations + 1, initial.TestsId, initial.Pools, initial.Lattice);
         File.Delete(finalPath);
         var saved = ((ISortopiaDb)store).GetOrCreate(final,
             FuncConvert.FromFunc(() => FSharpResult<sortopiaStorageData, string>.NewOk(sortopiaStorageData.NewSorterPoolSet(wrong))), Token);
@@ -246,7 +246,7 @@ public sealed partial class PreparedExecutionTests
         var snapshot = RunOutputFiles.loadSnapshot(folder, item, 0, Token);
         var pool = snapshot.Pools[0];
         var changed = new sorterPoolSet(snapshot.Generation, snapshot.TestsId,
-            [new sorterPool(pool.Id, pool.RawCeLength + 1, pool.Members, pool.Genealogy)], snapshot.Lattice, snapshot.MigrationLog);
+            [new sorterPool(pool.Id, pool.RawCeLength + 1, pool.Members, pool.Genealogy)], snapshot.Lattice);
         var snapshotPath = store.GetPath(snapshotKey.Reference);
         File.Delete(snapshotPath);
         Assert.True(((ISortopiaDb)store).GetOrCreate(snapshotKey,

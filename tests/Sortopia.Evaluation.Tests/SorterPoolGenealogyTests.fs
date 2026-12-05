@@ -45,9 +45,9 @@ type referenceGenealogyBirthDto = {
 module SorterPoolGenealogyTests =
     let private guid name = GuidUtils.guidFromObjs [box name]
     let private settings = {
-        PoolCount = 2; SortersPerPool = 3; InitialSorterModelCount = 2 * 3; ParentSorterFraction = 0.0; ChildrenPerParent = 3
-        Generations = 6; MutationMod = 17; InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 42))
-        AdjustCeLengthFrequency = 2; SortedFractionForSizeCutoff = 1.0; PrioritizeNewMutants = true; DistinctSorterHashes = false
+        PoolCount = 2<sorterPoolCount>; SortersPerPool = 3<sorterCount>; InitialSorterModelCount = 2 * 3<sorterCount>; ParentSorterFraction = 0.0; ChildrenPerParent = 3<sorterCount>
+        Generations = 6<generation>; MutationMod = 17<mutationMod>; InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 42))
+        AdjustCeLengthFrequency = 2<adjustCeLengthFrequency>; SortedFractionForSizeCutoff = 1.0; PrioritizeNewMutants = UMX.tag true; DistinctSorterHashes = false
         SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount; TrackGenealogy = true }
     let private fixture kind activation (rate: float) =
         let width = if kind = "Msuf6" then 12 else 8
@@ -81,7 +81,7 @@ module SorterPoolGenealogyTests =
     let private bytes value = value |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize
     let private restore value = bytes value |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain
     let private modelBytes value = value |> SorterModelDto.fromDomain |> MessagePackSetup.serialize
-    let private boundaries = set [0; 3; 6]
+    let private boundaries = set [0<generation>; 3<generation>; 6<generation>]
     let private run configuration mutator models tests =
         let observed = ResizeArray<sorterPoolSet>()
         StandardSgd.runObservedWithSnapshots boundaries observed.Add (ParallelOptions(MaxDegreeOfParallelism = 2)) configuration mutator models tests |> ignore
@@ -95,7 +95,7 @@ module SorterPoolGenealogyTests =
             let parent, mutator = nextGuid(), nextGuid()
             let cursor = [|Int32.MinValue; -1; 0; 1; Int32.MaxValue; rng.Next()|][index % 6]
             let expected = GuidUtils.guidFromObjs [box parent; box cursor; box mutator]
-            Assert.Equal(expected, UMX.untag (SorterPoolHistory.makeMemberId (UMX.tag parent) cursor (UMX.tag mutator)))
+            Assert.Equal(expected, UMX.untag (SorterPoolHistory.makeMemberId (UMX.tag parent) (UMX.tag cursor) (UMX.tag mutator)))
 
     [<Fact>]
     let ``compact birth DTO preserves reference record MessagePack bytes in both directions`` () =
@@ -113,15 +113,15 @@ module SorterPoolGenealogyTests =
     let ``temporary serialization preserves the permanent anchor and cannot retain extinct branches`` () =
         let models, tests, mutator = fixture "Msrs" "" 0.4
         let observed = ResizeArray<sorterPoolSet>()
-        let initial = run {settings with Generations = 0} mutator models tests |> Array.exactlyOne
-        let result = StandardSgd.runObservedWithSnapshots (set [0; 6]) observed.Add (ParallelOptions()) settings mutator models tests
+        let initial = run {settings with Generations = 0<generation>} mutator models tests |> Array.exactlyOne
+        let result = StandardSgd.runObservedWithSnapshots (set [0<generation>; 6<generation>]) observed.Add (ParallelOptions()) settings mutator models tests
         for generation in [2; 4; 6] do
             let checkpoint = restore observed[generation]
-            Assert.All(checkpoint.Pools, fun pool -> Assert.Equal(0, pool.Genealogy.Value.BaseGeneration))
+            Assert.All(checkpoint.Pools, fun pool -> Assert.Equal(0<generation>, pool.Genealogy.Value.BaseGeneration))
             for poolIndex = 0 to checkpoint.Pools.Length - 1 do
                 for memberValue in checkpoint.Pools[poolIndex].Members do
                     Assert.Equal(generation + 1, (SorterPoolGenealogy.reconstructLineage mutator initial checkpoint poolIndex memberValue.Id).Length)
-            let resumed = StandardSgd.resumeObservedWithSnapshots (set [0; 6]) ignore (ParallelOptions()) settings mutator checkpoint tests
+            let resumed = StandardSgd.resumeObservedWithSnapshots (set [0<generation>; 6<generation>]) ignore (ParallelOptions()) settings mutator checkpoint tests
             Assert.Equal<byte>(bytes result, bytes resumed)
         let pool = result.Pools[0]
         // Equivalent unshared tails from callers must serialize exactly once too.
@@ -145,7 +145,7 @@ module SorterPoolGenealogyTests =
         let tracked = run settings mutator models tests
         let disabled = { settings with TrackGenealogy = false }
         let untracked = run disabled mutator models tests
-        for generation = 0 to settings.Generations do
+        for generation = 0 to int settings.Generations do
             let snapshot = untracked[generation]
             Assert.Equal<byte>(bytes (withoutHistory tracked[generation]), bytes snapshot)
             for pool in snapshot.Pools do
@@ -168,10 +168,10 @@ module SorterPoolGenealogyTests =
         Assert.Equal<byte>(before, bytes previous)
         let noHistory = withoutHistory previous
         let enabled = StandardSgd.resumeObservedWithSnapshots boundaries ignore (ParallelOptions())
-                          { settings with Generations = 3 } mutator noHistory tests
+                          { settings with Generations = 3<generation> } mutator noHistory tests
         Assert.Equal<byte>(bytes (withoutHistory tracked[3]), bytes (withoutHistory enabled))
         for poolIndex = 0 to enabled.Pools.Length - 1 do
-            Assert.Equal(2, enabled.Pools[poolIndex].Genealogy.Value.BaseGeneration)
+            Assert.Equal(2<generation>, enabled.Pools[poolIndex].Genealogy.Value.BaseGeneration)
             for m in enabled.Pools[poolIndex].Members do
                 let ancestors = SorterPoolGenealogy.reconstructLineage mutator noHistory enabled poolIndex m.Id
                 Assert.Equal(2, ancestors.Length)
@@ -198,8 +198,8 @@ module SorterPoolGenealogyTests =
                     let pool = current.Pools[poolIndex]
                     let genealogy = pool.Genealogy.Value
                     let roots, births = SorterPoolHistory.flatten pool
-                    Assert.Equal(generation - 3, genealogy.BaseGeneration)
-                    Assert.InRange(births.Length, pool.Members.Length, settings.SortersPerPool * 3)
+                    Assert.Equal(UMX.tag (generation - 3), genealogy.BaseGeneration)
+                    Assert.InRange(births.Length, pool.Members.Length, int settings.SortersPerPool * 3)
                     let needed = HashSet<Guid<sorterPoolMemberId>>()
                     for survivor in pool.Members do
                         let lineage = SorterPoolGenealogy.reconstructLineage mutator previous current poolIndex survivor.Id
@@ -228,62 +228,62 @@ module SorterPoolGenealogyTests =
             let result = StandardSgd.resumeObservedWithSnapshots boundaries resumed.Add (ParallelOptions(MaxDegreeOfParallelism = 1))
                              settings mutator (restore observed[generation]) tests
             Assert.Equal<byte>(bytes observed[6], bytes result)
-            for snapshot in resumed do Assert.Equal<byte>(bytes observed[snapshot.Generation], bytes snapshot)
+            for snapshot in resumed do Assert.Equal<byte>(bytes observed[int snapshot.Generation], bytes snapshot)
         // Extending a run from its former final snapshot starts the next interval.
-        let first = run { settings with Generations = 3 } mutator models tests |> Array.last
+        let first = run { settings with Generations = 3<generation> } mutator models tests |> Array.last
         let continued = StandardSgd.resumeObservedWithSnapshots boundaries ignore (ParallelOptions()) settings mutator (restore first) tests
         Assert.Equal<byte>(bytes observed[6], bytes continued)
 
     [<Fact>]
     let ``retained parents advance cursors and birth records use the actual cursor`` () =
         let models, tests, mutator = fixture "Msce" "" 0.0
-        let keep = { settings with PoolCount = 1; SortersPerPool = 1; InitialSorterModelCount = 1 * 1; ParentSorterFraction = 1.0; Generations = 3; PrioritizeNewMutants = false }
+        let keep = { settings with PoolCount = 1<sorterPoolCount>; SortersPerPool = 1<sorterCount>; InitialSorterModelCount = 1 * 1<sorterCount>; ParentSorterFraction = 1.0; Generations = 3<generation>; PrioritizeNewMutants = UMX.tag false }
         let observed = run keep mutator models tests
         let parent = observed[3].Pools[0].Members[0]
-        Assert.Equal(9, parent.MutationIndex)
+        Assert.Equal(9<mutationIndex>, parent.MutationIndex)
         Assert.Empty((SorterPoolHistory.flatten observed[3].Pools[0] |> snd))
         Assert.Empty(SorterPoolGenealogy.reconstructAncestors mutator observed[0] observed[3] 0 parent.Id)
         let childSnapshot = StandardSgd.resumeObservedWithSnapshots boundaries ignore (ParallelOptions())
-                                { keep with Generations = 4; ParentSorterFraction = 0.0 } mutator observed[3] tests
+                                { keep with Generations = 4<generation>; ParentSorterFraction = 0.0 } mutator observed[3] tests
         let child = Assert.Single(childSnapshot.Pools[0].Members)
         let birth = Assert.Single((SorterPoolHistory.flatten childSnapshot.Pools[0] |> snd))
-        Assert.InRange(birth.BirthMutationIndex, 9, 11)
-        Assert.Equal(0, child.MutationIndex)
+        Assert.InRange(birth.BirthMutationIndex, 9<mutationIndex>, 11<mutationIndex>)
+        Assert.Equal(0<mutationIndex>, child.MutationIndex)
         let ancestors = SorterPoolGenealogy.reconstructAncestors mutator observed[3] childSnapshot 0 child.Id
         Assert.Equal(parent.Id, (Assert.Single ancestors).Id)
 
     [<Fact>]
     let ``shared dead ancestors stay once and extinct branches disappear`` () =
         let models, tests, mutator = fixture "Msce" "" 0.5
-        let initial = run { settings with PoolCount = 1; InitialSorterModelCount = 3; Generations = 0 } mutator models tests |> Array.exactlyOne
+        let initial = run { settings with PoolCount = 1<sorterPoolCount>; InitialSorterModelCount = 3<sorterCount>; Generations = 0<generation> } mutator models tests |> Array.exactlyOne
         let rootPool = initial.Pools[0]
         let born generation index (parent: sorterPoolMember) =
             let id = SorterPoolGenealogy.makeMemberId parent.Id index (SorterModelMutator.getId mutator)
-            let child = { parent with Id = id; ParentId = Some parent.Id; Birthday = generation; MutationIndex = 0
+            let child = { parent with Id = id; ParentId = Some parent.Id; Birthday = generation; MutationIndex = 0<mutationIndex>
                                       History = SorterPoolHistory.extend index generation parent.History
-                                      Model = SorterModelMutator.makeMutantSorterModelFromIndexAndMod mutator parent.Model (UMX.tag index) (UMX.tag parent.MutationMod) }
+                                      Model = SorterModelMutator.makeMutantSorterModelFromIndexAndMod mutator parent.Model index parent.MutationMod }
             let birth : sorterPoolBirth = { Id = id; ParentId = parent.Id; Birthday = generation; BirthMutationIndex = index }
             child, birth
-        let shared, sharedBirth = born 0 1 rootPool.Members[0]
-        let extinct, extinctBirth = born 0 2 rootPool.Members[1]
+        let shared, sharedBirth = born 0<generation> 1<mutationIndex> rootPool.Members[0]
+        let extinct, extinctBirth = born 0<generation> 2<mutationIndex> rootPool.Members[1]
         let first = { rootPool with Members = [|shared; extinct|] }
-        let left, leftBirth = born 1 0 shared
-        let right, rightBirth = born 1 1 shared
+        let left, leftBirth = born 1<generation> 0<mutationIndex> shared
+        let right, rightBirth = born 1<generation> 1<mutationIndex> shared
         let second = { first with Members = [|left; right|] }
         Assert.Same(shared.History.Steps, left.History.Steps.Tail)
         Assert.Same(left.History.Steps.Tail, right.History.Steps.Tail)
         Assert.NotSame(left.History.Steps, right.History.Steps)
-        let loaded = restore { initial with Generation = 2; Pools = [|second|] }
+        let loaded = restore { initial with Generation = 2<generation>; Pools = [|second|] }
         Assert.Same(loaded.Pools[0].Members[0].History.Steps.Tail, loaded.Pools[0].Members[1].History.Steps.Tail)
-        let rebased = SorterPoolGenealogy.start 2 initial.TestsId mutator settings.MutationMod second
+        let rebased = SorterPoolGenealogy.start 2<generation> initial.TestsId mutator settings.MutationMod second
         Assert.All(rebased.Members, fun m -> Assert.Empty(m.History.Steps); Assert.Equal(m.Id, m.History.RootId))
         Assert.Equal(2, left.History.Steps.Length) // Rebase never mutates a saved snapshot.
         Assert.Equal(3, (SorterPoolHistory.flatten second |> snd).Length)
         Assert.Equal(rootPool.Members[0].Id, Assert.Single (SorterPoolHistory.flatten second |> fst))
         Assert.DoesNotContain((SorterPoolHistory.flatten second |> snd), fun birth -> birth.Id = extinct.Id)
-        let last, lastBirth = born 2 0 left
+        let last, lastBirth = born 2<generation> 0<mutationIndex> left
         let third = { second with Members = [|last|] }
-        let current = { initial with Generation = 3; Pools = [|third|] } |> SorterPoolSet.validate
+        let current = { initial with Generation = 3<generation>; Pools = [|third|] } |> SorterPoolSet.validate
         Assert.Equal<Guid<sorterPoolMemberId>>([|shared.Id; left.Id; last.Id|], (SorterPoolHistory.flatten third |> snd) |> Array.map _.Id)
         Assert.Equal<Guid<sorterPoolMemberId>>([|rootPool.Members[0].Id; shared.Id; left.Id|],
             SorterPoolGenealogy.reconstructAncestors mutator initial current 0 last.Id |> Array.map _.Id)
@@ -300,7 +300,7 @@ module SorterPoolGenealogyTests =
         reject initial current different
         reject observed[1] current mutator
         reject { initial with TestsId = UMX.tag (guid "other-tests") } current mutator
-        let wrongPool = { initial.Pools[0] with Members = initial.Pools[0].Members |> Array.map (fun m -> { m with MutationIndex = m.MutationIndex + 1 }) }
+        let wrongPool = { initial.Pools[0] with Members = initial.Pools[0].Members |> Array.map (fun m -> { m with MutationIndex = m.MutationIndex + 1<mutationIndex> }) }
         reject { initial with Pools = [|wrongPool; initial.Pools[1]|] } current mutator
         let alter change =
             let dto = SorterPoolSetDto.fromDomain current
@@ -321,7 +321,7 @@ module SorterPoolGenealogyTests =
             { g with Births = births })
         Assert.Throws<ArgumentException>(fun () -> wrongCursor |> SorterPoolSetDto.toDomain |> ignore) |> ignore
         Assert.Throws<ArgumentException>(fun () -> StandardSgd.resumeObserved ignore (ParallelOptions()) settings different current tests |> ignore) |> ignore
-        let otherMod = run { settings with MutationMod = 18; Generations = 0 } mutator models tests |> Array.exactlyOne
+        let otherMod = run { settings with MutationMod = 18<mutationMod>; Generations = 0<generation> } mutator models tests |> Array.exactlyOne
         // Member IDs deliberately remain run-scoped, so the mod must also be checked.
         Assert.Equal<Guid<sorterPoolMemberId>>(initial.Pools[0].Members |> Array.map _.Id, otherMod.Pools[0].Members |> Array.map _.Id)
         reject otherMod current mutator
@@ -329,19 +329,19 @@ module SorterPoolGenealogyTests =
     [<Fact>]
     let ``long survivor chains prune validate serialize and replay without recursion`` () =
         let models, tests, mutator = fixture "Msce" "" 0.0
-        let initial = run { settings with PoolCount = 1; SortersPerPool = 1; InitialSorterModelCount = 1 * 1; Generations = 0 } mutator models tests |> Array.exactlyOne
+        let initial = run { settings with PoolCount = 1<sorterPoolCount>; SortersPerPool = 1<sorterCount>; InitialSorterModelCount = 1 * 1<sorterCount>; Generations = 0<generation> } mutator models tests |> Array.exactlyOne
         let rootPool = initial.Pools[0]
         let mutable parent = rootPool.Members[0]
         let count = 10000
         let births = Array.init count (fun generation ->
-            let childId = SorterPoolGenealogy.makeMemberId parent.Id 0 (SorterModelMutator.getId mutator)
-            let birth : sorterPoolBirth = { Id = childId; ParentId = parent.Id; BirthMutationIndex = 0; Birthday = generation }
-            parent <- { parent with Id = childId; ParentId = Some parent.Id; Birthday = generation
-                                    History = SorterPoolHistory.extend 0 generation parent.History
-                                    Model = SorterModelMutator.makeMutantSorterModelFromIndexAndMod mutator parent.Model (UMX.tag 0) (UMX.tag parent.MutationMod) }
+            let childId = SorterPoolGenealogy.makeMemberId parent.Id 0<mutationIndex> (SorterModelMutator.getId mutator)
+            let birth : sorterPoolBirth = { Id = childId; ParentId = parent.Id; BirthMutationIndex = 0<mutationIndex>; Birthday = UMX.tag generation }
+            parent <- { parent with Id = childId; ParentId = Some parent.Id; Birthday = UMX.tag generation
+                                    History = SorterPoolHistory.extend 0<mutationIndex> (UMX.tag generation) parent.History
+                                    Model = SorterModelMutator.makeMutantSorterModelFromIndexAndMod mutator parent.Model 0<mutationIndex> parent.MutationMod }
             birth)
         let pool = { rootPool with Members = [|parent|] }
-        let current = { initial with Generation = count; Pools = [|pool|] } |> restore
+        let current = { initial with Generation = UMX.tag count; Pools = [|pool|] } |> restore
         let lineage = SorterPoolGenealogy.reconstructLineage mutator initial current 0 parent.Id
         Assert.Equal(count + 1, lineage.Length)
         Assert.Equal<byte>(modelBytes parent.Model, modelBytes (Array.last lineage).Model)
@@ -351,7 +351,7 @@ module SorterPoolGenealogyTests =
         let models, tests, mutator = fixture "Msrs" "" 0.4
         let observed = run settings mutator models tests
         for generation in [2; 3; 5; 6] do
-            for poolIndex in 0 .. settings.PoolCount - 1 do
+        for poolIndex in 0 .. int settings.PoolCount - 1 do
                 for memberValue in observed[generation].Pools[poolIndex].Members do
                     let parent = observed[generation - 1].Pools[poolIndex].Members |> Array.find (fun p -> Some p.Id = memberValue.ParentId)
                     Assert.Same(parent.History.Steps, memberValue.History.Steps.Tail)
@@ -373,7 +373,7 @@ module SorterPoolGenealogyTests =
             Assert.Throws<ArgumentException>(fun () -> bytes { current with Pools = [|pool|] } |> ignore) |> ignore
         reject SorterPoolHistory.empty
         reject { memberValue.History with RootId = UMX.tag (guid "wrong root") }
-        reject { memberValue.History with Steps = { memberValue.History.Steps.Head with BirthMutationIndex = -1 } :: memberValue.History.Steps.Tail }
+        reject { memberValue.History with Steps = { memberValue.History.Steps.Head with BirthMutationIndex = -1<mutationIndex> } :: memberValue.History.Steps.Tail }
         reject { memberValue.History with Steps = memberValue.History.Steps.Head :: memberValue.History.Steps }
 
     [<Fact>]
@@ -386,8 +386,8 @@ module SorterPoolGenealogyTests =
               Pools = dto.Pools |> Array.map (fun pool -> { Id = pool.Id; RawCeLength = pool.RawCeLength; Members = pool.Members }) }
         let loaded = legacy |> MessagePackSetup.serialize |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain
         Assert.All(loaded.Pools, fun pool -> Assert.True(pool.Genealogy.IsNone))
-        let result = StandardSgd.resumeObserved ignore (ParallelOptions()) { settings with Generations = 3 } mutator loaded tests
-        Assert.Equal(2, result.Pools[0].Genealogy.Value.BaseGeneration)
+        let result = StandardSgd.resumeObserved ignore (ParallelOptions()) { settings with Generations = 3<generation> } mutator loaded tests
+        Assert.Equal(2<generation>, result.Pools[0].Genealogy.Value.BaseGeneration)
         for survivor in result.Pools[0].Members do
             Assert.Equal(2, (SorterPoolGenealogy.reconstructLineage mutator loaded result 0 survivor.Id).Length)
         Assert.Equal<byte>(bytes result, bytes (restore result))

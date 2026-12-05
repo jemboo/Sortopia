@@ -146,21 +146,27 @@ module internal PoolSourceFile =
         let version = nextValue<int> reader token
         let generation = nextValue<int> reader token
         let identity = nextValue<Guid> reader token
-        if version < 2 || version > 6 || generation < 0 || identity = Guid.Empty
-           || (version >= 4 && fields < 5) || (version = 6 && fields <> 6) then invalidOp "Unsupported or invalid pool snapshot."
+        if version < 2 || version > 7 || generation < 0 || identity = Guid.Empty
+           || (version >= 4 && fields < 5) || (version = 6 && fields <> 6) || (version = 7 && fields <> 5) then invalidOp "Unsupported or invalid pool snapshot."
         if testsId |> Option.exists ((<>) identity) then invalidArg "tests" "Select the exact SortableTests used by the source pool snapshot."
         let count = reader.ReadArrayHeaderAsync(token).GetAwaiter().GetResult()
         if count < 1 then invalidOp "A pool snapshot needs pools."
         let ids = HashSet<Guid>()
+        let mutable hasEmptyPools = false
         use content = IncrementalHash.CreateHash(HashAlgorithmName.SHA256)
         content.AppendData(MessagePackSetup.serialize (generation, identity, count))
         let validatePool () =
             token.ThrowIfCancellationRequested()
             let dto = nextValue<sorterPoolDto> reader token
             if isNull (box dto) || not (ids.Add dto.Id) then invalidOp "Invalid or duplicate pool identity."
+            let empty = not (isNull dto.Members) && dto.Members.Length = 0
+            hasEmptyPools <- hasEmptyPools || empty
             if shouldRead dto.Id then
-                // The set-level placement follows the pools and is validated below.
-                let value = SorterPoolSetDto.toDomain { Version = version; Generation = generation; TestsId = identity; Pools = [|dto|]; Lattice = None; MigrationLog = None }
+                // Placement follows the pools on the wire. Validate an empty pool
+                // using a temporary singleton placement, then require and validate
+                // the real lattice below. The temporary placement is never stored.
+                let placement = if empty && version >= 5 then Some { Dimension = 1; Lengths = [|1|]; Positions = [|{ PoolId = dto.Id; Coordinates = [|0|] }|] } else None
+                let value = SorterPoolSetDto.toDomain { Version = version; Generation = generation; TestsId = identity; Pools = [|dto|]; Lattice = placement }
                 if channelCount |> Option.exists (fun width -> value.Pools[0].Members |> Array.exists (fun memberValue -> int (SorterModel.getChannelCount memberValue.Model) <> width)) then
                     invalidArg "source" "Source pool members and tests must have matching channel counts."
                 visit value.Pools[0]
@@ -175,14 +181,12 @@ module internal PoolSourceFile =
         let lattice =
             SorterPoolLatticeDto.fromSnapshot version latticeDto
             |> Option.map (SorterPoolLattice.validate (ids |> Seq.map UMX.tag))
+        if hasEmptyPools && lattice.IsNone then invalidOp "Only mapped lattice pools may be empty."
         if normalize then
             lattice |> Option.iter (fun value -> content.AppendData(MessagePackSetup.serialize (SorterPoolLatticeDto.fromDomain value)))
-        let migrationDto = if fields = 6 then nextValue<sorterPoolMigrationLogDto option> reader token else None
-        let migrationLog =
-            if version < 6 then None else
-                migrationDto |> Option.map (SorterPoolMigrationLogDto.toDomain >> SorterPoolMigrationLog.validate generation lattice)
-        if normalize then
-            migrationLog |> Option.iter (fun value -> content.AppendData(MessagePackSetup.serialize (SorterPoolMigrationLogDto.fromDomain value)))
+        // Version 6 carried an obsolete sixth field; consume it without retaining it.
+        if fields = 6 && not (reader.ReadAsync(token).GetAwaiter().GetResult().HasValue) then
+            invalidOp "Incomplete legacy pool snapshot."
         if reader.ReadAsync(token).GetAwaiter().GetResult().HasValue || not reader.RemainingBytes.IsEmpty then
             invalidOp "Unexpected trailing pool snapshot data."
         if not finished then invalidOp "Incomplete pool payload verification."
@@ -195,6 +199,10 @@ module internal PoolSourceFile =
     let inspect stream header reference token =
         scan false (fun _ -> true) ignore stream header reference None None token |> ignore
 
+    /// Legacy summaries need only layout metadata from their exact source population.
+    let layout stream header reference testsId token =
+        (scan false (fun _ -> false) ignore stream header reference (Some testsId) None token).Lattice
+
     let select stream header reference selection count token =
         InitialPoolSelection.validate selection
         let candidates = ResizeArray<_>()
@@ -206,8 +214,8 @@ module internal PoolSourceFile =
         let second = scan false wanted.Contains (fun pool -> selected.Add(pool.Id, SorterPoolGenealogy.clear pool))
                           stream header reference None None token
         if first.PayloadHash <> second.PayloadHash then invalidOp "The source pool payload changed during selection."
-        { Generation = first.Generation; TestsId = UMX.tag first.TestsId; Pools = chosen |> Array.map (fun id -> selected[id])
-          Lattice = first.Lattice |> Option.map (SorterPoolLattice.restrict chosen); MigrationLog = None }
+        { Generation = UMX.tag first.Generation; TestsId = UMX.tag first.TestsId; Pools = chosen |> Array.map (fun id -> selected[id])
+          Lattice = first.Lattice |> Option.map (SorterPoolLattice.restrict chosen) }
 
     let payloadHash (stream: Stream) (header: dataHeader) (token: CancellationToken) =
         stream.Position <- header.PayloadOffset

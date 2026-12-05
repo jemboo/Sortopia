@@ -14,6 +14,11 @@ namespace Sortopia.Evaluation
 [<Measure>] type sorterPoolId
 [<Measure>] type sorterPoolMemberId
 [<Measure>] type sorterEvalScore
+[<Measure>] type generation
+[<Measure>] type sorterPoolIndex
+[<Measure>] type sorterPoolCount
+[<Measure>] type genealogyVersion
+[<Measure>] type sorterPoolFingerprint
 
 
 

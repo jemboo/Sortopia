@@ -74,7 +74,7 @@ These are new evaluation wire contracts, not a reader for legacy SortingOps.Mp f
 
 `sorterPoolSet.Lattice` optionally places its member pools on a rectangular integer
 torus. `None` retains an unpositioned population. A `sorterPoolLattice` stores a
-nonempty `Lengths: int array` of positive axis lengths and a `Positions` map from
+nonempty `Lengths: int<latticeDistance> array` of positive axis lengths and a `Positions` map from
 pool IDs to `Sortopia.Permutations.latticePoint`. The lengths may differ, and the
 derived `Dimension: int<latticeDimension>` is their count. Every pool has exactly
 one point, every point has that dimension, and positions may be sparse.
@@ -91,22 +91,44 @@ across a boundary. It accepts negative coordinates and handles the full Int32 ra
 For example, attach a two-dimensional placement to an existing snapshot:
 
 ```fsharp
+open FSharp.UMX
 open Sortopia.Permutations
 open Sortopia.Evaluation.Sgd
 
 let positions =
     snapshot.Pools
-    |> Array.mapi (fun index pool -> pool.Id, latticePoint.create [|index; -1|])
+    |> Array.mapi (fun index pool -> pool.Id, latticePoint.create [|UMX.tag index; -1<latticeDistance>|])
     |> Map.ofArray
-let lengths = [|snapshot.Pools.Length; 6|]
+let lengths = [|UMX.tag snapshot.Pools.Length; 6<latticeDistance>|]
 let positioned = SorterPoolSet.withLattice lengths positions snapshot
 let point = SorterPoolSet.tryGetPosition snapshot.Pools[0].Id positioned
-let poolAtPoint = SorterPoolSet.tryGetPoolAt (latticePoint.create [|0; -1|]) positioned
+let poolAtPoint = SorterPoolSet.tryGetPoolAt (latticePoint.create [|0<latticeDistance>; -1<latticeDistance>|]) positioned
 let neighbors = SorterPoolSet.getNeighbors snapshot.Pools[0].Id positioned
 // On a 4 x 6 torus, (-1, 6) wraps to (3, 0).
-let wrapped = SorterPoolLattice.wrapPoint [|4; 6|] (latticePoint.create [|-1; 6|])
+let wrapped = SorterPoolLattice.wrapPoint [|4<latticeDistance>; 6<latticeDistance>|] (latticePoint.create [|-1<latticeDistance>; 6<latticeDistance>|])
 let unpositioned = SorterPoolSet.withoutLattice positioned
 ```
+
+The F# pool APIs carry UMX tags through evolution, genealogy and reporting:
+
+| Values | Measure |
+| --- | --- |
+| Generation, birthday, genealogy base generation, migration interval | `generation` |
+| Mutation cursor and birth mutation index | `mutationIndex` |
+| Mutation mod | `mutationMod` |
+| Pool `RawCeLength` (the legacy inclusive last-CE cutoff) | `ceIndex` |
+| Lattice coordinates and axis lengths | `latticeDistance` |
+| Lattice dimension | `latticeDimension` |
+| Genealogy replay version and anchor fingerprint | `genealogyVersion`, `sorterPoolFingerprint` |
+| Pool counts and summary pool indices | `sorterPoolCount`, `sorterPoolIndex` |
+
+Summary CE lengths, stage lengths, scores and population counts retain their
+existing domain measures, including fractional means and standard deviations.
+Summary test identities use `Guid<sortableTestsId>`. F# callers supply measured
+literals or tag values at input boundaries; DTOs and parameter files keep their
+primitive representation. These compile-time tags preserve saved formats,
+deterministic identities and C# signatures. Lattice `Count` remains `bigint` so
+large tori do not overflow; this type is not supported by FSharp.UMX.
 
 `SorterPoolSet.tryGetPoolAt point snapshot` wraps the point's coordinates using
 the axis lengths and returns `Some pool` for an occupied site, or `None` for an
@@ -186,8 +208,8 @@ point is `ToroidalPoolSet.createSelected parallelOptions width height membersPer
 
 ## Toroidal migration evolution
 
-Choose the branch results function `sorter-sgd.toroidal.msuf4.simple` or
-`sorter-sgd.toroidal.msrs.simple`, matching the source models. Use
+Choose the branch results function `sorter-sgd.toroidal-standard.msuf4.simple` or
+`sorter-sgd.toroidal-standard.msrs.simple`, matching the source models. Use
 `sorter-pool.source` for setup and select a mapped `SorterPoolSet` and its exact
 `SortableTests`. The pool source can be the single result of
 `sorter-pool-set.toroidal-2d` or a saved evolution checkpoint. Only the latter
@@ -226,50 +248,119 @@ The library entry points are `StandardSgd.runObservedMigratingPoolsWithSnapshots
 and `StandardSgd.resumeObservedMigratingWithSnapshots`, taking
 `toroidalMigrationSettings` (`Interval` and `Count`) before the usual arguments.
 
-Both toroidal evolution functions now use **version 2**, recording every delivered
-export in `sorterPoolSet.MigrationLog`, independently of `TrackGenealogy`.
-Each `sorterPoolMigrationEvent` records the completed `Generation`, `SourcePoolId`,
-`DestinationPoolId`, `MemberId`, `AlreadyPresent` in the destination immediately
-before exchange, and `Retained` after destination survivor selection. Transfers
-are recorded before duplicate coalescing: two neighbors exporting the same member
-produce two events, and both report the survival of that logical member. Discarded
-copies and members later removed from all pools remain in the event history.
-Recording does not change ranking, mutation, selection, or random-number use.
+Both toroidal-standard evolution functions retain **version 2**. Delivered-copy
+event logging has been removed. Genealogy still tracks surviving members across
+pools. With `DistinctSorterHashes=true`, survivor uniqueness now spans the grid,
+as described below.
 
-A log covers `(BaseGeneration, snapshot.Generation]`. A present empty log means
-the interval was recorded and had no copies; `None` means no event history was
-recorded. Runtime event lists are newest first and share immutable tails between
-observations. Permanent snapshots retain the completed interval; subsequent
-evolution starts a new log at that boundary. Temporary checkpoints preserve the
-pending interval. Resume and extension therefore retain events without duplicates
-or gaps, including with genealogy disabled. Forking a new run or selecting a
-subset of source pools clears the old run's log.
+Snapshot **version 7** stores generation, test identity, pools, and optional
+toroidal lattice. Versions 2, 3, 5, 6, and unmapped version-4 snapshots remain
+readable; the obsolete extra field in version 6 is discarded when reading and
+omitted when re-encoding. Existing files are not rewritten during inspection.
 
-Snapshot **version 6** adds optional `MigrationLog` at MessagePack key 5.
-The log stores base generation at key 0 and chronological events at key 1;
-event keys 0–5 store generation, source pool, destination pool, member, prior
-presence, and retained outcome. Reads, writes, and streamed copies validate event
-ranges, ordering, uniqueness, pool identities, and toroidal adjacency. Version-5
-snapshots remain readable with `MigrationLog = None`. Earlier files are never
-silently assigned inferred events. Library continuation from a legacy snapshot
-starts coverage at that snapshot's generation.
+Pool summary sets now include optional lattice lengths and pool positions.
+Their saved per-pool statistics drive the **Pool lattice heat map** in the
+summary viewer: minimum or average CE length, stage length, or score. Related
+summary batches are combined by exact query and input identities, apart from
+sampled-generation keys. Select a saved generation or use previous/next,
+play/pause, and speed controls to traverse the saved sequence. **Color scale**
+defaults to **All generations (fixed)** for comparison over time. Choose
+**Selected generation** to spread the colors across that generation's pool
+values; the range and legend update on every playback frame. Switching scales
+preserves the selected generation and playback state.
 
-`FileInspection.loadPoolMigrationEvents path snapshot fromGeneration token`
-loads chronological actual events through the selected snapshot, following exact
-saved query/dependency identities across interval anchors. Missing anchors or
-unrecorded intervals produce an error rather than partial history. The lattice
-viewer loads its current interval immediately and can load earlier intervals,
-filter by migration generation, and inspect source/destination/outcome rows.
-Play/pause and previous/next controls traverse recorded migration generations in
-chronological order, skipping generations without copies. Playback updates the
-arrows and event rows every 750 ms at the default 1× speed. The speed selector
-offers 0.25× through 4× and changes the interval while playback is running.
-Playback pauses at the end or for manual inspection.
-Pool contents and network previews always describe the selected snapshot.
-To record new history from an existing version-1 migration branch, select the
-version-2 function and regenerate run parameter files (create a new project
-version first if sealed). Existing version-1 results remain inspectable but have
-no actual migration event log.
+Older summaries remain readable. When their exact source pool set is available,
+the viewer reads its lattice layout once per history load; heat-map values come
+entirely from summary rows. No population reevaluation or loading of every
+generation's snapshot is required. Summaries without a 2D layout retain the
+existing histogram viewer.
+
+## Toroidal scan evolution
+
+Use `sorter-sgd.toroidal-scan.msuf4.simple` or
+`sorter-sgd.toroidal-scan.msrs.simple` with `sorter-pool.source` setup and the
+source population's exact `SortableTests`. The source must map one pool to every
+point of a toroidal lattice. Any positive dimension and unequal axis lengths are
+supported. `SorterPoolCount` must match the source; `SorterCountPerPool` remains
+the capacity and must accommodate every starting member.
+
+`DwellTime` is a positive generation count, defaulting to 10. For a step starting
+after `g` completed generations, the active axis is
+`floor(g / DwellTime) mod dimension`. Thus a 3D run with dwell time 2 uses axes
+`0, 0, 1, 1, 2, 2, 0, 0, ...`. The cycle repeats every `dimension * DwellTime`
+generations. The implementation avoids multiplying these values when computing
+the phase, so large dwell times do not overflow.
+
+Each generation reads the entire starting population without modifying it.
+Every member breeds `SorterChildCount` children, which compete at the pool one
+step in the positive direction along the active axis, wrapping at the boundary.
+For example, on a 4 by 3 grid, axis zero sends `(3, 2)` to `(0, 2)`; axis one
+sends `(3, 2)` to `(3, 0)`. A singleton axis sends children back to the same pool.
+There is no separate local evolution or periodic migration phase.
+
+At each destination, incoming children are evaluated using the destination's CE
+limit. `ParentSorterFraction` admits the destination's existing members as parent
+candidates, and the usual cutoff adjustment, score, duplicate policy, and
+capacity choose survivors. Existing members advance their mutation cursors for
+the children they produced, regardless of where those children competed. All
+destinations update synchronously; a new child cannot breed again in the same
+generation. Pool identities and coordinates remain fixed.
+
+A branch starts at generation zero. Temporary/permanent checkpoints and run
+extensions continue the scan phase using the saved generation. Normal reporting,
+summary heat maps, and optional cross-pool genealogy are supported. The scan
+family has no `MigrationInterval`, `MigrationCount`, or initial pool-selection
+parameters. Its result contract starts at version 1; snapshot formats are shared
+with the existing evolution families.
+
+The implementation indexes coordinates once and retains neighbor indices only
+for the active axis, rebuilding those indices when the axis changes. It processes
+one destination's candidates at a time in mutation/evaluation batches of 128.
+Memory holds the old and new populations plus one pool's candidates, rather than
+all of the grid's mutants. Populations and saved genealogy still reside in memory.
+
+Library entry points are `StandardSgd.runObservedScanningPoolsWithSnapshots` and
+`StandardSgd.resumeObservedScanningWithSnapshots`, accepting
+`toroidalScanSettings` with `DwellTime: int<generation>` before the usual arguments.
+
+## Distinct hashes across a toroidal population
+
+For any evolution population with a lattice, `DistinctSorterHashes=true`
+retains at most one surviving member per evaluated `SequenceHash` across the
+**entire SorterPoolSet**. This includes both toroidal evolution families and
+pool-seeded evolution that retains a lattice. Without a lattice, the existing
+per-pool policy applies. `false` permits equal hashes in different pools.
+
+After ordinary local survivor selection, duplicates across pools are removed.
+The oldest birthday wins, followed by the lowest member ID and then the lowest
+pool ID. This extends the local oldest-representative policy and makes the
+outcome independent of array ordering and evaluation parallelism. A second pass
+after migration also removes duplicate copies; the representative may remain at
+only one destination, including the original pool. Hashes reflect each member's
+saved evaluation at its pool's CE limit. Equality is hash equality, including
+the existing possibility of a fingerprint collision.
+
+A new pool-seeded branch also removes duplicate seeds before saving generation
+zero and anchoring genealogy. Existing checkpoints are read unchanged so their
+ancestry anchors still match saved snapshots; the next completed generation
+uses global uniqueness. Historical files are not rewritten. The standalone
+round-robin lattice initializer has no `DistinctSorterHashes` parameter and
+continues assigning every source model once.
+
+Deduplication may reduce pool sizes to zero. Empty pools keep their IDs, lattice
+positions, and CE limits. They generate no children, but scan neighbors or
+migration can provide members later. Discarded local candidates are not retained
+for backfilling: holes are filled by later evolution. The extra storage is one
+representative per surviving hash, with linear passes over the population;
+whole-grid mutant storage is unnecessary.
+
+Snapshots, continuation, and cross-pool ancestry support empty lattice pools.
+Summary rows record `MemberCount=0`, empty success/failure histograms, and finite
+zero placeholders for undefined numeric statistics in the existing wire format.
+CSV/report output leaves those statistics blank. Heat maps show these pools in
+gray with an **Empty pool** label, and exclude them from both fixed and
+per-generation color scales. A frame containing only empty pools has no metric
+values. Non-lattice populations still require nonempty pools.
 
 ## Verification
 

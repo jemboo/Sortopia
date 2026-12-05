@@ -27,7 +27,7 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
 {
     private readonly DirectoryInfo temporary = Directory.CreateTempSubdirectory("Sortopia-execution-setup-values-");
 
-    private async Task<WorkspacePageViewModel> Generate(bool sgd = false, bool reporting = false, bool generateFiles = true, int generations = 0, int snapshotInterval = 100, int tempSnapshotInterval = 10)
+    private async Task<WorkspacePageViewModel> Generate(bool sgd = false, bool reporting = false, bool generateFiles = true, int generations = 0, int snapshotInterval = 100, int tempSnapshotInterval = 10, bool retainParents = true)
     {
         var root = Directory.CreateDirectory(Path.Combine(temporary.FullName, "Workspace")).FullName;
         var settings = new WorkspaceFolderSettings(Path.Combine(temporary.FullName, "settings.txt")); settings.Save(root);
@@ -43,7 +43,7 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
         {
             module.SetupParameterDefaults.Single(row => row.Key == "ChannelCount").Value.Text = "8";
             var values = new Dictionary<string, string> {
-                ["SorterPoolCount"] = "1", ["SorterCountPerPool"] = "1", ["ParentSorterFraction"] = "1",
+                ["SorterPoolCount"] = "1", ["SorterCountPerPool"] = "1", ["ParentSorterFraction"] = retainParents ? "1" : "0",
                 ["InitialSorterModelCount"] = "1",
                 ["InitialSorterSelection"] = "Random(rng=SplitMix64, seed=0)",
                 ["TrackGenealogy"] = "true",
@@ -87,7 +87,9 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
     [Fact]
     public async Task Evolution_histograms_combine_the_selected_invocations_published_history_and_return_to_results()
     {
-        var workspace = await Generate(sgd: true, generations: 10, snapshotInterval: 5, tempSnapshotInterval: 2);
+        // Ancestry navigation needs a descendant, not a seed that happened to
+        // survive every generation. Force children to replace the parents.
+        var workspace = await Generate(sgd: true, generations: 10, snapshotInterval: 5, tempSnapshotInterval: 2, retainParents: false);
         using var shell = new MainWindowViewModel(_ => null, new WorkspaceFolderSettings(Path.Combine(temporary.FullName, "settings.txt")));
         try
         {
@@ -171,6 +173,8 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
             snapshotInspector = Assert.IsType<FileInspectorPageViewModel>(shell.CurrentPage);
             Assert.Equal(RunOutputFiles.snapshotPath(project, row.Parameters!, 10), snapshotInspector.Selected!.FullPath);
             await snapshotInspector.SnapshotMembers!.LoadAsync();
+            await snapshotInspector.SnapshotMembers.PendingAncestors;
+            Assert.True(snapshotInspector.SnapshotMembers.HasAncestors);
             await snapshotInspector.SnapshotMembers.LoadAncestorsAsync();
             Assert.Empty(snapshotInspector.SnapshotMembers.Error);
             Assert.NotEmpty(snapshotInspector.SnapshotMembers.Lineage);
@@ -194,9 +198,9 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
             await history.RefreshAsync();
             Assert.Equal(Enumerable.Range(0, 11), history.BinMovie!.Generations);
             Assert.DoesNotContain("missing", history.Description);
-            // Individual source files remain inspectable independently of the combined history.
+            // Opening a summary file also discovers its matching history without run metadata.
             await history.OpenReferenceAsync(history.References[1]);
-            Assert.Equal(Enumerable.Range(1, 5), history.BinMovie!.Generations);
+            Assert.Equal(Enumerable.Range(0, 11), history.BinMovie!.Generations);
             history.ReturnCommand.Execute(null);
             var latest = store.GetPath(summaries.Last().Item2.Reference);
             File.WriteAllBytes(latest, [0xc1]);

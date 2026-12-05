@@ -1,5 +1,7 @@
 namespace Sortopia.Functions
 
+open FSharp.UMX
+
 open System
 open Sortopia.Runs
 open Sortopia.Evaluation
@@ -52,7 +54,7 @@ module ToroidalPoolFunctions =
 
     let toroidal2d =
         definition parameters support (fun options values models tests ->
-            ToroidalPoolSet.create options (required widthKey values) (required heightKey values) models tests)
+            ToroidalPoolSet.create options (required widthKey values |> UMX.tag) (required heightKey values |> UMX.tag) models tests)
         |> FunctionDefinition.describe (
             "Create a generation-zero SorterPoolSet on a rectangular 2D torus from copied SorterModelSet and SortableTests inputs. " +
             "SorterPoolLatticeWidth and SorterPoolLatticeHeight set the axis lengths. Each site has one pool; x advances first. " +
@@ -83,8 +85,8 @@ module ToroidalPoolFunctions =
                 Guidance = fun _ _ ->
                     "Select width * height * SorterCountPerPool source models using InitialSorterSelection. Assign each selected model once, round-robin in selection order; Best uses rank order." }
         definition selectedParameters selectedSupport (fun options values models tests ->
-            ToroidalPoolSet.createSelected options (required widthKey values) (required heightKey values)
-                (required countKey values) (required selectionKey values) models tests)
+            ToroidalPoolSet.createSelected options (required widthKey values |> UMX.tag) (required heightKey values |> UMX.tag)
+                (required countKey values |> UMX.tag) (required selectionKey values) models tests)
         |> FunctionDefinition.describe (
             "Create a generation-zero 2D toroidal pool set with exactly SorterCountPerPool members at each site. " +
             "Select the required number of source models using InitialSorterSelection (Best or seeded Random), " +

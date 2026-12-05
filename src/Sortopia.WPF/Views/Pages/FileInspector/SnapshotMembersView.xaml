@@ -51,6 +51,7 @@
                AutomationProperties.Name="Snapshot pool members">
       <DataGrid.Columns>
        <DataGridTextColumn Header="#" Binding="{Binding Number}" Width="40" />
+       <DataGridTextColumn Header="Pool" Binding="{Binding PoolNumber}" Width="55" />
        <DataGridTextColumn Header="Member" Binding="{Binding ShortId}" Width="90" />
        <DataGridTextColumn Header="Born" Binding="{Binding Born}" Width="60" />
        <DataGridTextColumn Header="CEs" Binding="{Binding CeCount}" Width="60" />
@@ -61,7 +62,7 @@
      </DataGrid>
      </Grid>
     </TabItem>
-    <TabItem Header="Ancestors" ToolTip="{Binding AncestryStatus}">
+    <TabItem x:Name="AncestorsTab" Header="Ancestors" IsEnabled="{Binding HasAncestors}" ToolTip="{Binding AncestryStatus}" ToolTipService.ShowOnDisabled="True">
      <Grid>
       <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
       <DockPanel Margin="0,0,0,4" Visibility="{Binding HasAncestorFilter, Converter={StaticResource VisibleWhen}}">
@@ -89,31 +90,27 @@
                   ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="{StaticResource Workspace.StrokeSubtle}" Cursor="SizeWE"
                   ToolTip="Drag to resize the members or ancestors list and the plot" AutomationProperties.Name="Resize snapshot list and plot" />
     <Grid x:Name="MemberPlotPane" Grid.Column="2">
-     <!-- Reserve the same caption space for both tabs so the lattice does not resize or move. -->
      <Grid.RowDefinitions><RowDefinition Height="40" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
      <Grid Margin="0,0,0,8">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
       <Grid Margin="0,0,8,0" VerticalAlignment="Center">
        <TextBlock Text="{Binding PlotTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding PlotTitle}">
-        <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding HasLattice}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
        </TextBlock>
-       <CheckBox x:Name="LatticeToggle" Content="2D lattice" Foreground="{StaticResource Workspace.TextPrimary}" IsChecked="{Binding ShowLattice}" Visibility="{Binding HasLattice, Converter={StaticResource VisibleWhen}}" ToolTip="Switch between pool lattice and member metrics" AutomationProperties.Name="Show 2D pool lattice" />
       </Grid>
-      <ComboBox x:Name="PoolSelector" Grid.Column="1" ItemsSource="{Binding Pools}" SelectedItem="{Binding SelectedPool}" DisplayMemberPath="Label"
-                AutomationProperties.Name="Snapshot pool" Width="160" MinHeight="32" FontSize="12" Padding="8,3" />
+      <ComboBox x:Name="PoolSelector" Grid.Column="1" ItemsSource="{Binding PoolChoices}" SelectedItem="{Binding SelectedPool}" DisplayMemberPath="Label"
+                VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True"
+                AutomationProperties.Name="Snapshot pool" Width="190" MinHeight="32" FontSize="12" Padding="8,3">
+       <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
+      </ComboBox>
      </Grid>
      <Border Grid.Row="1" Background="{StaticResource Workspace.SurfaceRaised}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="4">
-      <Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding ShowLattice}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></Border.Style>
       <controls:EvolutionPlot x:Name="MembersPlot" Visits="{Binding Plot}" AllBufferBounds="{Binding PlotBounds}" SelectedPosition="{Binding SelectedPlotPosition}"
                               SelectPointCommand="{Binding SelectPlotPointCommand}" ShowCurrent="False"
                               EmptyMessage="{Binding PlotEmptyMessage}"
                               AutomationProperties.Name="Snapshot members or ancestors, evaluated CE count horizontally and stage count vertically" />
      </Border>
      <TextBlock x:Name="PlotCaption" Grid.Row="2" Text="{Binding PlotSelection}" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding PlotSelection}" Margin="0,4,0,0">
-      <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding ShowLattice}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
      </TextBlock>
-     <local:ToroidalLatticeView x:Name="PoolLatticeView" Grid.Row="1" Grid.RowSpan="2" DataContext="{Binding Lattice}"
-        Visibility="{Binding DataContext.ShowLattice, RelativeSource={RelativeSource AncestorType=local:SnapshotMembersView}, Converter={StaticResource VisibleWhen}}" />
     </Grid>
    </Grid>
    <GridSplitter x:Name="SnapshotDivider" Grid.Row="1" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Center"

@@ -3,7 +3,7 @@ using Sortopia.WPF.ViewModels.Shared.Controls;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
-internal sealed record SummaryHistorySource(string ProjectFolder, IReadOnlyList<string> Paths);
+internal sealed record SummaryHistorySource(string ProjectFolder, IReadOnlyList<string> Paths, bool IncludeNewSummaries = false);
 
 public sealed partial class FileInspectorPageViewModel
 {
@@ -29,6 +29,7 @@ public sealed partial class FileInspectorPageViewModel
         ResetHistoryWatcher();
         postHistoryUpdate = null;
         BinMovie?.Pause();
+        Lattice?.Pause();
     }
 
     private void ResetHistoryWatcher()
@@ -67,7 +68,8 @@ public sealed partial class FileInspectorPageViewModel
             var version = historyWatchVersion;
             void Published(string? path) => post(() =>
             {
-                if (version != historyWatchVersion || path is not null && !historyPaths.Contains(path)) return;
+                if (version != historyWatchVersion || path is not null && !historyPaths.Contains(path)
+                    && !(historySource?.IncludeNewSummaries == true && Path.GetFileName(Path.GetDirectoryName(path)) == "SorterPoolSummarySet")) return;
                 historyRefreshPending = true;
                 ScheduleHistoryRefresh();
             });
@@ -129,6 +131,9 @@ public sealed partial class FileInspectorPageViewModel
                 if (report.PoolSummary is null) BinMovie = null;
                 else if (BinMovie is { } movie) movie.UpdateSummary(report.PoolSummary);
                 else BinMovie = new SorterBinMovieViewModel(report.PoolSummary);
+                if (report.PoolSummary?.Lattice?.Value.Lengths.Length != 2) Lattice = null;
+                else if (Lattice is { } lattice) lattice.UpdateSummary(report.PoolSummary);
+                else Lattice = new(report.PoolSummary);
                 if (request.IsCancellationRequested || version != historyWatchVersion) return;
                 Kind = report.Kind; Description = report.Description; Details = report.Details; References = report.References;
                 Error = "";

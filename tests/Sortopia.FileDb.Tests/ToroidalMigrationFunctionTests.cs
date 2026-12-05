@@ -14,7 +14,7 @@ namespace Sortopia.FileDb.Tests;
 
 public sealed partial class PreparedExecutionTests
 {
-    private (string Folder, string Path) MigrationBranch(bool msrs)
+    private (string Folder, string Path) ToroidalBranch(bool msrs, bool scan)
     {
         var (world, original) = SgdWorkspace(msrs: msrs, sourceCount: 8);
         var originalRun = original.ResolvedRuns()[0];
@@ -38,14 +38,17 @@ public sealed partial class PreparedExecutionTests
             new(testsType, testsProject.Definition.id, ["PrefixLibId"])], [
             ParameterBinding.create(ParamKeys.sorterPoolLatticeWidthKey, 2), ParameterBinding.create(ParamKeys.sorterPoolLatticeHeightKey, 2),
             Bind("PrefixLibId", prefix, parameterValueType.PrefixLibId)]);
-        var name = msrs ? ResultsFunctionNames.toroidalMsrsSimpleSgd : ResultsFunctionNames.toroidalMsuf4SimpleSgd;
+        var name = scan
+            ? (msrs ? ResultsFunctionNames.toroidalScanMsrsSimpleSgd : ResultsFunctionNames.toroidalScanMsuf4SimpleSgd)
+            : (msrs ? ResultsFunctionNames.toroidalStandardMsrsSimpleSgd : ResultsFunctionNames.toroidalStandardMsuf4SimpleSgd);
         var defaults = SgdParameters.Where(binding => binding.KeyName is not ("InitialSorterSelection" or "InitialSorterModelCount")
                 && (!msrs || binding.KeyName != "SeedModificationRate"))
             .Select(binding => binding.KeyName switch {
                 "SorterPoolCount" => ParameterBinding.create(ParamKeys.sorterPoolCountKey, 4),
                 "ParentSorterFraction" => ParameterBinding.create(ParamKeys.parentSorterFractionKey, 0.0),
                 _ => binding })
-            .Concat([ParameterBinding.create(ParamKeys.migrationIntervalKey, 1), ParameterBinding.create(ParamKeys.migrationCountKey, 1)]).ToArray();
+            .Concat(scan ? [ParameterBinding.create(ParamKeys.dwellTimeKey, 2)]
+                : new[] { ParameterBinding.create(ParamKeys.migrationIntervalKey, 1), ParameterBinding.create(ParamKeys.migrationCountKey, 1) }).ToArray();
         var consumer = Project("Migration", new("Migration", Results(name, defaults), FSharpOption<setupConfig>.Some(setup)));
         var run = RunDto.fromDomain(consumer.ResolvedRuns()[0]);
         run.sgd = FSharpOption<sgdRunConfig>.Some(new(2, 2, FSharpOption<int>.Some(1)));
@@ -62,8 +65,11 @@ public sealed partial class PreparedExecutionTests
     [InlineData(false)]
     [InlineData(true)]
     public void Toroidal_migration_branches_resume_extend_and_reconstruct_lineage(bool msrs)
+        => CheckToroidalBranch(msrs, scan: false);
+
+    private void CheckToroidalBranch(bool msrs, bool scan)
     {
-        var branch = MigrationBranch(msrs);
+        var branch = ToroidalBranch(msrs, scan);
         var folder = Isolate(branch.Folder);
         var path = Path.Combine(folder, "runParameters", Path.GetFileName(branch.Path));
         var item = RunParameterFiles.loadFile(path);
@@ -94,18 +100,18 @@ public sealed partial class PreparedExecutionTests
                 File.ReadAllBytes(new SortopiaFileDb(folder, item.ProjectId).GetPath(key.Reference)));
         var initial = RunOutputFiles.loadSnapshot(folder, item, 0, Token);
         var final = RunOutputFiles.loadSnapshot(folder, item, 6, Token);
+        foreach (var snapshot in new[] { initial, final })
+        {
+            var hashes = snapshot.Pools.SelectMany(pool => pool.Members).Select(member => Sortopia.Evaluation.SorterEval.getSequenceHash(member.Evaluation)).ToArray();
+            Assert.Equal(hashes.Length, hashes.Distinct().Count());
+        }
         Assert.Equal(initial.Lattice, final.Lattice);
         var snapshotPath = RunOutputFiles.snapshotPath(folder, item, 6);
-        Assert.NotNull(initial.MigrationLog);
-        Assert.Empty(initial.MigrationLog.Value.Events);
-        Assert.Equal(4, final.MigrationLog.Value.BaseGeneration);
-        Assert.Equal(16, final.MigrationLog.Value.Events.Length);
-        var events = FileInspection.loadPoolMigrationEvents(snapshotPath, final, 0, Token);
-        Assert.Equal(48, events.Length);
-        Assert.Equal(Enumerable.Range(1, 6), events.Select(e => e.Generation).Distinct());
-        Assert.All(events.GroupBy(e => e.Generation), group => Assert.Equal(8, group.Count()));
-        Assert.Equal(events, FileInspection.loadPoolMigrationEvents(RunOutputFiles.snapshotPath(baseline, item, 6),
-            RunOutputFiles.loadSnapshot(baseline, item, 6, Token), 0, Token));
+        var history = RunOutputFiles.loadSummaryHistory(folder, item, Token).Value;
+        Assert.Equal(initial.Lattice, history.Summary.Lattice);
+        var fromSummary = FileInspection.loadPoolSummaryHistory(history.Files[0].Item2, Token);
+        Assert.Equal(Enumerable.Range(0, 7), fromSummary.Summary.Rows.Select(row => row.Generation).Distinct());
+        Assert.Equal(initial.Lattice, fromSummary.Summary.Lattice);
         for (var poolIndex = 0; poolIndex < final.Pools.Length; poolIndex++)
         {
             Assert.Equal(2, final.Pools[poolIndex].Genealogy.Value.Version);
@@ -125,7 +131,7 @@ public sealed partial class PreparedExecutionTests
     [InlineData(true)]
     public void Toroidal_migration_catalog_has_configurable_defaults_and_no_pool_subselection(bool msrs)
     {
-        var name = msrs ? ResultsFunctionNames.toroidalMsrsSimpleSgd : ResultsFunctionNames.toroidalMsuf4SimpleSgd;
+        var name = msrs ? ResultsFunctionNames.toroidalStandardMsrsSimpleSgd : ResultsFunctionNames.toroidalStandardMsuf4SimpleSgd;
         var definition = ResultsFunctionCatalog.require(name);
         Assert.Equal("2", definition.Version);
         Assert.True(definition.SupportsEvolutionReporting);

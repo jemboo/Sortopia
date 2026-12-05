@@ -72,13 +72,13 @@ module SortableBoolArray =
             (p: Sortopia.Permutations.latticePoint) 
             (maxValue: int<latticeDistance>) : sortableBoolArray =
     
-        let dim = p.Dimension
+        let dim = int p.Dimension
         let mVal = %maxValue
         let totalWidth = dim * mVal
         let result = Array.zeroCreate<bool> totalWidth
     
         for i = 0 to dim - 1 do
-            let x = p.Coords.[i]
+            let x = int p.Coords.[i]
             let offset = i * mVal
             for j = 0 to mVal - 1 do
                 if (mVal - 1 - j) < x then

@@ -101,4 +101,4 @@ module InitialPoolSelection =
     let selectSet selection count (source: sorterPoolSet) =
         let pools = select selection count source
         { source with Pools = pools
-                      Lattice = source.Lattice |> Option.map (SorterPoolLattice.restrict (pools |> Seq.map _.Id)); MigrationLog = None }
+                      Lattice = source.Lattice |> Option.map (SorterPoolLattice.restrict (pools |> Seq.map _.Id)) }

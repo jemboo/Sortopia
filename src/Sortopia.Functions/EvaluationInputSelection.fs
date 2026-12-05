@@ -1,5 +1,7 @@
 namespace Sortopia.Functions
 
+open FSharp.UMX
+
 open Sortopia.Runs
 open Sortopia.Models.Sorting
 open Sortopia.Evaluation
@@ -52,7 +54,7 @@ module internal EvaluationInputSelection =
             let tests = tests () |> StandardSgd.prepareTests host.CancellationToken
             StandardSgd.evaluateModels
                 (EvaluationScheduling.options host.EvaluationParallelism host.EvaluationBudget host.CancellationToken)
-                tests (int models.RawCeLength) candidates
+                tests (int models.RawCeLength |> UMX.tag) candidates
         let selected, _ = InitialSorterSelection.select (required ParamKeys.initialSorterSelectionKey p)
                             (required ParamKeys.initialSorterModelCountKey p) models evaluate
         host.CancellationToken.ThrowIfCancellationRequested()

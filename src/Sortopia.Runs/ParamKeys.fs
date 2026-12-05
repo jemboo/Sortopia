@@ -108,6 +108,7 @@ module ParamKeys =
     let mutationModKey = ParamKey.integer "MutationMod"
     let migrationIntervalKey = ParamKey.integer "MigrationInterval"
     let migrationCountKey = ParamKey.integer "MigrationCount"
+    let dwellTimeKey = ParamKey.integer "DwellTime"
     let mutationRateKey = ParamKey.floating "MutationRate"
     let mutatorParamsKey = ParamKey.text "MutatorParams"
     let mutatorVariantKey = ParamKey.text "MutatorVariantKey"
@@ -214,6 +215,7 @@ module ParamKeys =
         ParamKey.describe mutationModKey
         ParamKey.describe migrationIntervalKey
         ParamKey.describe migrationCountKey
+        ParamKey.describe dwellTimeKey
         ParamKey.describe mutationRateKey
         ParamKey.describe mutatorParamsKey
         ParamKey.describe mutatorVariantKey

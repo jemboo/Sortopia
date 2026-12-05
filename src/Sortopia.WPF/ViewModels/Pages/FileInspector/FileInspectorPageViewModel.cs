@@ -17,6 +17,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
     private IReadOnlyList<InspectorReference> references = [];
     private InspectorFile? selected;
     private SorterBinMovieViewModel? binMovie;
+    private ToroidalLatticeViewModel? lattice;
     private SnapshotMembersViewModel? snapshotMembers;
     private int offset;
     private string appliedFilter = "";
@@ -85,6 +86,16 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
         }
     }
     public bool HasBinMovie => BinMovie is not null;
+    public ToroidalLatticeViewModel? Lattice
+    {
+        get => lattice;
+        private set
+        {
+            lattice?.Dispose();
+            if (SetProperty(ref lattice, value)) OnPropertyChanged(nameof(HasLattice));
+        }
+    }
+    public bool HasLattice => Lattice is not null;
     public SnapshotMembersViewModel? SnapshotMembers
     {
         get => snapshotMembers;
@@ -205,6 +216,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
         inspectionCancellation = request;
         OnPropertyChanged(nameof(IsInspecting));
         BinMovie = null;
+        Lattice = null;
         SnapshotMembers = null;
         ShowFileDetails = true;
         Details = []; References = []; Metadata = []; Error = "";
@@ -225,6 +237,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
             Kind = report.Kind; Description = report.Description; Details = report.Details; References = report.References; Error = report.Error;
             ShowFileDetails = !report.SummaryOnly;
             if (report.PoolSummary is not null) BinMovie = new SorterBinMovieViewModel(report.PoolSummary);
+            if (report.PoolSummary?.Lattice?.Value.Lengths.Length == 2) Lattice = new(report.PoolSummary);
             if (report.PoolSnapshot) SnapshotMembers = new(root, file.FullPath);
             SetHistorySource(file, report.HistorySource);
             if (!file.IsDirectory && Path.GetExtension(file.FullPath).Equals(".msgpack", StringComparison.OrdinalIgnoreCase))
@@ -275,6 +288,6 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
         foreach (var command in new[] { RefreshCommand, UpCommand, RootCommand, OpenFolderCommand, NextCommand, PreviousCommand, FilterCommand })
             command?.RaiseCanExecuteChanged();
     }
-    public void Cancel() { StopHistoryMonitoring(); browseCancellation?.Cancel(); inspectionCancellation?.Cancel(); BinMovie?.Pause(); SnapshotMembers?.Cancel(); }
-    public void Dispose() { Cancel(); BinMovie = null; SnapshotMembers = null; }
+    public void Cancel() { StopHistoryMonitoring(); browseCancellation?.Cancel(); inspectionCancellation?.Cancel(); BinMovie?.Pause(); Lattice?.Pause(); SnapshotMembers?.Cancel(); }
+    public void Dispose() { Cancel(); BinMovie = null; Lattice = null; SnapshotMembers = null; }
 }

@@ -92,9 +92,8 @@ SGD continues to use replay version 1 and its original per-pool anchors. The fla
 birth table and DTO field layout are unchanged.
 
 The genealogy DTO keys introduced in snapshot version 3 remain unchanged in
-version 6, which includes an optional [toroidal pool lattice](evaluation.md#optional-pool-lattice)
-and a separate [actual migration event log](evaluation.md#toroidal-migration-evolution).
-Migration records do not add births or change genealogy replay. Saving validates and
+version 7, which includes an optional [toroidal pool lattice](evaluation.md#optional-pool-lattice).
+Removing delivered-copy logs does not change genealogy replay. Saving validates and
 flattens the reachable histories into the same sorted roots and deduplicated,
 parent-before-child birth table. IDs are regenerated from the root, original
 mutator ID, and mutation indices. Loading rebuilds shared tails and releases the
@@ -116,14 +115,23 @@ Choose **Load snapshot members**, select a pool and member, then choose **View
 ancestors**. The Ancestors tab lists the path from the previous snapshot through
 the selected survivor, oldest first. Selecting a row shows that member's model
 network, full member and parent IDs, model ID, mutation mod, and birth mutation
-index. The Members tab also shows the snapshot's saved evaluation metrics.
+index. Member evaluations are recomputed using the snapshot's exact saved test inputs.
+
+The pool selector also offers **All pools** to plot and list every member in the
+snapshot. Selecting a graph position filters the list by evaluated CE and stage
+counts. The **Pool** column identifies each member's source pool; copies of a
+member in different pools remain separate entries. Selecting an entry opens its
+network and uses that pool for ancestry reconstruction. The viewer remembers the
+chosen scope and member, including which pool contains a copied member.
 
 Only the selected lineage is reconstructed. Loading and replay run in the
 background and can be cancelled. Saved query values recreate the original mutator,
 and the stored dependency identity locates the previous snapshot; current workspace
 settings, run definitions, and setup payloads are not needed. The viewer never
 writes snapshot files. Generation zero and older files without genealogy remain
-browsable, with an explanation when ancestry is unavailable. A missing or damaged
+browsable. The **Ancestors** tab and ancestry buttons are disabled for initial
+snapshots, members without parents, and files without genealogy. A saved Ancestors
+tab preference falls back to Members when ancestry is unavailable. A missing or damaged
 previous snapshot produces an error rather than a partial ancestry.
 
 Network previews show at most 1,024 comparators, with a label when truncated;

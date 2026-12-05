@@ -45,7 +45,7 @@ module internal ParameterDefaults =
                 | "RngType" -> Some "SplitMix64"
                 | "SorterEvalType" -> Some "V1"
                 | "CollectSortableTests" -> Some "false"
-                | "MigrationInterval" -> Some "10"
+                | "MigrationInterval" | "DwellTime" -> Some "10"
                 | "MigrationCount" -> Some "1"
                 | "SorterPoolLatticeWidth" | "SorterPoolLatticeHeight" -> Some "2"
                 | "MergeSuffixType" -> Some "NoSuffix"

@@ -60,52 +60,19 @@ type sorterPoolLatticeDto = {
 }
 
 [<MessagePackObject>]
-type sorterPoolMigrationEventDto = {
-    [<Key(0)>] Generation: int
-    [<Key(1)>] SourcePoolId: Guid
-    [<Key(2)>] DestinationPoolId: Guid
-    [<Key(3)>] MemberId: Guid
-    [<Key(4)>] AlreadyPresent: bool
-    [<Key(5)>] Retained: bool
-}
-
-[<MessagePackObject>]
-type sorterPoolMigrationLogDto = {
-    [<Key(0)>] BaseGeneration: int
-    [<Key(1)>] Events: sorterPoolMigrationEventDto array
-}
-
-[<MessagePackObject>]
 type sorterPoolSetDto = {
     [<Key(0)>] Version: int
     [<Key(1)>] Generation: int
     [<Key(2)>] TestsId: Guid
     [<Key(3)>] Pools: sorterPoolDto array
     [<Key(4)>] Lattice: sorterPoolLatticeDto option
-    [<Key(5)>] MigrationLog: sorterPoolMigrationLogDto option
 }
-
-module SorterPoolMigrationLogDto =
-    let fromDomain (value: sorterPoolMigrationLog) : sorterPoolMigrationLogDto =
-        { BaseGeneration = value.BaseGeneration
-          Events = value.Events |> List.rev |> List.map (fun event -> {
-              Generation = event.Generation; SourcePoolId = %event.SourcePoolId; DestinationPoolId = %event.DestinationPoolId
-              MemberId = %event.MemberId; AlreadyPresent = event.AlreadyPresent; Retained = event.Retained }) |> List.toArray }
-
-    let toDomain (dto: sorterPoolMigrationLogDto) : sorterPoolMigrationLog =
-        if isNull (box dto) || isNull dto.Events || dto.Events |> Array.exists (box >> isNull) then
-            invalidArg "dto" "Invalid recorded migration payload."
-        { BaseGeneration = dto.BaseGeneration
-          Events = dto.Events |> Array.map (fun event -> {
-              sorterPoolMigrationEvent.Generation = event.Generation; SourcePoolId = UMX.tag event.SourcePoolId
-              DestinationPoolId = UMX.tag event.DestinationPoolId; MemberId = UMX.tag event.MemberId
-              AlreadyPresent = event.AlreadyPresent; Retained = event.Retained }) |> Array.rev |> Array.toList }
 
 module SorterPoolLatticeDto =
     let fromDomain (value: sorterPoolLattice) : sorterPoolLatticeDto =
-        { Dimension = int value.Dimension; Lengths = Array.copy value.Lengths
+        { Dimension = int value.Dimension; Lengths = value.Lengths |> Array.map int
           Positions = value.Positions |> Map.toArray |> Array.map (fun (id, point) ->
-              { PoolId = %id; Coordinates = Array.copy point.Coords }) }
+              { PoolId = %id; Coordinates = point.Coords |> Array.map int }) }
 
     let toDomain (dto: sorterPoolLatticeDto) : sorterPoolLattice =
         if isNull (box dto) || isNull dto.Positions || isNull dto.Lengths || dto.Dimension <> dto.Lengths.Length then
@@ -114,8 +81,8 @@ module SorterPoolLatticeDto =
         let positions = dto.Positions |> Array.map (fun position ->
             if isNull (box position) || isNull position.Coordinates || not (ids.Add position.PoolId) then
                 invalidArg "dto" "Invalid or duplicate pool lattice identity."
-            UMX.tag position.PoolId, latticePoint.create position.Coordinates) |> Map.ofArray
-        { sorterPoolLattice.Lengths = Array.copy dto.Lengths; Positions = positions }
+            UMX.tag position.PoolId, latticePoint.create (position.Coordinates |> Array.map UMX.tag)) |> Map.ofArray
+        { sorterPoolLattice.Lengths = dto.Lengths |> Array.map UMX.tag; Positions = positions }
         |> SorterPoolLattice.validate (positions |> Map.keys)
 
     let fromSnapshot version lattice =
@@ -126,49 +93,47 @@ module SorterPoolLatticeDto =
 
 module SorterPoolSetDto =
     let private genealogyFromDomain (roots: Guid<sorterPoolMemberId> array, births: sorterPoolBirth array) (value: sorterPoolGenealogy) : sorterPoolGenealogyDto =
-        { Version = value.Version; BaseGeneration = value.BaseGeneration; BaseFingerprint = value.BaseFingerprint
-          MutatorId = %value.MutatorId; MutationMod = value.MutationMod; Roots = roots |> Array.map UMX.untag
+        { Version = int value.Version; BaseGeneration = int value.BaseGeneration; BaseFingerprint = %value.BaseFingerprint
+          MutatorId = %value.MutatorId; MutationMod = int value.MutationMod; Roots = roots |> Array.map UMX.untag
           Births = births |> Array.map (fun birth -> {
-              Id = %birth.Id; ParentId = %birth.ParentId; BirthMutationIndex = birth.BirthMutationIndex; Birthday = birth.Birthday }) }
+              Id = %birth.Id; ParentId = %birth.ParentId; BirthMutationIndex = int birth.BirthMutationIndex; Birthday = int birth.Birthday }) }
 
     let private genealogyToDomain (value: sorterPoolGenealogyDto) : sorterPoolGenealogy =
         if isNull (box value) || isNull value.Roots || isNull value.Births then
             invalidArg "dto" "Invalid survivor genealogy payload."
-        { Version = value.Version; BaseGeneration = value.BaseGeneration; BaseFingerprint = value.BaseFingerprint
-          MutatorId = UMX.tag value.MutatorId; MutationMod = value.MutationMod }
+        { Version = UMX.tag value.Version; BaseGeneration = UMX.tag value.BaseGeneration; BaseFingerprint = UMX.tag value.BaseFingerprint
+          MutatorId = UMX.tag value.MutatorId; MutationMod = UMX.tag value.MutationMod }
 
     let fromDomain (value: sorterPoolSet) : sorterPoolSetDto =
         let histories = SorterPoolSet.flatten value
         let value = SorterPoolSet.toV1 value
-        { Version = 6; Generation = value.Generation; TestsId = %value.TestsId
+        { Version = 7; Generation = int value.Generation; TestsId = %value.TestsId
           Lattice = value.Lattice |> Option.map SorterPoolLatticeDto.fromDomain
-          MigrationLog = value.MigrationLog |> Option.map SorterPoolMigrationLogDto.fromDomain
           Pools = value.Pools |> Array.mapi (fun index pool -> {
-              Id = %pool.Id; RawCeLength = pool.RawCeLength
+              Id = %pool.Id; RawCeLength = int pool.RawCeLength
               Genealogy = pool.Genealogy |> Option.map (fun genealogy -> genealogyFromDomain histories[index].Value genealogy)
               Members = pool.Members |> Array.map (fun m -> {
-                  Id = %m.Id; Model = SorterModelDto.fromDomain m.Model; MutationIndex = m.MutationIndex
-                  MutationMod = m.MutationMod; Birthday = m.Birthday; ParentId = m.ParentId |> Option.map UMX.untag; Evaluation = SorterEvalDto.fromDomain m.Evaluation }) }) }
+                  Id = %m.Id; Model = SorterModelDto.fromDomain m.Model; MutationIndex = int m.MutationIndex
+                  MutationMod = int m.MutationMod; Birthday = int m.Birthday; ParentId = m.ParentId |> Option.map UMX.untag; Evaluation = SorterEvalDto.fromDomain m.Evaluation }) }) }
 
     let toDomain (dto: sorterPoolSetDto) : sorterPoolSet =
-        if isNull (box dto) || dto.Version < 2 || dto.Version > 6 || isNull dto.Pools then
+        if isNull (box dto) || dto.Version < 2 || dto.Version > 7 || isNull dto.Pools then
             invalidArg "dto" "Unsupported or invalid SGD pool payload."
-        { Generation = dto.Generation; TestsId = UMX.tag dto.TestsId
+        { Generation = UMX.tag dto.Generation; TestsId = UMX.tag dto.TestsId
           Lattice = SorterPoolLatticeDto.fromSnapshot dto.Version dto.Lattice
-          MigrationLog = if dto.Version < 6 then None else dto.MigrationLog |> Option.map SorterPoolMigrationLogDto.toDomain
           Pools = dto.Pools |> Array.map (fun pool ->
             let restored: sorterPool = {
-              Id = UMX.tag pool.Id; RawCeLength = pool.RawCeLength
+              Id = UMX.tag pool.Id; RawCeLength = UMX.tag pool.RawCeLength
               Genealogy = if dto.Version = 2 then None else pool.Genealogy |> Option.map genealogyToDomain
               Members = pool.Members |> Array.map (fun m -> {
-                  Id = UMX.tag m.Id; Model = SorterModelDto.toDomain m.Model; MutationIndex = m.MutationIndex
-                  MutationMod = m.MutationMod; Birthday = m.Birthday; ParentId = m.ParentId |> Option.map UMX.tag; Evaluation = SorterEvalDto.toDomain m.Evaluation
+                  Id = UMX.tag m.Id; Model = SorterModelDto.toDomain m.Model; MutationIndex = UMX.tag m.MutationIndex
+                  MutationMod = UMX.tag m.MutationMod; Birthday = UMX.tag m.Birthday; ParentId = m.ParentId |> Option.map UMX.tag; Evaluation = SorterEvalDto.toDomain m.Evaluation
                   History = SorterPoolHistory.empty }) }
             match restored.Genealogy with
             | None -> restored
             | Some _ ->
                 let genealogy = pool.Genealogy.Value
                 SorterPoolGenealogy.restore (genealogy.Roots |> Array.map UMX.tag)
-                    (genealogy.Births |> Array.map (fun b -> { sorterPoolBirth.Id = UMX.tag b.Id; ParentId = UMX.tag b.ParentId; Birthday = b.Birthday; BirthMutationIndex = b.BirthMutationIndex })) restored) }
+                    (genealogy.Births |> Array.map (fun b -> { sorterPoolBirth.Id = UMX.tag b.Id; ParentId = UMX.tag b.ParentId; Birthday = UMX.tag b.Birthday; BirthMutationIndex = UMX.tag b.BirthMutationIndex })) restored) }
         |> SorterPoolSet.validate
         |> SorterPoolSet.toV1

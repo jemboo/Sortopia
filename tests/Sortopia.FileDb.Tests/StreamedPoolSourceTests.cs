@@ -18,6 +18,21 @@ public sealed partial class PreparedExecutionTests
         [property: Key(0)] int Version, [property: Key(1)] int Generation,
         [property: Key(2)] Guid TestsId, [property: Key(3)] sorterPoolDto[] Pools);
 
+    private static byte[] LegacyV6Payload(sorterPoolSetDto dto)
+    {
+        var raw = MessagePackSetup.serialize(dto);
+        var reader = new MessagePackReader(raw);
+        reader.ReadArrayHeader(); reader.ReadInt32();
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        var writer = new MessagePackWriter(buffer);
+        writer.WriteArrayHeader(6); writer.Write(6);
+        writer.WriteRaw(raw.AsSpan((int)reader.Consumed));
+        // The obsolete field's contents are deliberately not a current domain type.
+        writer.WriteArrayHeader(3); writer.Write(1); writer.Write(2); writer.Write(3);
+        writer.Flush();
+        return buffer.WrittenSpan.ToArray();
+    }
+
     private static sorterPoolSet WithLattice(sorterPoolSet value) => SorterPoolSet.withLattice([31, 7, 11],
         MapModule.OfSeq(value.Pools.Select((pool, index) => Tuple.Create(pool.Id, latticePoint.create([index * 10, -5, 8])))), value);
 
@@ -46,37 +61,35 @@ public sealed partial class PreparedExecutionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Streamed_migration_logs_are_preserved_validated_and_cleared_for_pool_selection(bool corrupt)
+    public void Empty_lattice_pools_stream_copy_select_and_require_the_real_lattice_footer(bool allEmpty)
     {
-        var original = PoolBranch(false, "Random(rng=LCG, seed=17)").Source;
-        var mapped = SorterPoolSet.withLattice([2, 1], MapModule.OfSeq(original.Pools.Select((pool, i) =>
-            Tuple.Create(pool.Id, latticePoint.create([i, 0])))), original);
-        var log = new sorterPoolMigrationLog(2, ListModule.OfSeq(new[] {
-            new sorterPoolMigrationEvent(3, mapped.Pools[0].Id, mapped.Pools[1].Id, mapped.Pools[0].Members[0].Id, false, false) }));
-        var pools = new sorterPoolSet(mapped.Generation, mapped.TestsId, mapped.Pools, mapped.Lattice, FSharpOption<sorterPoolMigrationLog>.Some(log));
-        var source = WritePoolSource(pools, 31);
+        var original = WithLattice(PoolBranch(false, "Random(rng=LCG, seed=17)").Source);
+        var pools = new sorterPoolSet(original.Generation, original.TestsId,
+            original.Pools.Select((pool, index) => index == 0 || allEmpty
+                ? new sorterPool(pool.Id, pool.RawCeLength, [], pool.Genealogy) : pool).ToArray(), original.Lattice);
+        var source = WritePoolSource(pools, 37);
         var target = PoolDestination(source.Key.Reference);
-        if (corrupt)
-        {
-            var dto = SorterPoolSetDto.fromDomain(pools);
-            var e = dto.MigrationLog.Value.Events[0];
-            var badLog = new sorterPoolMigrationLogDto(2, [new(e.Generation, e.SourcePoolId, Guid.NewGuid(), e.MemberId, e.AlreadyPresent, e.Retained)]);
-            var bad = new sorterPoolSetDto(dto.Version, dto.Generation, dto.TestsId, dto.Pools, dto.Lattice, FSharpOption<sorterPoolMigrationLogDto>.Some(badLog));
-            var raw = MessagePackSetup.serialize(bad);
-            var chunks = raw.Chunk(31).Select(chunk => MessagePackSerializer.Serialize(chunk, DataCodec.chunkOptions, Token)).ToArray();
-            var payload = storedPayload.NewChunked(chunks);
-            var header = new dataEnvelopeDto(2, source.Header.ProjectId, source.Header.Id, source.Header.QueryId, false, "SorterPoolSet", "",
-                source.Header.QueryBytes, source.Header.IdentityBytes, DataCodec.compression(payload), raw.Length, ChunkedStorage.hash(chunks), []);
-            using (var stream = File.Create(source.Path)) DataEnvelope.write(stream, header, payload, Token);
-            Assert.Throws<ArgumentException>(() => target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference, pools.TestsId, 8, pools.Generation, Token));
-            Assert.Throws<ArgumentException>(() => source.Store.SelectPoolSource(source.Key.Reference, InitialPoolSelection.defaultValue, 1, Token));
-            return;
-        }
+        Assert.True(source.Store.CheckIntegrity(source.Key, Token).IsOk);
         var copied = target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference, pools.TestsId, 8, pools.Generation, Token);
-        var restored = Sortopia.FileDb.FileInspection.loadPoolSnapshot(target.Store.GetPath(copied.Reference), Token);
-        Assert.Equal(pools.MigrationLog, restored.MigrationLog);
+        Assert.True(target.Store.CheckIntegrity(target.Key, Token).IsOk);
         Assert.True(target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference, pools.TestsId, 8, pools.Generation, Token).Reused);
-        Assert.Null(source.Store.SelectPoolSource(source.Key.Reference, InitialPoolSelection.defaultValue, 1, Token).MigrationLog);
+        var loaded = ((ISortopiaDb)target.Store).Load(copied.Reference, Token);
+        Assert.True(loaded.IsOk);
+        Assert.Equal(DataCodec.encode(sortopiaStorageData.NewSorterPoolSet(pools)), DataCodec.encode(loaded.ResultValue.Value));
+        var selected = source.Store.SelectPoolSource(source.Key.Reference, InitialPoolSelection.defaultValue, pools.Pools.Length, Token);
+        Assert.Equal(pools.Pools.Sum(pool => pool.Members.Length), selected.Pools.Sum(pool => pool.Members.Length));
+        Assert.Equal(pools.Pools.Length, selected.Lattice.Value.Positions.Count);
+
+        // A valid per-pool record cannot bypass the required real lattice footer.
+        var dto = SorterPoolSetDto.fromDomain(pools);
+        var raw = MessagePackSetup.serialize(new sorterPoolSetDto(dto.Version, dto.Generation, dto.TestsId, dto.Pools, null));
+        var chunks = raw.Chunk(37).Select(chunk => MessagePackSerializer.Serialize(chunk, DataCodec.chunkOptions, Token)).ToArray();
+        var payload = storedPayload.NewChunked(chunks);
+        var header = new dataEnvelopeDto(2, source.Header.ProjectId, source.Header.Id, source.Header.QueryId, false, "SorterPoolSet", "",
+            source.Header.QueryBytes, source.Header.IdentityBytes, DataCodec.compression(payload), raw.Length, ChunkedStorage.hash(chunks), []);
+        using (var stream = File.Create(source.Path)) DataEnvelope.write(stream, header, payload, Token);
+        Assert.Throws<InvalidOperationException>(() => source.Store.SelectPoolSource(source.Key.Reference, InitialPoolSelection.defaultValue, 1, Token));
+        Assert.Throws<InvalidOperationException>(() => target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference, pools.TestsId, 8, pools.Generation, Token));
     }
 
     [Theory]
@@ -94,7 +107,7 @@ public sealed partial class PreparedExecutionTests
         {
             var selected = InitialPoolSelection.selectSet(selection, count, pools);
             var expected = new sorterPoolSet(selected.Generation, selected.TestsId,
-                selected.Pools.Select(SorterPoolGenealogy.clear).ToArray(), selected.Lattice, null);
+                selected.Pools.Select(SorterPoolGenealogy.clear).ToArray(), selected.Lattice);
             var actual = source.Store.SelectPoolSource(source.Key.Reference, selection, count, Token);
             Assert.Equal(DataCodec.encode(sortopiaStorageData.NewSorterPoolSet(expected)), DataCodec.encode(sortopiaStorageData.NewSorterPoolSet(actual)));
         }
@@ -148,15 +161,19 @@ public sealed partial class PreparedExecutionTests
     [InlineData(2)]
     [InlineData(3)]
     [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
     public void Streamed_legacy_pools_without_lattice_can_be_selected_and_reuse_current_encoding(int version)
     {
         var pools = PoolBranch(version == 3, "Random(rng=LCG, seed=17)").Source;
-        if (version == 2) pools = new(pools.Generation, pools.TestsId, pools.Pools.Select(SorterPoolGenealogy.clear).ToArray(), null, null);
+        if (version == 2) pools = new(pools.Generation, pools.TestsId, pools.Pools.Select(SorterPoolGenealogy.clear).ToArray(), null);
         var source = WritePoolSource(pools, 31);
         var target = PoolDestination(source.Key.Reference);
         var dto = SorterPoolSetDto.fromDomain(pools);
-        var raw = version == 4
-            ? MessagePackSetup.serialize(new sorterPoolSetDto(version, dto.Generation, dto.TestsId, dto.Pools, null, null))
+        var raw = version == 6
+            ? LegacyV6Payload(dto)
+            : version >= 4
+            ? MessagePackSetup.serialize(new sorterPoolSetDto(version, dto.Generation, dto.TestsId, dto.Pools, null))
             : MessagePackSetup.serialize(new LegacyPoolLatticeSetDto(version, dto.Generation, dto.TestsId, dto.Pools));
         var chunks = raw.Chunk(31).Select(chunk => MessagePackSerializer.Serialize(chunk, DataCodec.chunkOptions, Token)).ToArray();
         var payload = storedPayload.NewChunked(chunks);
@@ -166,6 +183,34 @@ public sealed partial class PreparedExecutionTests
         var selected = source.Store.SelectPoolSource(source.Key.Reference, InitialPoolSelection.defaultValue, 1, Token);
         Assert.Null(selected.Lattice);
         Assert.Equal(InitialPoolSelection.select(InitialPoolSelection.defaultValue, 1, pools)[0].Id, selected.Pools[0].Id);
+        var value = sortopiaStorageData.NewSorterPoolSet(pools);
+        Assert.True(((ISortopiaDb)target.Store).GetOrCreate(target.Key,
+            FuncConvert.FromFunc(() => FSharpResult<sortopiaStorageData, string>.NewOk(value)), Token).IsOk);
+        Assert.True(target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference, pools.TestsId, 8, pools.Generation, Token).Reused);
+    }
+
+    [Fact]
+    public void Legacy_summary_layout_comes_from_its_exact_source_and_old_extra_fields_are_ignored()
+    {
+        var pools = WithLattice(PoolBranch(false, "Random(rng=LCG, seed=17)").Source);
+        var source = WritePoolSource(pools, 31);
+        var dto = SorterPoolSetDto.fromDomain(pools);
+        var raw = LegacyV6Payload(dto);
+        var chunks = raw.Chunk(31).Select(chunk => MessagePackSerializer.Serialize(chunk, DataCodec.chunkOptions, Token)).ToArray();
+        var payload = storedPayload.NewChunked(chunks);
+        var header = new dataEnvelopeDto(2, source.Header.ProjectId, source.Header.Id, source.Header.QueryId, false, "SorterPoolSet", "",
+            source.Header.QueryBytes, source.Header.IdentityBytes, DataCodec.compression(payload), raw.Length, ChunkedStorage.hash(chunks), []);
+        using (var stream = File.Create(source.Path)) DataEnvelope.write(stream, header, payload, Token);
+        var summary = new sorterPoolSummarySet(pools.TestsId, pools.Pools.Select((pool, index) => new sgdPoolStatistics {
+            PoolId = pool.Id, PoolIndex = index, Generation = pools.Generation, MemberCount = pool.Members.Length
+        }).ToArray(), null);
+        var restored = source.Store.PoolSummaryLayout(summary, [source.Key.Reference], Token);
+        Assert.Equal(pools.Lattice, restored.Lattice);
+        Assert.Same(summary.Rows, restored.Rows);
+        Assert.Null(source.Store.PoolSummaryLayout(summary, [], Token).Lattice);
+        summary.TestsId = Guid.NewGuid();
+        Assert.Throws<ArgumentException>(() => source.Store.PoolSummaryLayout(summary, [source.Key.Reference], Token));
+        var target = PoolDestination(source.Key.Reference);
         var value = sortopiaStorageData.NewSorterPoolSet(pools);
         Assert.True(((ISortopiaDb)target.Store).GetOrCreate(target.Key,
             FuncConvert.FromFunc(() => FSharpResult<sortopiaStorageData, string>.NewOk(value)), Token).IsOk);
@@ -218,7 +263,7 @@ public sealed partial class PreparedExecutionTests
         if (failure == "coordinate at length") positions[^1] = new(positions[^1].PoolId, [31, 0, 0]);
         var lengths = failure switch { "zero length" => [31, 0, 11], "missing lengths" => null, _ => lattice.Lengths };
         var invalid = new sorterPoolSetDto(failure == "legacy unbounded" ? 4 : dto.Version, dto.Generation, dto.TestsId, dto.Pools,
-            FSharpOption<sorterPoolLatticeDto>.Some(new(failure == "wrong dimension" ? 2 : 3, positions, lengths!)), dto.MigrationLog);
+            FSharpOption<sorterPoolLatticeDto>.Some(new(failure == "wrong dimension" ? 2 : 3, positions, lengths!)));
         var raw = MessagePackSetup.serialize(invalid);
         var chunks = raw.Chunk(37).Select(chunk => MessagePackSerializer.Serialize(chunk, DataCodec.chunkOptions, Token)).ToArray();
         var payload = storedPayload.NewChunked(chunks);

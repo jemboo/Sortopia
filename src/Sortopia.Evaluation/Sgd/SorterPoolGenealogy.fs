@@ -13,19 +13,19 @@ open Sortopia.Evaluation
 type sorterPoolAncestor = {
     Id: Guid<sorterPoolMemberId>
     Model: sorterModel
-    MutationMod: int
-    Birthday: int
+    MutationMod: int<mutationMod>
+    Birthday: int<generation>
     ParentId: Guid<sorterPoolMemberId> option
-    BirthMutationIndex: int option
+    BirthMutationIndex: int<mutationIndex> option
 }
 
 module SorterPoolGenealogy =
-    let makeMemberId (parentId: Guid<sorterPoolMemberId>) (cursor: int) (mutatorId: Guid<sorterModelMutatorId>) : Guid<sorterPoolMemberId> =
+    let makeMemberId (parentId: Guid<sorterPoolMemberId>) (cursor: int<mutationIndex>) (mutatorId: Guid<sorterModelMutatorId>) : Guid<sorterPoolMemberId> =
         SorterPoolHistory.makeMemberId parentId cursor mutatorId
 
     // Bind an interval to the exact earlier population, including mutation cursors.
     // Model IDs are the same deterministic identities used by mutation itself.
-    let private fingerprint (generation: int) (testsId: Guid<sortableTestsId>) (pool: sorterPool) =
+    let private fingerprint (generation: int<generation>) (testsId: Guid<sortableTestsId>) (pool: sorterPool) : Guid<sorterPoolFingerprint> =
         seq {
             yield box "Sortopia.SurvivorGenealogy/base/v1"
             yield box generation
@@ -39,7 +39,7 @@ module SorterPoolGenealogy =
                 yield box m.MutationMod
                 yield box m.Birthday
                 yield box (m.ParentId |> Option.map UMX.untag |> Option.defaultValue Guid.Empty)
-        } |> GuidUtils.guidFromObjs
+        } |> GuidUtils.guidFromObjs |> UMX.tag
 
     /// Drop recorded history when continuing with tracking disabled. Saved inputs remain immutable.
     let clear (pool: sorterPool) =
@@ -50,7 +50,7 @@ module SorterPoolGenealogy =
     /// Anchor new tracking, or rebase after a permanent snapshot has been observed/saved.
     let start generation testsId mutator mutationMod (pool: sorterPool) =
         let genealogy =
-            { Version = 1; BaseGeneration = generation; BaseFingerprint = fingerprint generation testsId pool
+            { Version = 1<genealogyVersion>; BaseGeneration = generation; BaseFingerprint = fingerprint generation testsId pool
               MutatorId = SorterModelMutator.getId mutator; MutationMod = mutationMod }
         { pool with Genealogy = Some genealogy
                     Members = pool.Members |> Array.map (fun m -> { m with History = SorterPoolHistory.root m.Id }) }
@@ -72,11 +72,11 @@ module SorterPoolGenealogy =
                     for coordinate in point.Coords do yield box coordinate
             for pool in value.Pools |> Array.sortBy _.Id do
                 yield box (fingerprint value.Generation value.TestsId pool)
-        } |> GuidUtils.guidFromObjs
+        } |> GuidUtils.guidFromObjs |> UMX.tag<sorterPoolFingerprint>
 
     let startPopulation mutator mutationMod (value: sorterPoolSet) =
         let genealogy = {
-            Version = 2; BaseGeneration = value.Generation; BaseFingerprint = populationFingerprint value
+            Version = 2<genealogyVersion>; BaseGeneration = value.Generation; BaseFingerprint = populationFingerprint value
             MutatorId = SorterModelMutator.getId mutator; MutationMod = mutationMod }
         let pools = value.Pools |> Array.map (fun pool ->
             { pool with Genealogy = Some genealogy
@@ -123,7 +123,7 @@ module SorterPoolGenealogy =
         let pool, basePool = current.Pools[poolIndex], previous.Pools[poolIndex]
         let genealogy = pool.Genealogy |> Option.defaultWith (fun () -> invalidArg "current" "This checkpoint has no survivor genealogy.")
         let anchored =
-            if genealogy.Version = 2 then populationFingerprint previous = genealogy.BaseFingerprint
+            if genealogy.Version = 2<genealogyVersion> then populationFingerprint previous = genealogy.BaseFingerprint
             else basePool.Id = pool.Id && fingerprint previous.Generation previous.TestsId basePool = genealogy.BaseFingerprint
         if previous.TestsId <> current.TestsId || previous.Generation <> genealogy.BaseGeneration || not anchored then
             invalidArg "previous" "The earlier snapshot does not match this genealogy's anchor."
@@ -135,7 +135,7 @@ module SorterPoolGenealogy =
         for step in survivor.History.Steps do
             token.ThrowIfCancellationRequested()
             path.Add step
-        let roots = if genealogy.Version = 2 then previous.Pools |> Seq.collect _.Members else basePool.Members :> seq<_>
+        let roots = if genealogy.Version = 2<genealogyVersion> then previous.Pools |> Seq.collect _.Members else basePool.Members :> seq<_>
         let root = roots |> Seq.tryFind (fun m -> m.Id = survivor.History.RootId)
                    |> Option.defaultWith (fun () -> invalidArg "previous" "An ancestor is missing from the earlier snapshot.")
         if root.MutationMod <> genealogy.MutationMod then invalidArg "previous" "The mutation mod differs from the genealogy."
@@ -147,7 +147,7 @@ module SorterPoolGenealogy =
             token.ThrowIfCancellationRequested()
             let birth = path[index]
             let model = SorterModelMutator.makeMutantSorterModelFromIndexAndMod mutator parent.Model
-                            (UMX.tag birth.BirthMutationIndex) (UMX.tag genealogy.MutationMod)
+                            birth.BirthMutationIndex genealogy.MutationMod
             parent <- { Id = makeMemberId parent.Id birth.BirthMutationIndex genealogy.MutatorId; Model = model; MutationMod = genealogy.MutationMod
                         Birthday = birth.Birthday; ParentId = Some parent.Id; BirthMutationIndex = Some birth.BirthMutationIndex }
             lineage.Add parent
