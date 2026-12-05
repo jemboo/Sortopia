@@ -44,11 +44,11 @@
   </Border>
   <StackPanel Margin="0,8,0,4">
    <ItemsControl x:Name="ColorLegendSteps" ItemsSource="{Binding LegendSteps}" AutomationProperties.Name="Twelve-step cyclic color legend">
-    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
     <ItemsControl.ItemTemplate><DataTemplate>
      <StackPanel Margin="1,0,1,6" ToolTip="{Binding Description}">
       <Border Height="18" Background="{Binding Color.Fill}" />
-      <TextBlock Text="{Binding Label}" TextAlignment="Center" TextWrapping="Wrap" FontSize="11" Margin="0,3,0,0" />
+      <TextBlock Text="{Binding Label}" TextAlignment="Center" FontSize="11" Margin="0,3,0,0" />
      </StackPanel>
     </DataTemplate></ItemsControl.ItemTemplate>
    </ItemsControl>
@@ -56,7 +56,6 @@
     <Run Text="Value range: " /><Run Text="{Binding MinimumLabel, Mode=OneWay}" /><Run Text=" – " /><Run Text="{Binding MaximumLabel, Mode=OneWay}" />
    </TextBlock>
   </StackPanel>
-  <TextBlock Text="{Binding ScaleDescription}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Workspace.TextSecondary}" />
   <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,8,0,4" AutomationProperties.LiveSetting="Polite" />
   <TextBlock Text="{Binding SelectionText}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Workspace.TextSecondary}" />
  </StackPanel>

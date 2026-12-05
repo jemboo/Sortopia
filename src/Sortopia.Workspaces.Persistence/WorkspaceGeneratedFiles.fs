@@ -11,6 +11,23 @@ type GeneratedProjectFiles = { ProjectId: Guid; HasFiles: bool; RunIds: Guid arr
 type WorkspaceGeneratedFiles = { Projects: GeneratedProjectFiles array; LockedProjectIds: Guid array; LockedModuleIds: Guid array; LockedRunIds: Guid array }
 type WorkspaceProjectStateResult = { Workspace: SavedWorkspace; GeneratedFiles: WorkspaceGeneratedFiles }
 
+/// Display-only ownership cache for immutable, content-addressed parameter files.
+/// Repeated disk-status polls enumerate names, without reopening unchanged files.
+[<AllowNullLiteral>]
+type WorkspaceGeneratedFileCache() =
+    let folders = Collections.Generic.Dictionary<string, string array * Guid array>(StringComparer.OrdinalIgnoreCase)
+    member internal _.RunIds(folder, token: CancellationToken) =
+        token.ThrowIfCancellationRequested()
+        let paths = Directory.GetFiles(folder, "*.msgpack") |> Array.sort
+        match folders.TryGetValue folder with
+        | true, (previous, runs) when previous = paths -> runs
+        | _ ->
+            let runs = RunParameterFiles.listWorkItems folder token |> Array.map (fun item -> UMX.untag item.RunId) |> Array.distinct
+            // Do not attach ownership to a file list that changed during the read.
+            if paths = (Directory.GetFiles(folder, "*.msgpack") |> Array.sort) then folders[folder] <- paths, runs
+            else folders.Remove folder |> ignore
+            runs
+
 module internal WorkspaceGeneratedFiles =
     let hasFiles root projectFolder (token: CancellationToken) =
         let rec visit path =
@@ -19,7 +36,7 @@ module internal WorkspaceGeneratedFiles =
             File.Exists path || (Directory.Exists path && Directory.EnumerateFileSystemEntries(path) |> Seq.exists visit)
         visit (Path.Combine(projectFolder, "runParameters"))
 
-    let inspect root (index: WorkspaceDocumentIndex) (token: CancellationToken) =
+    let inspectWithCache root (index: WorkspaceDocumentIndex) (token: CancellationToken) (cache: WorkspaceGeneratedFileCache) =
         let lockedModules = Collections.Generic.HashSet<Guid>()
         let projects = index.Projects |> Array.map (fun entry ->
             token.ThrowIfCancellationRequested()
@@ -33,7 +50,10 @@ module internal WorkspaceGeneratedFiles =
                     try
                         let path = Path.Combine(folder, "runParameters")
                         if File.Exists path then raise (IOException($"Run parameter folder is occupied by a file: {path}"))
-                        RunParameterFiles.listWorkItems path token |> Array.map (fun item -> UMX.untag item.RunId) |> Array.distinct, ""
+                        let runs =
+                            if isNull cache then RunParameterFiles.listWorkItems path token |> Array.map (fun item -> UMX.untag item.RunId) |> Array.distinct
+                            else cache.RunIds(path, token)
+                        runs, ""
                     with
                     | :? OperationCanceledException -> reraise ()
                     | error -> project.Runs |> Array.map _.id, error.Message
@@ -42,3 +62,5 @@ module internal WorkspaceGeneratedFiles =
           LockedProjectIds = projects |> Array.filter _.HasFiles |> Array.map _.ProjectId
           LockedModuleIds = lockedModules |> Seq.toArray
           LockedRunIds = projects |> Array.collect _.RunIds |> Array.distinct }
+
+    let inspect root index token = inspectWithCache root index token null

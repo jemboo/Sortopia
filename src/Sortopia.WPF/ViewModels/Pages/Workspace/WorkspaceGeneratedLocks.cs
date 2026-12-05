@@ -5,10 +5,11 @@ namespace Sortopia.WPF.ViewModels.Pages.Workspace;
 public sealed partial class WorkspacePageViewModel
 {
     private readonly HashSet<Guid> projectsWithGeneratedFiles = [];
+    private readonly WorkspaceGeneratedFileCache generatedFileCache = new();
     private void RefreshGeneratedLocks()
     {
         if (savedWorkspace is null) return;
-        var refreshed = WorkspaceFileStore.RefreshProjectStates(savedWorkspace, CancellationToken.None, projectsWithGeneratedFiles.ToArray());
+        var refreshed = WorkspaceFileStore.RefreshProjectStates(savedWorkspace, CancellationToken.None, projectsWithGeneratedFiles.ToArray(), generatedFileCache);
         var locked = refreshed.GeneratedFiles.LockedProjectIds.ToHashSet();
         var lockedModules = refreshed.GeneratedFiles.LockedModuleIds.ToHashSet();
         var lockedRuns = refreshed.GeneratedFiles.LockedRunIds.ToHashSet();

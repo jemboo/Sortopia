@@ -264,10 +264,11 @@ summary viewer: minimum or average CE length, stage length, or score. Related
 summary batches are combined by exact query and input identities, apart from
 sampled-generation keys. Select a saved generation or use previous/next,
 play/pause, and speed controls to traverse the saved sequence. **Color mapping**
-defaults to **12-step cycle**, a closed hue wheel with alternating lightness to
-separate neighboring colors. Whole-number statistics repeat every twelve units
+defaults to **12-step cycle**, a spectral palette from red through violet, with
+magenta closing the cycle back to red. Whole-number statistics repeat every twelve units
 (for example, 42 and 54 share a color), including negative scores. The legend
-shows one cycle starting at the minimum, with actual numbers below the swatches.
+shows one cycle in a single row starting at the minimum, with actual numbers below
+the swatches. Fractional labels use two decimal places.
 When any value is fractional, the loaded range is divided into twelve equal-width
 bands instead. Each label gives its band's starting value; hover for the full
 interval. **All generations (fixed)** and **Selected generation** also divide

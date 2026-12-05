@@ -86,11 +86,12 @@ type WorkspaceFileStore private () =
 
     /// Release snapshots after the last parameter file was removed, clearing the invalid data cache.
     static member RefreshProjectStates(saved: SavedWorkspace, token: CancellationToken,
-                                       [<Optional; DefaultParameterValue(null: Guid array)>] previouslyGenerated: Guid array) =
+                                       [<Optional; DefaultParameterValue(null: Guid array)>] previouslyGenerated: Guid array,
+                                       [<Optional; DefaultParameterValue(null: WorkspaceGeneratedFileCache)>] displayCache: WorkspaceGeneratedFileCache) =
         let root = saved.RootFolder
         let observed = if isNull previouslyGenerated then Set.empty else Set.ofArray previouslyGenerated
         let index = WorkspaceDocumentIndex saved.Baseline
-        let generated = WorkspaceGeneratedFiles.inspect root index token
+        let generated = WorkspaceGeneratedFiles.inspectWithCache root index token displayCache
         let locked = Set.ofArray generated.LockedProjectIds
         let ids = index.Projects
                   |> Seq.choose (fun entry ->

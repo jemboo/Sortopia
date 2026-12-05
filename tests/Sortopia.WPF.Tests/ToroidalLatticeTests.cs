@@ -133,14 +133,12 @@ public sealed class ToroidalLatticeTests : IDisposable
             Assert.Equal(0, model.Normalize(model.At(0, 0)!.Value!.Value));
             Assert.Equal(1, model.Normalize(model.At(1, 1)!.Value!.Value));
         }
-        Assert.Contains("selected generation", model.ScaleDescription);
         model.SelectedMetric = model.Metrics[0];
         model.SelectedColorScale = "All generations (fixed)";
         Assert.Equal(5, model.SelectedGeneration);
         Assert.Equal(15, model.At(0, 0)!.Value);
         Assert.Equal(10, model.Minimum); Assert.Equal(50, model.Maximum);
         Assert.Equal(.125, model.Normalize(15));
-        Assert.Contains("fixed across all", model.ScaleDescription);
     }
 
     [Fact]
@@ -358,7 +356,7 @@ public sealed class ToroidalLatticeTests : IDisposable
             {
                 var entry = model.LegendSteps[index];
                 Assert.Equal(minimum + index * step, entry.Value);
-                Assert.Equal(entry.Value.ToString("G6"), entry.Label);
+                Assert.Equal(entry.Value.ToString("F2"), entry.Label);
                 Assert.Same(LatticePalette.Colors[index], entry.Color);
                 Assert.Same(entry.Color, model.ColorFor(entry.Value));
                 Assert.Same(entry.Color, model.ColorFor(entry.Value + step / 2));
@@ -378,7 +376,8 @@ public sealed class ToroidalLatticeTests : IDisposable
 
         foreach (var row in summary.Rows) row.MeanScore = 42.00000001 + row.PoolIndex * .00000006;
         model.UpdateSummary(summary);
-        Assert.Equal(12, model.LegendSteps.Select(entry => entry.Label).Distinct().Count());
+        Assert.Equal(12, model.LegendSteps.Select(entry => entry.Value).Distinct().Count());
+        Assert.All(model.LegendSteps, entry => Assert.Equal(42d.ToString("F2"), entry.Label));
     }
 
     [Theory]
@@ -415,6 +414,7 @@ public sealed class ToroidalLatticeTests : IDisposable
         }
         var legend = (ItemsControl)view.FindName("ColorLegendSteps");
         Assert.Equal(12, legend.Items.Count);
+        double? swatchTop = null;
         for (var index = 0; index < legend.Items.Count; index++)
         {
             var presenter = (ContentPresenter)legend.ItemContainerGenerator.ContainerFromIndex(index);
@@ -422,6 +422,9 @@ public sealed class ToroidalLatticeTests : IDisposable
             var swatch = (Border)panel.Children[0];
             var label = (TextBlock)panel.Children[1];
             Assert.Equal(model.LegendSteps[index].Label, label.Text);
+            var top = swatch.TranslatePoint(new Point(), view).Y;
+            swatchTop ??= top;
+            Assert.Equal(swatchTop.Value, top);
             Assert.True(label.TranslatePoint(new Point(), view).Y >= swatch.TranslatePoint(new Point(0, swatch.ActualHeight), view).Y);
             Assert.Equal(model.LegendSteps[index].Color.Fill.Color, Pixel(swatch.TranslatePoint(new Point(6, 6), view)));
         }

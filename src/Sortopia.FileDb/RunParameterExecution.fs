@@ -74,9 +74,21 @@ module RunParameterExecution =
         let item = RunParameterFiles.loadFile path
         inspect (RunParameterFiles.projectFolder (System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath path))) item token
 
-    /// A quick status check, not a substitute for inspectFile before consuming
-    /// results. Every ordinary output, snapshot and summary has its identity,
-    /// envelope bounds and compressed payload checksum checked.
+    /// Routine page status: derive expected paths from already loaded parameters
+    /// and check only file presence. Completion here does not imply validation.
+    let inspectPresence folder (item: runParameters) (token: CancellationToken) =
+        token.ThrowIfCancellationRequested()
+        let outputs =
+            try
+                let keys = planWorkItem item token |> Map.toArray |> Array.map (snd >> _.Key)
+                OutputPlan.inspectPresence (SortopiaFileDb(folder, item.ProjectId)) keys token
+            with
+            | :? OperationCanceledException -> reraise ()
+            | error -> { State = outputState.Invalid; Available = []; ExpectedCount = 0; Error = error.GetBaseException().Message }
+        { Id = item.Id; RunId = item.RunId; Outputs = outputs }
+
+    /// Explicit integrity check: reads every ordinary output, snapshot and summary
+    /// to verify identity, envelope bounds and compressed payload checksum.
     let inspectFileIntegrity path (token: CancellationToken) =
         token.ThrowIfCancellationRequested()
         let item = RunParameterFiles.loadFile path

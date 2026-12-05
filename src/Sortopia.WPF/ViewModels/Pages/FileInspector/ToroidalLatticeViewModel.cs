@@ -29,6 +29,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     private bool isPlaying, disposed, updating;
     private DispatcherTimer? timer;
     private double[] bandEdges = [];
+    private string legendFormat = "0";
 
     public ToroidalLatticeViewModel(sorterPoolSummarySet summary)
     {
@@ -58,14 +59,9 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public bool HasMultipleGenerations => Generations.Count > 1;
     public double Minimum { get; private set; }
     public double Maximum { get; private set; }
-    public string MinimumLabel => Minimum.ToString("G6", CultureInfo.CurrentCulture);
-    public string MaximumLabel => Maximum.ToString("G6", CultureInfo.CurrentCulture);
+    public string MinimumLabel => Minimum.ToString(legendFormat, CultureInfo.CurrentCulture);
+    public string MaximumLabel => Maximum.ToString(legendFormat, CultureInfo.CurrentCulture);
     public bool UsesCyclicColors => SelectedColorScale == ColorScales[0];
-    public string ScaleDescription => (LegendSteps.Count == 0 ? "No sampled values"
-        : Minimum == Maximum ? "Constant value"
-        : UsesIntegerCycle ? $"12-color cycle · repeats every 12 integers · legend shows one cycle starting at {MinimumLabel}"
-        : $"12 equal-width bands · labels show each band's starting value · {(ScalePerGeneration ? "scaled to the selected generation" : "fixed across all loaded generations")}")
-        + " · gray means an empty pool, no saved sample, or an unoccupied site";
     public bool IsPlaying => isPlaying;
     public string PlayPauseLabel => IsPlaying ? "Pause" : "Play";
     public string Status => $"Generation {SelectedGeneration:N0} · {SelectedFrameIndex + 1:N0} of {Generations.Count:N0} saved generations · {Width:N0} × {Height:N0} grid · {frames[SelectedFrameIndex].Length:N0} sampled pools";
@@ -151,14 +147,13 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         bandEdges = Enumerable.Range(0, LatticePalette.Count + 1).Select(index => RangeValue(index / (double)LatticePalette.Count)).ToArray();
         double[] labels = values.Length == 0 ? [] : Minimum == Maximum ? [Minimum]
             : Enumerable.Range(0, LatticePalette.Count).Select(index => UsesIntegerCycle ? Minimum + index : bandEdges[index]).ToArray();
-        var precision = 6;
-        while (precision < 17 && labels.Select(value => value.ToString($"G{precision}", CultureInfo.CurrentCulture)).Distinct().Count() < labels.Distinct().Count()) precision++;
+        legendFormat = values.Concat(labels).Any(value => value != Math.Truncate(value)) ? "F2" : "0";
         LegendSteps = labels.Select((value, index) => new LatticeLegendStep(value,
-            value.ToString($"G{precision}", CultureInfo.CurrentCulture), Minimum == Maximum ? value.ToString("G17", CultureInfo.CurrentCulture)
+            value.ToString(legendFormat, CultureInfo.CurrentCulture), Minimum == Maximum ? value.ToString("G17", CultureInfo.CurrentCulture)
                 : UsesIntegerCycle ? $"{value:G17}, {value + LatticePalette.Count:G17}, … (repeats every 12 integers)"
                 : $"{value:G17} ≤ value {(index == LatticePalette.Count - 1 ? "≤" : "<")} {bandEdges[index + 1]:G17}",
             ColorFor(value))).ToArray();
-        foreach (var name in new[] { nameof(Minimum), nameof(Maximum), nameof(MinimumLabel), nameof(MaximumLabel), nameof(UsesCyclicColors), nameof(UsesIntegerCycle), nameof(LegendSteps), nameof(ScaleDescription) }) OnPropertyChanged(name);
+        foreach (var name in new[] { nameof(Minimum), nameof(Maximum), nameof(MinimumLabel), nameof(MaximumLabel), nameof(UsesCyclicColors), nameof(UsesIntegerCycle), nameof(LegendSteps) }) OnPropertyChanged(name);
     }
     private double RangeValue(double fraction)
     {

@@ -499,6 +499,25 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
             Assert.True(reused.Reused);
             Assert.Equal(outputState.Complete, reused.Inspection.Outputs.State);
 
+            // Neither page may open permanent outputs, even after an explicit
+            // validation. Exclusive locks also cover progress's snapshot lookup.
+            var held = new List<FileStream>();
+            try
+            {
+                foreach (var key in RunOutputFiles.keys(item))
+                    held.Add(new FileStream(store.GetPath(key.Reference), FileMode.Open, FileAccess.ReadWrite, FileShare.None));
+                await page.RefreshAsync();
+                var current = page.Rows.Single(row => row.Path == path);
+                Assert.Equal(outputState.Complete, current.State); Assert.Empty(current.Error);
+                await page.UpdateProgressAsync();
+                Assert.Equal(outputState.Complete, current.State); Assert.Equal(0, current.CompletedGenerations);
+                await workspace.RefreshRunParameterFilesAsync();
+                Assert.Equal("Complete", workspace.SelectedExecution!.Files.Rows.Single(row => row.Path == path).ResultsStatus);
+                await workspace.RefreshExecutionProgressAsync(TestContext.Current.CancellationToken);
+                Assert.Equal(4, workspace.Roots[0].CompletedRunParameterFileCount);
+            }
+            finally { foreach (var stream in held) stream.Dispose(); }
+
             foreach (var key in RunOutputFiles.keys(item))
             {
                 var output = store.GetPath(key.Reference);

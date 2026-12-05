@@ -326,23 +326,17 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
     private async Task ReadProgressAsync(IEnumerable<WorkItemStatusRow> selectedRows, CancellationToken token)
     {
         var project = RunParameterFiles.projectFolder(Folder);
-        var cache = validationCache;
         foreach (var row in selectedRows.Where(row => row.Parameters is not null))
         {
             token.ThrowIfCancellationRequested();
             try
             {
-                var previousTarget = row.TotalGenerations;
-                var recheckOutputs = row.State is outputState.Complete or outputState.Invalid;
                 var update = await Task.Run(() =>
                 {
                     var item = RunParameterFiles.loadFile(row.Path);
                     var generation = RunOutputFiles.completedGeneration(project, item, token);
                     var elapsed = RunExecutionTiming.tryRead(project, item);
-                    // Intermediate progress needs only snapshot headers. Verify outputs when a file may be complete.
-                    var inspection = item.Sgd is null || recheckOutputs || previousTarget != Sortopia.Runs.SgdRun.target(item.Sgd.Value)
-                        || generation?.Value == Sortopia.Runs.SgdRun.target(item.Sgd.Value)
-                        ? cache.InspectIntegrity(row.Path, token) : null;
+                    var inspection = RunParameterExecution.inspectPresence(project, item, token);
                     return (Item: item, Generation: generation is null ? (int?)null : generation.Value, Inspection: inspection,
                         Elapsed: elapsed is null ? (TimeSpan?)null : elapsed.Value);
                 }, token);
@@ -437,8 +431,8 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
         else if (!Directory.Exists(path)) Status = "No runParameters folder yet. Generate run parameters locally first.";
         else
         {
-            // Publish the small parameter files before validating potentially large
-            // result payloads. An unfinished check must never look like an empty folder.
+            // Publish parameter rows before checking expected output paths or running
+            // an explicitly requested full validation.
             var toCheck = loaded.Where(row => row.IsChecking).ToArray();
             var cache = validationCache;
             try
@@ -448,7 +442,7 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
                 for (var index = 0; index < toCheck.Length; index++)
                 {
                     token.ThrowIfCancellationRequested();
-                    Status = $"{files.Length:N0} parameter files found. {(fullValidation ? "Fully validating outputs" : "Checking file integrity")}: {index:N0} of {toCheck.Length:N0} files…";
+                    Status = $"{files.Length:N0} parameter files found. {(fullValidation ? "Fully validating outputs" : "Checking for output files")}: {index:N0} of {toCheck.Length:N0} files…";
                     var row = toCheck[index];
                     workItemOutputStatus? inspection = null;
                     int? savedGeneration = null;
@@ -457,7 +451,8 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
                     {
                         (inspection, savedGeneration) = await Task.Run(() =>
                         {
-                            var checkedOutputs = fullValidation ? cache.Inspect(row.Path, token).Inspection : cache.InspectIntegrity(row.Path, token);
+                            var checkedOutputs = fullValidation ? cache.Inspect(row.Path, token).Inspection
+                                : RunParameterExecution.inspectPresence(RunParameterFiles.projectFolder(path), row.Parameters!, token);
                             var generation = RunOutputFiles.completedGeneration(RunParameterFiles.projectFolder(path), row.Parameters!, token);
                             return (checkedOutputs, generation is null ? (int?)null : generation.Value);
                         }, token);
@@ -473,7 +468,7 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
                 }
                 token.ThrowIfCancellationRequested();
                 UpdateStatus();
-                Status += fullValidation ? " · Full validation finished." : " · File integrity checked. Snapshot progress updated from disk.";
+                Status += fullValidation ? " · Full validation finished." : " · File presence checked. Snapshot progress updated from disk.";
             }
             finally
             {

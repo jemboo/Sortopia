@@ -54,8 +54,21 @@ module OutputPlan =
             output, { Key = DataKey.create projectId databaseName isSetup functionName version output.DataType keys output.QueryParameters output.Dependencies
                       Validate = validate; SnapshotShape = None }) |> Map.ofList
 
-    /// File integrity only; used to display availability without materializing
-    /// every saved model and snapshot. Execution retains the full inspect path.
+    /// Display-only availability. Never open output files, even if an existing
+    /// file is empty, damaged or currently held open by another process.
+    let inspectPresence (store: SortopiaFileDb) (keys: dataKey array) (token: CancellationToken) =
+        let available = ResizeArray<storedOutput>()
+        for key in keys do
+            token.ThrowIfCancellationRequested()
+            if File.Exists (store.GetPath key.Reference) then
+                available.Add { Reference = key.Reference; Reused = true }
+        token.ThrowIfCancellationRequested()
+        { State = if available.Count = keys.Length then outputState.Complete
+                  elif available.Count = 0 then outputState.Pending else outputState.Partial
+          Available = List.ofSeq available; ExpectedCount = keys.Length; Error = "" }
+
+    /// Explicit integrity check without materializing saved models or snapshots.
+    /// Routine availability displays use inspectPresence instead.
     let inspectIntegrity (store: SortopiaFileDb) (keys: dataKey array) (token: CancellationToken) =
         let available, errors = ResizeArray<storedOutput>(), ResizeArray<string>()
         for key in keys do

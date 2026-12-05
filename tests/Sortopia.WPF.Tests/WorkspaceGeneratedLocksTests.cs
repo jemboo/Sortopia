@@ -55,6 +55,32 @@ public sealed class WorkspaceGeneratedLocksTests : IDisposable
         return (page, runs.ToArray());
     }
 
+    [Fact]
+    public async Task Repeated_lock_checks_only_read_parameter_files_when_the_file_list_changes()
+    {
+        var (page, _) = await Create(false);
+        var saved = WorkspaceFileStore.LoadWorkspace(page.WorkspaceFolder);
+        var cache = new WorkspaceGeneratedFileCache();
+        var token = TestContext.Current.CancellationToken;
+        var first = WorkspaceFileStore.RefreshProjectStates(saved, token, displayCache: cache).GeneratedFiles;
+        var files = Directory.GetFiles(page.WorkspaceFolder, "*.msgpack", SearchOption.AllDirectories)
+            .Where(path => Path.GetFileName(Path.GetDirectoryName(path)) == "runParameters").ToArray();
+        var held = new List<FileStream>();
+        try
+        {
+            foreach (var file in files) held.Add(new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None));
+            var next = WorkspaceFileStore.RefreshProjectStates(saved, token, displayCache: cache).GeneratedFiles;
+            Assert.Equal(first.LockedRunIds.Order(), next.LockedRunIds.Order());
+            Assert.All(next.Projects, project => Assert.Empty(project.ReadError));
+        }
+        finally { foreach (var stream in held) stream.Dispose(); }
+        File.Delete(files[0]);
+        var changed = WorkspaceFileStore.RefreshProjectStates(saved, token, displayCache: cache).GeneratedFiles;
+        Assert.Equal(first.LockedRunIds.Length - 1, changed.LockedRunIds.Length);
+        Assert.All(changed.Projects, project => Assert.Empty(project.ReadError));
+        page.Cancel();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

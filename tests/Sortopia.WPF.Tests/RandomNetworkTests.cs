@@ -3309,6 +3309,9 @@ public sealed class RandomNetworkTests
             CompleteRun(vm.SaveWorkspaceAsync);
             Assert.Empty(vm.Error);
             Assert.False(vm.HasMissingComponents);
+            // Saving preserves the selected module. Create the move destination
+            // beside it, rather than as its child.
+            vm.Selected = vm.Roots.Single();
             vm.AddModuleCommand.Execute(null);
             vm.Selected!.Name = "Organized";
             var newParent = vm.Selected;

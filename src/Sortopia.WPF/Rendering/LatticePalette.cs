@@ -7,12 +7,12 @@ public sealed record LatticeColor(SolidColorBrush Fill, Brush Foreground);
 public static class LatticePalette
 {
     public const int Count = 12;
-    // A closed OKLCH hue wheel sampled every 30 degrees. Alternating lightness
-    // separates adjacent steps, including the last-to-first transition.
+    // Spectral order from red through orange, yellow, green, cyan, blue and
+    // violet; magenta closes the cycle back to red.
     public static IReadOnlyList<LatticeColor> Colors { get; } = Array.AsReadOnly(new[] {
-        (224, 87, 106), (255, 164, 122), (187, 126, 0), (207, 194, 5),
-        (91, 162, 36), (2, 223, 162), (2, 160, 161), (64, 207, 255),
-        (56, 140, 240), (182, 180, 254), (178, 103, 210), (255, 150, 211)
+        (215, 48, 39), (244, 109, 67), (253, 174, 97), (255, 229, 79),
+        (166, 217, 106), (26, 152, 80), (0, 182, 163), (85, 212, 239),
+        (50, 136, 189), (75, 83, 183), (142, 68, 173), (216, 90, 165)
     }.Select(rgb =>
     {
         var color = Color.FromRgb((byte)rgb.Item1, (byte)rgb.Item2, (byte)rgb.Item3);
