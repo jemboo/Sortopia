@@ -18,18 +18,7 @@ public sealed class ToroidalLatticeDiagram : FrameworkElement
     private static readonly Typeface Font = new("Segoe UI");
     private static readonly Brush Background = Frozen(new SolidColorBrush(Color.FromRgb(16, 24, 36)));
     private static readonly Brush Missing = Frozen(new SolidColorBrush(Color.FromRgb(49, 58, 70)));
-    private static readonly Color[] Stops = [Color.FromRgb(68, 1, 84), Color.FromRgb(59, 82, 139), Color.FromRgb(33, 145, 140), Color.FromRgb(94, 201, 98), Color.FromRgb(253, 231, 37)];
-    private static readonly Brush[] Palette = Enumerable.Range(0, 256).Select(index => Frozen<Brush>(new SolidColorBrush(ColorAt(index / 255.0)))).ToArray();
-    public static Brush Legend { get; } = Frozen<Brush>(new LinearGradientBrush(new GradientStopCollection(Stops.Select((color, index) => new GradientStop(color, index / (double)(Stops.Length - 1)))), new Point(0, .5), new Point(1, .5)));
     private static T Frozen<T>(T value) where T : Freezable { value.Freeze(); return value; }
-    private static Color ColorAt(double value)
-    {
-        var position = Math.Clamp(value, 0, 1) * (Stops.Length - 1);
-        var index = Math.Min((int)position, Stops.Length - 2);
-        var t = position - index;
-        byte Mix(byte a, byte b) => (byte)Math.Round(a + (b - a) * t);
-        return Color.FromRgb(Mix(Stops[index].R, Stops[index + 1].R), Mix(Stops[index].G, Stops[index + 1].G), Mix(Stops[index].B, Stops[index + 1].B));
-    }
     public ToroidalLatticeDiagram() { Focusable = true; ClipToBounds = true; }
     private static void ModelChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
     {
@@ -71,9 +60,10 @@ public sealed class ToroidalLatticeDiagram : FrameworkElement
         foreach (var cell in model.Cells)
         {
             var rect = CellBounds(cell);
-            var fill = cell.Value is { } value ? Palette[(int)Math.Round(model.Normalize(value) * 255)] : Missing;
+            var color = cell.Value is { } value ? model.ColorFor(value) : null;
+            var fill = color?.Fill ?? Missing;
             dc.DrawRectangle(fill, null, rect);
-            if (rect.Width >= 48 && cell.Value is { } label) Text(dc, label.ToString("0.##", CultureInfo.CurrentCulture), new(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2 - 7), model.Normalize(label) > .55 ? Brushes.Black : Brushes.White, 11);
+            if (rect.Width >= 48 && cell.Value is { } label) Text(dc, label.ToString("0.##", CultureInfo.CurrentCulture), new(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2 - 7), color!.Foreground, 11);
         }
         if (model.Width <= 80 && model.Height <= 80 && bounds.Width / model.Width >= 8)
         {

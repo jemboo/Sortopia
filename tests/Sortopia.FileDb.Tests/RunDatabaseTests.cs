@@ -23,6 +23,48 @@ public sealed class RunDatabaseTests : IDisposable
             Tuple.Create(output, FuncConvert.FromAction<sortopiaStorageData>(_ => { })))));
     private SortopiaFileDb Store() => new(temporary.FullName, projectId);
 
+    [Theory]
+    [InlineData("unchanged")]
+    [InlineData("corrupt")]
+    [InlineData("missing")]
+    [InlineData("replace")]
+    public void Validation_receipts_reuse_unchanged_payloads_and_recheck_changed_bytes(string change)
+    {
+        var descriptor = Output(0);
+        var store = Store();
+        var original = Plan(descriptor)[descriptor];
+        IRunDatabase database = new FileRunDatabase(store, Plan(descriptor), Token);
+        database.Save(descriptor, Payload(Guid.NewGuid()));
+        var validations = 0;
+        var output = new plannedOutput(original.Key, FuncConvert.FromAction<sortopiaStorageData>(_ => validations++), null);
+        var cache = new OutputValidationCache(store, Token);
+        Assert.NotNull(cache.Validate(output));
+        Assert.NotNull(cache.Validate(output));
+        Assert.Equal(1, validations);
+        var path = store.GetPath(output.Key.Reference);
+        var timestamp = File.GetLastWriteTimeUtc(path);
+        if (change == "corrupt")
+        {
+            var bytes = File.ReadAllBytes(path);
+            bytes[^1] ^= 1;
+            File.WriteAllBytes(path, bytes);
+        }
+        else if (change is "missing" or "replace")
+        {
+            File.Delete(path);
+            if (change == "replace") database.Save(descriptor, Payload(Guid.NewGuid()));
+        }
+        if (File.Exists(path)) File.SetLastWriteTimeUtc(path, timestamp);
+        Assert.Equal(change == "unchanged", cache.TryReuse(output) is not null);
+        if (change == "corrupt")
+            Assert.Contains("checksum", Assert.Throws<InvalidOperationException>(() => cache.Validate(output)).Message, StringComparison.OrdinalIgnoreCase);
+        else
+        {
+            Assert.Equal(change != "missing", cache.Validate(output) is not null);
+            Assert.Equal(change == "replace" ? 2 : 1, validations);
+        }
+    }
+
     [Fact]
     public void Same_type_outputs_have_independent_queries_references_and_cache_entries()
     {

@@ -129,7 +129,20 @@ type SortopiaFileDb(projectFolder: string, projectId: Guid<projectId>) =
 
     member internal _.ValidatePoolSource(reference, token) =
         use stream = new FileStream(filePath reference, FileMode.Open, FileAccess.Read, FileShare.Read)
-        PoolSourceFile.inspect stream (DataEnvelope.readStreamHeader stream token) reference token
+        PoolSourceFile.inspect stream (DataEnvelope.readStreamHeader stream token) reference token |> ignore
+
+    /// Validate a sampled population one pool at a time, including its actual
+    /// generation and count, without retaining every model in the grid.
+    member internal _.TryValidateSnapshot(key: dataKey, generation, poolCount, token) = protect (fun () ->
+        tryReadExisting key.Reference token (fun () ->
+            use stream = new FileStream(filePath key.Reference, FileMode.Open, FileAccess.Read, FileShare.Read)
+            let header = DataEnvelope.readStreamHeader stream token
+            if header.Envelope.QueryBytes <> key.QueryBytes || header.Envelope.IdentityBytes <> key.IdentityBytes then
+                invalidOp "Stored snapshot key collision."
+            let metadata = PoolSourceFile.inspect stream header key.Reference token
+            if metadata.Generation <> generation || metadata.PoolCount <> poolCount then
+                invalidOp "Snapshot does not match its generation and pool count."
+            key.Reference))
 
     member internal _.SelectPoolSource(reference, selection, count, token) =
         use stream = new FileStream(filePath reference, FileMode.Open, FileAccess.Read, FileShare.Read)

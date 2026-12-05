@@ -263,11 +263,17 @@ Their saved per-pool statistics drive the **Pool lattice heat map** in the
 summary viewer: minimum or average CE length, stage length, or score. Related
 summary batches are combined by exact query and input identities, apart from
 sampled-generation keys. Select a saved generation or use previous/next,
-play/pause, and speed controls to traverse the saved sequence. **Color scale**
-defaults to **All generations (fixed)** for comparison over time. Choose
-**Selected generation** to spread the colors across that generation's pool
-values; the range and legend update on every playback frame. Switching scales
-preserves the selected generation and playback state.
+play/pause, and speed controls to traverse the saved sequence. **Color mapping**
+defaults to **12-step cycle**, a closed hue wheel with alternating lightness to
+separate neighboring colors. Whole-number statistics repeat every twelve units
+(for example, 42 and 54 share a color), including negative scores. The legend
+shows one cycle starting at the minimum, with actual numbers below the swatches.
+When any value is fractional, the loaded range is divided into twelve equal-width
+bands instead. Each label gives its band's starting value; hover for the full
+interval. **All generations (fixed)** and **Selected generation** also divide
+their respective ranges into twelve bands; the latter updates on every playback
+frame. Constant ranges show one labeled swatch. Switching mappings preserves
+the selected generation and playback state.
 
 Older summaries remain readable. When their exact source pool set is available,
 the viewer reads its lattice layout once per history load; heat-map values come

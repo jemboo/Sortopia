@@ -19,7 +19,7 @@
     <ComboBox x:Name="GenerationSelector" ItemsSource="{Binding Generations}" SelectedItem="{Binding SelectedGeneration}" MinWidth="100" AutomationProperties.Name="Heat map generation" />
    </StackPanel>
    <StackPanel Margin="0,0,12,8">
-    <TextBlock Text="Color scale" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
+    <TextBlock Text="Color mapping" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
     <ComboBox x:Name="ColorScaleSelector" ItemsSource="{Binding ColorScales}" SelectedItem="{Binding SelectedColorScale}" MinWidth="175" AutomationProperties.Name="Heat map color scale" />
    </StackPanel>
    <StackPanel Margin="0,0,0,8">
@@ -42,12 +42,20 @@
   <Border BorderBrush="{DynamicResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="4">
    <controls:ToroidalLatticeDiagram x:Name="LatticeDiagram" Model="{Binding}" Height="380" AutomationProperties.Name="Pool lattice heat map. Select a cell to inspect its value." />
   </Border>
-  <Grid Margin="0,8,0,4">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-   <TextBlock Text="{Binding MinimumLabel}" FontSize="11" />
-   <Border Grid.Column="1" Height="10" Margin="8,0" Background="{x:Static controls:ToroidalLatticeDiagram.Legend}" />
-   <TextBlock Grid.Column="2" Text="{Binding MaximumLabel}" FontSize="11" />
-  </Grid>
+  <StackPanel Margin="0,8,0,4">
+   <ItemsControl x:Name="ColorLegendSteps" ItemsSource="{Binding LegendSteps}" AutomationProperties.Name="Twelve-step cyclic color legend">
+    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+    <ItemsControl.ItemTemplate><DataTemplate>
+     <StackPanel Margin="1,0,1,6" ToolTip="{Binding Description}">
+      <Border Height="18" Background="{Binding Color.Fill}" />
+      <TextBlock Text="{Binding Label}" TextAlignment="Center" TextWrapping="Wrap" FontSize="11" Margin="0,3,0,0" />
+     </StackPanel>
+    </DataTemplate></ItemsControl.ItemTemplate>
+   </ItemsControl>
+   <TextBlock FontSize="11" Margin="0,5,0,0" Foreground="{DynamicResource Workspace.TextSecondary}">
+    <Run Text="Value range: " /><Run Text="{Binding MinimumLabel, Mode=OneWay}" /><Run Text=" – " /><Run Text="{Binding MaximumLabel, Mode=OneWay}" />
+   </TextBlock>
+  </StackPanel>
   <TextBlock Text="{Binding ScaleDescription}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Workspace.TextSecondary}" />
   <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,8,0,4" AutomationProperties.LiveSetting="Polite" />
   <TextBlock Text="{Binding SelectionText}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Workspace.TextSecondary}" />

@@ -102,6 +102,9 @@ type EvolutionSampler(parameters: parameterSet, plan: evolutionSamplingPlan, dat
                 pending.Clear()
             | None -> ()
         match snapshots |> Map.tryFind snapshot.Generation with
+        // Resume outputs were already validated and registered above. The first
+        // observation is the loaded checkpoint, not a newly generated population.
+        | Some _ when snapshot.Generation = start -> ()
         | Some output ->
             database.Save(output, sortopiaStorageData.SorterPoolSet snapshot)
             temporary |> Option.iter (fun store -> store.ClearTemporary (int snapshot.Generation))

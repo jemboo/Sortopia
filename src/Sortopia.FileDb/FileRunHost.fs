@@ -17,7 +17,9 @@ type FileRunDatabase internal (store: ISortopiaDb, plan: Map<runDataOutput, plan
                                inputs: Map<storedDataReference, unit -> sortopiaStorageData>,
                                findSource: Guid<projectId> * sortopiaDataType * parameterSet -> storedData,
                                ?temporarySnapshots: ITemporaryEvolutionSnapshots,
-                               ?selectPools: storedDataReference * Sortopia.Evaluation.Sgd.initialPoolSelection * int -> Sortopia.Evaluation.Sgd.sorterPoolSet) =
+                               ?selectPools: storedDataReference * Sortopia.Evaluation.Sgd.initialPoolSelection * int -> Sortopia.Evaluation.Sgd.sorterPoolSet,
+                               ?validation: OutputValidationCache,
+                               ?reuseHistory: plannedOutput -> storedDataReference option) =
     let saved = ResizeArray<storedOutput>()
     let outputs = RunOutputs(plan |> Map.toList |> List.map fst, fun () -> saved |> Seq.toList)
     let sources = Collections.Generic.Dictionary<storedDataReference, storedData>()
@@ -36,13 +38,21 @@ type FileRunDatabase internal (store: ISortopiaDb, plan: Map<runDataOutput, plan
             let value = factory ()
             validate value
             Ok value
-        let value, reused = store.GetOrCreate(output.Key, make, token) |> HostStorage.require
-        validate value.Value
-        if reused then
-            supplied |> Option.iter (fun expected ->
-                if DataCodec.encode value.Value <> DataCodec.encode expected then
-                    invalidOp $"Saved output differs from replay: {output.Key.Id}")
-        if previous.IsNone then saved.Add { Reference = value.Reference; Reused = reused }
+        let reusable =
+            if supplied.IsSome then None else
+            reuseHistory |> Option.bind (fun reuse -> reuse output)
+            |> Option.orElseWith (fun () -> validation |> Option.bind (fun cache -> cache.TryReuse output))
+        match reusable with
+        | Some reference ->
+            if previous.IsNone then saved.Add { Reference = reference; Reused = true }
+        | None ->
+            let value, reused = store.GetOrCreate(output.Key, make, token) |> HostStorage.require
+            validate value.Value
+            if reused then
+                supplied |> Option.iter (fun expected ->
+                    if DataCodec.encode value.Value <> DataCodec.encode expected then
+                        invalidOp $"Saved output differs from replay: {output.Key.Id}")
+            if previous.IsNone then saved.Add { Reference = value.Reference; Reused = reused }
     new(store, plan, token) = FileRunDatabase(store, plan, token, Map.empty, fun _ -> HostStorage.noSources ())
     member _.Outputs = outputs
     interface ISelectedPoolSource with
@@ -113,33 +123,43 @@ module FileResultsHost =
             let final = ordinary |> Map.toList |> List.map fst |> List.find (fun output -> output.DataType = sortopiaDataType.SorterPoolSet "")
             let samples = EvolutionSampling.planForRun parameters final reporting sgd |> EvolutionSampling.outputs parameters
             let sampled = OutputPlan.bind projectId (string config.DatabaseName) false (string config.FunctionName) config.FunctionVersion samples
-            sampled
+            sampled |> Map.map (fun descriptor output ->
+                if descriptor.DataType.IsSorterPoolSet then
+                    { output with SnapshotShape = Some (FunctionParameters.required ParamKeys.generationCurrentKey descriptor.QueryParameters,
+                                                        FunctionParameters.required ParamKeys.sorterPoolCountKey parameters) }
+                else output)
 
-    let private resumeSnapshot (store: ISortopiaDb) (plan: Map<runDataOutput, plannedOutput>) sgd token =
-        if Option.isNone sgd then None, None else
-        let mutable completePrefix = true
-        let mutable latest = None
-        let mutable missing = None
-        // A checkpoint is usable once every preceding snapshot and summary batch exists.
-        // Missing reporting files therefore cause a replay only of the affected interval.
-        let ordered = plan |> Map.toArray |> Array.sortBy (fun (descriptor, _) ->
-            FunctionParameters.required ParamKeys.generationCurrentKey descriptor.QueryParameters,
-            if descriptor.DataType.IsSorterPoolSet then 1 else 0)
-        for descriptor, output in ordered do
-            if completePrefix then
-                match store.TryLoad(output.Key, token) |> HostStorage.require with
-                | None ->
-                    completePrefix <- false
-                    missing <- Some (FunctionParameters.required ParamKeys.generationCurrentKey descriptor.QueryParameters)
-                | Some saved ->
-                    output.Validate saved.Value
-                    match saved.Value with
-                    | sortopiaStorageData.SorterPoolSet snapshot -> latest <- Some snapshot
-                    | _ -> ()
-        latest, missing
+    let private checkpointSelection (store: SortopiaFileDb) parameters plan reporting sgd token =
+        if Option.isNone sgd then None, [], None else
+        let latest, missing, available = OutputPlan.evolutionHistory store plan token
+        let basis = plan |> Map.toSeq |> Seq.map fst |> Seq.find (fun output -> output.DataType.IsSorterPoolSet)
+        let samples = EvolutionSampling.planForRun parameters basis reporting sgd
+        let id = TemporarySnapshots.identity plan[snd samples.Snapshots[0]].Key reporting
+        let permanentGeneration = latest |> Option.bind _.SnapshotShape |> Option.map fst |> Option.defaultValue -1
+        let useTemporary =
+            TemporarySnapshots.tryGeneration store.ProjectFolder id token
+            |> Option.exists (fun generation -> generation <= SgdRun.target sgd.Value && generation > permanentGeneration
+                                                && (missing |> Option.forall (fun boundary -> generation < boundary)))
+        latest, available, Some (id, samples, useTemporary)
 
-    let internal createWithPreparedInputs evaluationParallelism folder projectId (config: resultsConfig) parameters (outputs: storedOutput list)
-                                         (prepared: Map<storedDataReference, sortopiaStorageData>) reporting sgd (token: CancellationToken) =
+    /// Execution checks only the checkpoint it will consume. Explicit full
+    /// inspection remains available separately for auditing older results.
+    let internal inspectEvolution (store: SortopiaFileDb) parameters plan reporting sgd (validation: OutputValidationCache) token =
+        try
+            let latest, available, temporary = checkpointSelection store parameters plan reporting sgd token
+            match temporary with
+            | Some (id, samples, true) -> TemporarySnapshots.load store.ProjectFolder id parameters samples token |> ignore
+            | _ -> latest |> Option.iter (fun output ->
+                if (validation.Validate output).IsNone then invalidOp "The resume checkpoint disappeared during validation.")
+            { State = if available.Length = Map.count plan then outputState.Complete
+                      elif available.IsEmpty then outputState.Pending else outputState.Partial
+              Available = available; ExpectedCount = Map.count plan; Error = "" }
+        with
+        | :? OperationCanceledException -> reraise ()
+        | error -> { State = outputState.Invalid; Available = []; ExpectedCount = Map.count plan; Error = error.Message }
+
+    let internal createWithValidation evaluationParallelism folder projectId (config: resultsConfig) parameters (outputs: storedOutput list)
+                                      (prepared: Map<storedDataReference, sortopiaStorageData>) reporting sgd (validation: OutputValidationCache) (token: CancellationToken) =
         if evaluationParallelism < 1 then invalidArg "evaluationParallelism" "Evaluation parallelism must be positive."
         let definition = ResultsFunctionCatalog.require config.FunctionName
         // Setup can produce more types than results consumes; freeze only those needed.
@@ -152,26 +172,38 @@ module FileResultsHost =
                 match prepared |> Map.tryFind reference with
                 | Some value -> value
                 | None -> (store.Load(reference, token) |> HostStorage.require).Value) |> Map.ofList
-        let permanent, missing = resumeSnapshot store plan sgd token
+        let latest, _, temporarySelection = checkpointSelection fileStore parameters plan reporting sgd token
         let temporary =
-            sgd |> Option.map (fun controls ->
-                let basis = plan |> Map.toSeq |> Seq.map fst |> Seq.find (fun output -> output.DataType.IsSorterPoolSet)
-                let samples = EvolutionSampling.planForRun parameters basis reporting sgd
-                let anchor = plan[snd samples.Snapshots[0]].Key
-                let id = TemporarySnapshots.identity anchor reporting
-                let resume =
-                    match TemporarySnapshots.tryGeneration folder id token with
-                    | Some generation when generation <= SgdRun.target controls
-                                           && generation > (permanent |> Option.map (fun snapshot -> int snapshot.Generation) |> Option.defaultValue -1)
-                                           && (missing |> Option.forall (fun boundary -> generation < int boundary)) ->
-                        TemporarySnapshots.load folder id parameters samples token
-                    | _ -> None
+            temporarySelection |> Option.map (fun (id, samples, useTemporary) ->
+                let resume = if useTemporary then TemporarySnapshots.load folder id parameters samples token else None
                 TemporarySnapshots.create folder id parameters resume token)
-        let resume = temporary |> Option.bind _.Resume |> Option.map _.Snapshot |> Option.orElse permanent
+        let resume = temporary |> Option.bind _.Resume |> Option.map _.Snapshot |> Option.orElseWith (fun () ->
+            latest |> Option.map (fun output ->
+                match store.TryLoad(output.Key, token) |> HostStorage.require with
+                | Some saved ->
+                    output.Validate saved.Value
+                    match saved.Value with
+                    | sortopiaStorageData.SorterPoolSet snapshot -> snapshot
+                    | _ -> invalidOp "Expected a sampled pool set."
+                | None -> invalidOp "The resume checkpoint disappeared during preparation."))
+        let historical =
+            resume |> Option.map (fun snapshot ->
+                plan |> Map.toSeq |> Seq.choose (fun (descriptor, output) ->
+                    if FunctionParameters.required ParamKeys.generationCurrentKey descriptor.QueryParameters <= int snapshot.Generation then
+                        Some output.Key.Reference else None) |> Set.ofSeq) |> Option.defaultValue Set.empty
+        let reuseHistory (output: plannedOutput) =
+            if not (historical.Contains output.Key.Reference) then None
+            elif OutputPlan.exists fileStore output token then Some output.Key.Reference
+            else invalidOp "A checkpoint output disappeared during continuation."
         let database = FileRunDatabase(store, plan, token, reads, (fun _ -> HostStorage.noSources ()), ?temporarySnapshots = temporary,
+                                       validation = validation, reuseHistory = reuseHistory,
                                        selectPools = (fun (reference, selection, count) -> fileStore.SelectPoolSource(reference, selection, count, token)))
         { Phase = runExecutionPhase.Results; Parameters = parameters; CancellationToken = token; EvaluationParallelism = evaluationParallelism; Reporting = reporting; PreparationCache = None
           Database = database; Outputs = database.Outputs; GenerationProgress = None; EvaluationBudget = None; Sgd = sgd; ResumeSnapshot = resume }
+
+    let internal createWithPreparedInputs evaluationParallelism folder projectId config parameters outputs prepared reporting sgd token =
+        let validation = OutputValidationCache(SortopiaFileDb(folder, projectId), token)
+        createWithValidation evaluationParallelism folder projectId config parameters outputs prepared reporting sgd validation token
 
     let createWithParallelism evaluationParallelism folder projectId config parameters outputs token =
         createWithPreparedInputs evaluationParallelism folder projectId config parameters outputs Map.empty None None token
