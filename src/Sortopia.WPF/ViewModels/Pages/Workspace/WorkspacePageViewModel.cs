@@ -270,8 +270,16 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
     }
     public bool HasRetainedFolders => RetainedFolders.Count > 0;
 
-    private void ReplaceDraft(WorkspaceTreeNode root)
+    private void ReplaceDraft(WorkspaceTreeNode root, bool preserveTreeState = false)
     {
+        var selectedId = preserveTreeState ? Selected?.Id : null;
+        var expanded = preserveTreeState
+            ? Roots.SelectMany(node => node.DescendantsAndSelf()).ToDictionary(node => node.Id, node => node.IsExpanded)
+            : null;
+        if (expanded is not null)
+            foreach (var node in root.DescendantsAndSelf())
+                if (expanded.TryGetValue(node.Id, out var isExpanded)) node.IsExpanded = isExpanded;
+        var selection = root.DescendantsAndSelf().FirstOrDefault(node => node.Id == selectedId) ?? root;
         rejectedModuleImport = null;
         pendingRemovalName = null;
         savedNodeIds = savedWorkspace is null ? [] : root.DescendantsAndSelf().Select(node => node.Id).ToHashSet();
@@ -286,7 +294,7 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
         if (savedWorkspace is not null) root.RememberSavedLocations(WorkspaceFolder);
         root.Changed += DraftChanged;
         root.ValidationChanged += EditValidationChanged;
-        Selected = root;
+        Selected = selection;
         HasUnsavedChanges = false;
         RetainedFolders = [];
         NotifyDraftProperties();
@@ -580,7 +588,7 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
             var moves = Roots.Single().GetPendingMoves(WorkspaceFolder);
             var result = await Task.Run(() => original is null ? WorkspaceFileStore.CreateDocument(WorkspaceFolder, definition, token, copies, moves)
                 : WorkspaceFileStore.SaveDocument(definition, original, token, copies, moves), token);
-            ReplaceDraftFromSavedWorkspace(result.Workspace);
+            ReplaceDraftFromSavedWorkspace(result.Workspace, preserveTreeState: true);
             RetainedFolders = result.RetainedFolders;
             Error = string.Join(Environment.NewLine, result.CleanupWarnings);
             Status = $"Workspace '{definition.Definition.workspaceName}' saved." + (HasSaveIssues ? " Draft saved with configuration issues; you can close Sortopia and continue later." : "") + (result.CopiedFolders > 0
