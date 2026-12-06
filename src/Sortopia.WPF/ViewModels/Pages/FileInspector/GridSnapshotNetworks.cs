@@ -16,12 +16,20 @@ public sealed partial class FileInspectorPageViewModel
     private SorterBinMovieViewModel? networkHistogram;
     private GridSnapshotData? gridSnapshot;
     private GridSnapshotFile? gridLoadedSnapshotFile, gridRequestedSnapshotFile;
+    private bool seekingGridGeneration;
     private CancellationTokenSource? gridSnapshotCancellation;
     private readonly SemaphoreSlim gridSnapshotReader = new(1, 1);
     public IReadOnlySet<int> GridSnapshotGenerations => gridSnapshotGenerations;
     public GridNetworkPaneViewModel GridPoolNetworks { get; } = new("Selected pool networks");
     public GridNetworkPaneViewModel GridBinNetworks { get; } = new("Selected bin networks");
     internal Task PendingGridSnapshot { get; private set; } = Task.CompletedTask;
+
+    internal void SetGridGenerationSeeking(bool seeking)
+    {
+        if (seekingGridGeneration == seeking) return;
+        seekingGridGeneration = seeking;
+        if (!seeking) UpdateGridNetworkSelection();
+    }
 
     private void ConfigureGridNetworks()
     {
@@ -106,6 +114,11 @@ public sealed partial class FileInspectorPageViewModel
         {
             if (gridRequestedSnapshotFile == file) return;
             CancelGridSnapshotLoading();
+            if (seekingGridGeneration)
+            {
+                ClearGridNetworkPanes($"Generation {generation:N0} has saved models. Release the slider to load them.");
+                return;
+            }
             ClearGridNetworkPanes($"Loading saved models for generation {generation:N0}…");
             PendingGridSnapshot = LoadGridSnapshotAsync(file);
             return;

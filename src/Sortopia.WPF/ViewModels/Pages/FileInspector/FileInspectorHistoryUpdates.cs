@@ -26,12 +26,16 @@ public sealed partial class FileInspectorPageViewModel
 
     public void StopHistoryMonitoring(bool stopGridLoading = true)
     {
-        if (stopGridLoading) gridLoadCancellation?.Cancel();
-        if (stopGridLoading) CancelGridSnapshotLoading();
         ResetHistoryWatcher();
         postHistoryUpdate = null;
         BinMovie?.Pause();
         Lattice?.Pause();
+        if (stopGridLoading)
+        {
+            gridLoadCancellation?.Cancel();
+            CancelGridSnapshotLoading();
+            seekingGridGeneration = false;
+        }
     }
 
     private void ResetHistoryWatcher()

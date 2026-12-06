@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -179,6 +181,60 @@ public sealed partial class ToroidalLatticeTests
         Assert.NotNull(model.GridPoolNetworks.Network);
         File.Delete(fixture.Snapshots[2]); await model.RefreshAsync();
         Assert.DoesNotContain(2, model.GridSnapshotGenerations); Assert.Empty(model.GridPoolNetworks.Members);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Grid_slider_loads_only_the_saved_generation_where_seeking_ends(bool keyboard) => GridDispatcher(async () =>
+    {
+        var fixture = NetworkFixture();
+        using var model = new FileInspectorPageViewModel(() => { }, _ => null);
+        await model.OpenFileAsync(temporary.FullName, fixture.SummaryPath);
+        var page = new SorterPoolSetGridPage { DataContext = model };
+        var window = new Window { Content = page, Width = 1100, Height = 780, Left = -10000, Top = -10000,
+            ShowActivated = false, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            model.StopHistoryMonitoring(stopGridLoading: false);
+            await model.PendingGridSnapshot;
+            var slider = (Slider)page.FindName("SharedGenerationSlider");
+            var thumb = ((Track)slider.Template.FindName("PART_Track", slider)).Thumb;
+            void Seek(bool start)
+            {
+                if (keyboard)
+                    slider.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(slider)!, 0, Key.Right)
+                        { RoutedEvent = start ? Keyboard.PreviewKeyDownEvent : Keyboard.PreviewKeyUpEvent });
+                else if (start) Assert.True(thumb.CaptureMouse());
+                else thumb.ReleaseMouseCapture();
+            }
+
+            var initialLoad = model.PendingGridSnapshot;
+            Seek(true);
+            foreach (var generation in new[] { 1, 2, 4, 3 })
+            {
+                slider.Value = generation;
+                Assert.Equal(generation, model.Lattice!.SelectedGeneration);
+                Assert.Equal(generation, model.BinMovie!.SelectedGeneration);
+                Assert.Same(initialLoad, model.PendingGridSnapshot);
+            }
+            Seek(false);
+            Assert.Same(initialLoad, model.PendingGridSnapshot);
+            Assert.Contains("summaries only", model.GridPoolNetworks.Status);
+
+            Seek(true);
+            slider.Value = 2;
+            slider.Value = 4;
+            Assert.Same(initialLoad, model.PendingGridSnapshot);
+            Seek(false);
+            Assert.NotSame(initialLoad, model.PendingGridSnapshot);
+            await model.PendingGridSnapshot;
+            model.Lattice!.SelectPoolCommand.Execute(model.Lattice.At(0, 0));
+            Assert.Contains("Generation 4", model.GridPoolNetworks.Status);
+            Assert.NotEmpty(model.GridPoolNetworks.Members);
+        }
+        finally { page.DataContext = null; window.Close(); }
     });
 
     [Fact]
