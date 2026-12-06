@@ -45,7 +45,7 @@ public sealed partial class WorkspacePageViewModel
                     Status = "Workspace export failed.";
                     Error = $"Could not export workspace. {exception.Message}";
                 }
-            });
+            }, refreshDiskStatus: false); // Export does not change the open workspace.
         }
         catch (Exception exception) when (IsFolderError(exception))
         {

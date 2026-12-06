@@ -68,15 +68,50 @@ type WorkspaceFolderCopy private (source: string, destination: string, snapshot:
         this.ValidateDestination(workspaceRoot)
         this.CopyToStaging(workspaceRoot, token)
 
-    // Exports use an empty, already selected destination instead of an import target.
-    static member internal PrepareExport(sourceFolder: string, destinationFolder: string, token: CancellationToken) =
+    // Exports copy bytes once; import snapshots and their integrity checks are not needed.
+    static member internal StageExport(sourceFolder: string, destinationFolder: string, token: CancellationToken) =
+        token.ThrowIfCancellationRequested()
         let source = WorkspaceFolderCopy.Normalize(sourceFolder)
         let destination = WorkspaceFolderCopy.Normalize(destinationFolder)
         WorkspaceFolderCopy.CheckAncestors(source)
         WorkspaceFolderCopy.CheckAncestors(destination)
-        WorkspaceFolderCopy(source, destination, WorkspaceFolderCopy.Capture(source, token), Guid.NewGuid(), [||], Dictionary<Guid, Guid>())
-
-    member internal this.StageExport(token: CancellationToken) = this.CopyToStaging(destination, token)
+        if not (Directory.Exists source) then
+            raise (DirectoryNotFoundException($"Export source is unavailable: {source}"))
+        let staging = Path.Combine(destination, ".sortopia-import-" + Guid.NewGuid().ToString("N"))
+        try
+            Directory.CreateDirectory(staging) |> ignore
+            let pending = Stack<string * string>()
+            pending.Push(source, staging)
+            let buffer = Array.zeroCreate<byte> (128 * 1024)
+            while pending.Count > 0 do
+                token.ThrowIfCancellationRequested()
+                let sourceDirectory, targetDirectory = pending.Pop()
+                WorkspaceFolderCopy.CheckAncestors(sourceDirectory)
+                for path in Directory.EnumerateFileSystemEntries(sourceDirectory) do
+                    token.ThrowIfCancellationRequested()
+                    WorkspaceFolderCopy.CheckLink(path)
+                    let target = Path.Combine(targetDirectory, Path.GetFileName path)
+                    if Directory.Exists path then
+                        Directory.CreateDirectory(target) |> ignore
+                        pending.Push(path, target)
+                    else
+                        WorkspaceFolderCopy.CheckAncestors(path)
+                        let lastWriteTime = File.GetLastWriteTimeUtc path
+                        do
+                            use input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                                                       buffer.Length, FileOptions.SequentialScan)
+                            use output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None)
+                            let mutable copying = true
+                            while copying do
+                                token.ThrowIfCancellationRequested()
+                                let count = input.Read(buffer, 0, buffer.Length)
+                                if count = 0 then copying <- false
+                                else output.Write(buffer, 0, count)
+                        File.SetLastWriteTimeUtc(target, lastWriteTime)
+            staging
+        with _ ->
+            WorkspaceFolderCopy.DeleteStaging(destination, staging)
+            reraise ()
 
     member private this.CopyToStaging(workspaceRoot: string, token: CancellationToken) =
         WorkspaceFolderCopy.CheckAncestors(source)

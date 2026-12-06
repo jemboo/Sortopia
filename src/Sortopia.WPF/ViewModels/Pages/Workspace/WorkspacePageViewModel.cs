@@ -602,7 +602,7 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
             Status = "Workspace changes have not been saved.";
         }
     });
-    private async Task RunAsync(Func<CancellationToken, Task> action)
+    private async Task RunAsync(Func<CancellationToken, Task> action, bool refreshDiskStatus = true)
     {
         if (IsBusy || !CanEdit) return;
         using var source = new CancellationTokenSource();
@@ -612,7 +612,12 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
         try { await action(source.Token); }
         catch (OperationCanceledException) { Status = "Workspace operation cancelled."; }
         catch (Exception exception) { Error = exception.GetBaseException().Message; }
-        finally { cancellation = null; RefreshDiskStatus(); }
+        finally
+        {
+            cancellation = null;
+            if (refreshDiskStatus) RefreshDiskStatus();
+            else NotifyCommands();
+        }
     }
 
     public Task<bool> ReturnHomeAsync() => TryNavigateAsync(discard =>

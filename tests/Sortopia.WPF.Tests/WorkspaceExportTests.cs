@@ -39,6 +39,10 @@ public sealed class WorkspaceExportTests : IDisposable
         Assert.Equal(Root, Settings.Load());
         Assert.Same(selected, page.Selected);
         Assert.False(page.HasUnsavedChanges);
+        Assert.False(page.IsBusy);
+        Assert.True(page.CanEdit);
+        Assert.True(page.ExportWorkspaceCommand.CanExecute(null));
+        Assert.False(page.CancelCommand.CanExecute(null));
         var status = page.Status;
         selection = null;
         await page.ExportWorkspaceAsync();
@@ -47,8 +51,74 @@ public sealed class WorkspaceExportTests : IDisposable
         await page.ExportWorkspaceAsync();
         Assert.Contains("empty", page.OperationError);
         Assert.Equal("Workspace export failed.", page.Status);
+        Assert.False(page.IsBusy);
+        Assert.True(page.CanEdit);
+        Assert.False(page.CancelCommand.CanExecute(null));
         Assert.True(page.ExportWorkspaceCommand.CanExecute(null));
         Assert.Equal("Research", WorkspaceFileStore.LoadWorkspace(Destination).CreateEditDocument().Definition.workspaceName);
+    }
+
+    [Fact]
+    public async Task Export_does_not_reload_or_rescan_the_open_workspace()
+    {
+        CreateWorkspace();
+        var definition = WorkspaceDefinitionFiles.Require(Root, "workspace");
+        byte[] bytes = [0xc1, 0xff, 0x00];
+        var page = new WorkspacePageViewModel(() => { }, _ => null, Settings, pickExportFolder: _ =>
+        {
+            // The loaded editor stays usable even if the exported bytes are not decodable.
+            File.WriteAllBytes(definition, bytes);
+            return Destination;
+        });
+        var selected = page.Selected;
+        var busyStates = new List<bool>();
+        page.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(page.IsBusy)) busyStates.Add(page.IsBusy);
+        };
+
+        await page.ExportWorkspaceAsync();
+
+        Assert.Empty(page.OperationError);
+        Assert.Equal($"Workspace exported to '{Destination}'.", page.Status);
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(Destination, Path.GetFileName(definition))));
+        Assert.Equal(bytes, File.ReadAllBytes(definition));
+        Assert.Equal(new[] { true, false }, busyStates);
+        Assert.True(page.HasSavedWorkspace);
+        Assert.True(page.CanEdit);
+        Assert.True(page.ExportWorkspaceCommand.CanExecute(null));
+        Assert.False(page.CancelCommand.CanExecute(null));
+        Assert.Same(selected, page.Selected);
+        Assert.False(page.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public async Task Cancelling_export_restores_commands_and_allows_retry()
+    {
+        CreateWorkspace();
+        var cancel = true;
+        var page = new WorkspacePageViewModel(() => { }, _ => null, Settings, pickExportFolder: _ => Destination);
+        page.PropertyChanged += (_, args) =>
+        {
+            if (cancel && args.PropertyName == nameof(page.Status) && page.Status == "Exporting workspace…")
+                page.CancelCommand.Execute(null);
+        };
+
+        await page.ExportWorkspaceAsync();
+
+        Assert.Empty(page.OperationError);
+        Assert.Equal("Workspace operation cancelled.", page.Status);
+        Assert.Empty(Directory.GetFileSystemEntries(Destination));
+        Assert.False(page.IsBusy);
+        Assert.True(page.CanEdit);
+        Assert.True(page.ExportWorkspaceCommand.CanExecute(null));
+        Assert.False(page.CancelCommand.CanExecute(null));
+
+        cancel = false;
+        await page.ExportWorkspaceAsync();
+        Assert.Empty(page.OperationError);
+        Assert.Equal($"Workspace exported to '{Destination}'.", page.Status);
+        Assert.False(page.IsBusy);
     }
 
     [Fact]

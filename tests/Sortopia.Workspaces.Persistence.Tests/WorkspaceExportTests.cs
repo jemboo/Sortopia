@@ -80,6 +80,29 @@ public sealed class WorkspaceExportTests : IDisposable
     }
 
     [Fact]
+    public void Export_copies_opaque_definitions_and_large_files_without_decoding_them()
+    {
+        CreateWorkspace();
+        // Export is a byte copy even when a definition cannot be decoded.
+        foreach (var path in Directory.GetFiles(Root, "*.msgpack", SearchOption.AllDirectories))
+            File.WriteAllBytes(path, [0xc1, 0xff, 0x00]);
+        var payload = Enumerable.Range(0, 3 * 128 * 1024 + 17).Select(index => (byte)(index % 251)).ToArray();
+        File.WriteAllBytes(Path.Combine(Root, "sorting", "search", "data", "results", "large.bin"), payload);
+        var before = Files(Root);
+
+        WorkspaceFileStore.ExportWorkspace(Root, Destination, Token);
+
+        var exported = Files(Destination);
+        Assert.Equal(before.Keys.Order(), exported.Keys.Order());
+        foreach (var (path, bytes) in before)
+        {
+            Assert.Equal(bytes, exported[path]);
+            Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(Root, path)));
+        }
+        Assert.Empty(Directory.GetDirectories(Destination, ".sortopia-*"));
+    }
+
+    [Fact]
     public void Cancellation_and_unreadable_source_leave_the_destination_empty()
     {
         CreateWorkspace();

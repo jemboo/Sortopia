@@ -16,14 +16,9 @@ module internal WorkspaceExport =
             raise (DirectoryNotFoundException($"Choose an existing empty export folder: {destination}"))
         if Directory.EnumerateFileSystemEntries(destination) |> Seq.isEmpty |> not then
             raise (IOException($"The export folder must be empty. Choose another folder: {destination}"))
-        // Load shallow documents so saved drafts can be exported too.
-        WorkspaceDisk.loadWorkspace root |> ignore
-        let snapshot = WorkspaceFolderCopy.PrepareExport(root, destination, token)
-        let staging = snapshot.StageExport(token)
+        let staging = WorkspaceFolderCopy.StageExport(root, destination, token)
         let published = ResizeArray<string * string>()
         try
-            // Validate the copied hierarchy before publishing any of it.
-            WorkspaceDisk.loadWorkspaceWithFolderName staging (WorkspaceDisk.folderName destination) |> ignore
             token.ThrowIfCancellationRequested()
             if Directory.EnumerateFileSystemEntries(destination) |> Seq.exists (fun path -> not (pathComparer.Equals(path, staging))) then
                 raise (IOException($"The export folder changed while copying. Choose an empty folder: {destination}"))
