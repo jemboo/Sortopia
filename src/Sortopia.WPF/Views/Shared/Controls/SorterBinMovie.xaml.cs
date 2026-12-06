@@ -6,6 +6,13 @@ namespace Sortopia.WPF.Views.Shared.Controls;
 
 public partial class SorterBinMovie : UserControl
 {
+    public static readonly DependencyProperty ShowPlaybackControlsProperty = DependencyProperty.Register(
+        nameof(ShowPlaybackControls), typeof(bool), typeof(SorterBinMovie), new PropertyMetadata(true));
+    public bool ShowPlaybackControls
+    {
+        get => (bool)GetValue(ShowPlaybackControlsProperty);
+        set => SetValue(ShowPlaybackControlsProperty, value);
+    }
     public SorterBinMovie()
     {
         InitializeComponent();

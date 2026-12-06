@@ -1,0 +1,239 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.FSharp.Collections;
+using Microsoft.FSharp.Core;
+using Sortopia.Evaluation.Sgd;
+using Sortopia.FileDb;
+using Sortopia.Permutations;
+using Sortopia.Workspaces.Persistence;
+using Sortopia.WPF.ViewModels.Pages.FileInspector;
+using Sortopia.WPF.ViewModels.Shared.Controls;
+using Sortopia.WPF.Views.Pages.FileInspector;
+using Sortopia.WPF.Views.Shared.Controls;
+using Xunit;
+
+namespace Sortopia.WPF.Tests;
+
+public sealed partial class ToroidalLatticeTests
+{
+    [Theory]
+    [InlineData("sorter-sgd.toroidal-standard.msuf4.simple", true)]
+    [InlineData("sorter-sgd.toroidal-standard.msrs.simple", true)]
+    [InlineData("sorter-sgd.toroidal-scan.msuf4.simple", true)]
+    [InlineData("sorter-sgd.toroidal-scan.msrs.simple", true)]
+    [InlineData("sorter-sgd.standard.msuf4.simple", false)]
+    public async Task Only_toroidal_summary_results_choose_the_grid_viewer(string function, bool grid)
+    {
+        var path = Save(Store(), Summary(0, 5), functionName: function);
+        using var model = new FileInspectorPageViewModel(() => { }, _ => null);
+        await model.OpenFileAsync(temporary.FullName, path);
+        Assert.Empty(model.Error);
+        Assert.Equal(grid, model.IsGridViewer);
+        Assert.NotNull(model.Lattice);
+        Assert.NotNull(model.BinMovie);
+        if (grid)
+        {
+            Assert.Equal(path, model.GridFile!.FullPath);
+            Assert.Equal(Path.GetFileName(path), model.GridFile.FileName);
+            Assert.Contains("4 × 2 torus", model.GridHeader);
+            Assert.Contains("File generations 0–5", model.GridHeader);
+            Assert.Empty(model.ProducingRuns);
+            Assert.Equal("2 saved generations · 0–5", model.GridHistoryStatus);
+            await model.RefreshAsync();
+            Assert.True(model.IsGridViewer);
+            Assert.Equal(path, model.Selected!.FullPath);
+        }
+        var notes = Path.Combine(temporary.FullName, "notes.txt");
+        File.WriteAllText(notes, "Unrelated file");
+        await model.OpenFileAsync(temporary.FullName, notes);
+        Assert.False(model.IsGridViewer);
+        Assert.Null(model.GridFile);
+    }
+
+    [Fact]
+    public async Task Grid_back_restores_the_browser_or_returns_to_the_navigation_caller()
+    {
+        var path = Save(Store(), Summary(0, 5));
+        var returned = false;
+        using var model = new FileInspectorPageViewModel(() => returned = true, _ => null);
+        await model.OpenRootAsync(temporary.FullName);
+        await model.InspectAsync(new(WorkspaceFileInspection.entry(path)));
+        Assert.True(model.IsGridViewer);
+        model.GridReturnCommand.Execute(null);
+        Assert.False(model.IsGridViewer);
+        Assert.False(returned);
+        await model.OpenFileAsync(temporary.FullName, path);
+        Assert.True(model.IsGridViewer);
+        model.GridReturnCommand.Execute(null);
+        Assert.True(returned);
+    }
+
+    [Fact]
+    public async Task Grid_page_places_heat_map_left_and_histogram_right_without_browser_or_provenance()
+    {
+        var lattice = SorterPoolLattice.create([16, 16], MapModule.OfSeq(Enumerable.Range(0, 256)
+            .Select(index => Tuple.Create(PoolId(index), latticePoint.create([index % 16, index / 16])))));
+        var rows = new[] { 0, 4, 8 }.SelectMany(generation => Enumerable.Range(0, 256).Select(pool =>
+        {
+            var ce = 42 + (pool + generation) % 12;
+            var stage = 8 + (pool / 16 + generation) % 8;
+            return new sgdPoolStatistics {
+                Generation = generation, PoolIndex = pool, PoolId = PoolId(pool), MemberCount = 4,
+                SuccessfulCount = 4, SuccessFraction = 1, RawCeLength = 100, MinimumCeLength = ce, MeanCeLength = ce + .5,
+                MinimumStageLength = stage, MeanStageLength = stage + .25, MinimumScore = ce + stage * 1.1, MeanScore = ce + stage * 1.1 + .5,
+                SuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some([new(ce, stage, 4)]),
+                UnsuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some([])
+            };
+        })).ToArray();
+        var store = new SortopiaFileDb(Path.Combine(temporary.FullName, "16x16-psz-4"), new Guid("00000000-0000-0000-0000-000000000123"));
+        var path = Save(store, new(TestsId, rows, FSharpOption<sorterPoolLattice>.Some(lattice)), functionName: "sorter-sgd.toroidal-scan.msuf4.simple");
+        using var model = new FileInspectorPageViewModel(() => { }, _ => null);
+        await model.OpenFileAsync(temporary.FullName, path);
+        Assert.Empty(model.Error);
+        Sta(() =>
+        {
+            var errors = new BindingErrors();
+            PresentationTraceSources.DataBindingSource.Listeners.Add(errors);
+            var page = new SorterPoolSetGridPage { DataContext = model };
+            try
+            {
+                page.Measure(new Size(1100, 780)); page.Arrange(new Rect(0, 0, 1100, 780)); page.UpdateLayout();
+                Assert.Equal("SorterPoolSet Grid viewer", ((TextBlock)page.FindName("PageTitle")).Text);
+                Assert.Equal(model.GridHeader, ((TextBlock)page.FindName("SelectedFileSummary")).Text);
+                Assert.Equal(Path.GetFileName(path), ((TextBlock)page.FindName("SelectedFileName")).Text);
+                var map = (ToroidalLatticeView)page.FindName("PoolLatticeView");
+                var histogram = (SorterBinMovie)page.FindName("sorterBinMovie");
+                Assert.Same(model.Lattice, map.DataContext); Assert.Same(model.BinMovie, histogram.DataContext);
+                Assert.Equal(Visibility.Visible, map.Visibility); Assert.Equal(Visibility.Visible, histogram.Visibility);
+                Assert.True(map.TranslatePoint(new Point(), page).X + map.ActualWidth < histogram.TranslatePoint(new Point(), page).X);
+                Assert.True(map.ActualWidth >= 390); Assert.True(histogram.ActualWidth >= 360);
+                Assert.False(map.ShowPlaybackControls); Assert.False(histogram.ShowPlaybackControls);
+                var playback = (Border)page.FindName("SharedPlayback");
+                var slider = (Slider)page.FindName("SharedGenerationSlider");
+                Assert.Same(model.Lattice, slider.DataContext);
+                foreach (var name in new[] { "HeatMapPane", "HistogramPane" })
+                {
+                    var pane = (Border)page.FindName(name);
+                    Assert.True(playback.TranslatePoint(new Point(), page).Y >= pane.TranslatePoint(new Point(0, pane.ActualHeight), page).Y);
+                }
+                // Offscreen controls have IsVisible == false; collapsed timelines receive no layout space.
+                Assert.Same(slider, Assert.Single(Descendants(page).OfType<Slider>(), control => control.ActualWidth > 0));
+                var mapModel = model.Lattice!;
+                var movie = model.BinMovie!;
+                mapModel.SelectPoolCommand.Execute(mapModel.At(1, 1));
+                Assert.Equal(17, movie.SelectedPool.Index);
+                Assert.Equal(4, movie.Visits.Counts.Values.Sum());
+                ((ComboBox)page.FindName("SharedGenerationSelector")).SelectedItem = 4;
+                Assert.Equal(4, mapModel.SelectedGeneration); Assert.Equal(4, movie.SelectedGeneration);
+                Assert.Equal(4, movie.Visits.Counts[new Point(13, 51)]);
+                slider.Value = 2;
+                Assert.Equal(8, mapModel.SelectedGeneration); Assert.Equal(8, movie.SelectedGeneration);
+                ((ComboBox)histogram.FindName("PoolSelector")).SelectedItem = movie.PoolOptions.First(pool => pool.Index == 1);
+                Assert.Equal(PoolId(1), mapModel.SelectedCell!.Id);
+                var play = (Button)page.FindName("SharedPlayPauseButton");
+                play.Command.Execute(null);
+                Assert.True(mapModel.IsPlaying); Assert.False(movie.IsPlaying); // Only one clock runs.
+                Assert.Equal(0, mapModel.SelectedGeneration); Assert.Equal(0, movie.SelectedGeneration);
+                ((ComboBox)page.FindName("SharedPlaybackSpeedSelector")).SelectedItem = 4d;
+                Assert.Equal(4, mapModel.PlaybackSpeed); Assert.True(mapModel.IsPlaying);
+                mapModel.AdvanceFrame();
+                Assert.Equal(4, mapModel.SelectedGeneration); Assert.Equal(4, movie.SelectedGeneration);
+                play.Command.Execute(null);
+                Assert.False(mapModel.IsPlaying);
+                mapModel.AdvanceFrame();
+                Assert.Equal(4, movie.SelectedGeneration);
+                mapModel.PreviousCommand.Execute(null);
+                Assert.Equal(0, movie.SelectedGeneration);
+                mapModel.NextCommand.Execute(null);
+                Assert.Equal(4, movie.SelectedGeneration);
+                play.Command.Execute(null); mapModel.AdvanceFrame();
+                Assert.Equal(8, movie.SelectedGeneration); Assert.False(mapModel.IsPlaying);
+                play.Command.Execute(null); slider.Value = 1;
+                Assert.Equal(4, movie.SelectedGeneration); Assert.False(mapModel.IsPlaying);
+                movie.SelectedPool = movie.PoolOptions[0];
+                Assert.Null(mapModel.SelectedCell); Assert.Equal(1024, movie.Visits.Counts.Values.Sum());
+                mapModel.SelectPoolCommand.Execute(mapModel.At(1, 1));
+                page.UpdateLayout();
+                var descendants = Descendants(page).ToArray();
+                Assert.DoesNotContain(descendants, item => item is DataGrid or TreeView or Expander);
+                Assert.DoesNotContain(descendants.OfType<TextBlock>(), text => text.Text == "Producing run");
+                Assert.DoesNotContain(descendants.OfType<Button>(), button => button.Command == model.BrowseCommand);
+                if (Environment.GetEnvironmentVariable("SORTOPIA_GRID_SCREENSHOT") is { Length: > 0 } output)
+                {
+                    var bitmap = new RenderTargetBitmap(1100, 780, 96, 96, PixelFormats.Pbgra32);
+                    bitmap.Render(page);
+                    var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                    using var file = File.Create(output); encoder.Save(file);
+                }
+                Assert.Empty(errors.Messages);
+            }
+            finally { page.DataContext = null; PresentationTraceSources.DataBindingSource.Listeners.Remove(errors); }
+        });
+    }
+
+    [Fact]
+    public void Shared_playback_preserves_the_pool_and_generation_during_backfill_and_extension() => Sta(() =>
+    {
+        using var lattice = new ToroidalLatticeViewModel(Summary(0, 20));
+        using var movie = new SorterBinMovieViewModel(Summary(0, 20));
+        using var synchronization = new GridSelectionSynchronization(lattice, movie);
+        lattice.SelectPoolCommand.Execute(lattice.At(3, 0));
+        lattice.PlayPauseCommand.Execute(null);
+        synchronization.BeginUpdate();
+        movie.UpdateSummary(Summary(0, 5, 20, 40));
+        lattice.UpdateSummary(Summary(0, 5, 20, 40));
+        synchronization.EndUpdate();
+        Assert.Equal(0, lattice.SelectedGeneration); Assert.Equal(0, movie.SelectedGeneration);
+        Assert.True(lattice.IsPlaying);
+        lattice.AdvanceFrame();
+        Assert.Equal(5, lattice.SelectedGeneration); Assert.Equal(5, movie.SelectedGeneration);
+        Assert.Equal(1, movie.SelectedPool.Index); Assert.Equal(PoolId(1), lattice.SelectedCell!.Id);
+        movie.SelectedGeneration = 20;
+        Assert.Equal(20, lattice.SelectedGeneration); Assert.False(lattice.IsPlaying);
+        synchronization.Dispose();
+        lattice.SelectedGeneration = 40;
+        Assert.Equal(20, movie.SelectedGeneration);
+    });
+
+    [Fact]
+    public async Task Selecting_a_pool_without_saved_samples_never_shows_the_all_pools_histogram()
+    {
+        var summary = Summary(0, 5);
+        foreach (var row in summary.Rows)
+        {
+            row.SuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some([new(40, 8, 32)]);
+            row.UnsuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some([]);
+        }
+        summary = new(TestsId, summary.Rows.Where(row => row.PoolIndex != 2 && (row.PoolIndex != 1 || row.Generation != 5)).ToArray(), summary.Lattice);
+        using var model = new FileInspectorPageViewModel(() => { }, _ => null);
+        await model.OpenFileAsync(temporary.FullName, Save(Store(), summary));
+        Assert.Empty(model.Error);
+        var lattice = model.Lattice!;
+        var movie = model.BinMovie!;
+        lattice.SelectPoolCommand.Execute(lattice.At(3, 0));
+        Assert.Equal(32, movie.Visits.Counts.Values.Sum());
+        lattice.SelectedGeneration = 5;
+        Assert.Equal("No sample for this pool.", movie.EmptyMessage); Assert.Empty(movie.Visits.Counts);
+        lattice.SelectPoolCommand.Execute(lattice.At(1, 1));
+        Assert.Equal("Pool at (1, 1)", movie.SelectedPool.Label);
+        Assert.Empty(movie.Visits.Counts);
+        lattice.SelectedGeneration = 0;
+        Assert.Equal("No sample for this pool.", movie.EmptyMessage); Assert.Empty(movie.Visits.Counts);
+        lattice.SelectPoolCommand.Execute(lattice.At(0, 0));
+        Assert.Equal(0, movie.SelectedPool.Index); Assert.Equal(32, movie.Visits.Counts.Values.Sum());
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, index);
+            yield return child;
+            foreach (var descendant in Descendants(child)) yield return descendant;
+        }
+    }
+}

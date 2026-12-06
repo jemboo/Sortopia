@@ -39,7 +39,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         PreviousCommand = new RelayCommand(() => SelectedFrameIndex--, () => !disposed && SelectedFrameIndex > 0);
         NextCommand = new RelayCommand(() => SelectedFrameIndex++, () => !disposed && SelectedFrameIndex < LastFrameIndex);
         PlayPauseCommand = new RelayCommand(TogglePlayback, () => !disposed && HasMultipleGenerations);
-        SelectPoolCommand = new RelayCommand(value => { if (!disposed && value is LatticePoolCell cell) { selectedPool = cell.Id; NotifySelection(); } });
+        SelectPoolCommand = new RelayCommand(value => { if (value is LatticePoolCell cell) SelectPool(cell.Id); });
         SetSummary(summary);
     }
 
@@ -194,6 +194,12 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         selectedFrameIndex = index;
         if (ScalePerGeneration) UpdateScale();
         RebuildCells(); NotifyFrame();
+    }
+    internal void SelectPool(Guid? id)
+    {
+        if (disposed || selectedPool == id) return;
+        selectedPool = id;
+        NotifySelection();
     }
     private void NotifySelection() { OnPropertyChanged(nameof(SelectedCell)); OnPropertyChanged(nameof(SelectionText)); }
     private void NotifyFrame()

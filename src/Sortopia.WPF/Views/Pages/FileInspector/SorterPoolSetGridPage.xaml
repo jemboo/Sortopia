@@ -1,0 +1,99 @@
+<UserControl x:Class="Sortopia.WPF.Views.Pages.FileInspector.SorterPoolSetGridPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Sortopia.WPF.Views.Pages.FileInspector"
+             xmlns:controls="clr-namespace:Sortopia.WPF.Views.Shared.Controls"
+             AutomationProperties.Name="SorterPoolSet Grid viewer" Foreground="{DynamicResource Workspace.TextPrimary}">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Sortopia.WPF;component/Styles/WorkspaceTheme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolVisibility" />
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <ScrollViewer x:Name="GridViewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                  Padding="16" Background="{StaticResource Workspace.Canvas}">
+        <Grid MinWidth="880" MinHeight="460" Width="{Binding ViewportWidth, ElementName=GridViewport}" Height="{Binding ViewportHeight, ElementName=GridViewport}">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Grid x:Name="FileHeader" Margin="0,0,0,14">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <TextBlock x:Name="PageTitle" Text="SorterPoolSet Grid viewer" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,20,0" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" ToolTip="{Binding GridFile.FullPath}">
+                    <TextBlock x:Name="SelectedFileSummary" Text="{Binding GridHeader}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="SelectedFileName" Text="{Binding GridFile.FileName}" TextTrimming="CharacterEllipsis"
+                               Foreground="{StaticResource Workspace.TextSecondary}" FontSize="11" Margin="0,3,0,0" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Button Content="_Refresh" Command="{Binding RefreshCommand}" ToolTip="Reload saved summaries for this file" Margin="0,0,8,0" />
+                    <Button Content="← _Back" Command="{Binding GridReturnCommand}" Style="{StaticResource PageReturnButtonStyle}" />
+                </StackPanel>
+            </Grid>
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="430" /><ColumnDefinition Width="9" /><ColumnDefinition Width="*" MinWidth="400" /></Grid.ColumnDefinitions>
+                <Border x:Name="HeatMapPane" Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="14">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <Grid>
+                            <TextBlock Text="{Binding GridLatticeMessage}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}">
+                                <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasLattice}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                </Style.Triggers></Style></TextBlock.Style>
+                            </TextBlock>
+                            <local:ToroidalLatticeView x:Name="PoolLatticeView" DataContext="{Binding Lattice}" ShowPlaybackControls="False"
+                                Visibility="{Binding DataContext.HasLattice, RelativeSource={RelativeSource AncestorType=local:SorterPoolSetGridPage}, Converter={StaticResource BoolVisibility}}" />
+                        </Grid>
+                    </ScrollViewer>
+                </Border>
+                <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="{StaticResource Workspace.Stroke}"
+                              ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" AutomationProperties.Name="Resize heat map and histogram" />
+                <Border x:Name="HistogramPane" Grid.Column="2" Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="14">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <Grid>
+                            <TextBlock Text="{Binding GridHistoryStatus}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}">
+                                <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasBinMovie}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                </Style.Triggers></Style></TextBlock.Style>
+                            </TextBlock>
+                            <controls:SorterBinMovie x:Name="sorterBinMovie" DataContext="{Binding BinMovie}" ShowPlaybackControls="False"
+                                Visibility="{Binding DataContext.HasBinMovie, RelativeSource={RelativeSource AncestorType=local:SorterPoolSetGridPage}, Converter={StaticResource BoolVisibility}}" />
+                        </Grid>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+            <Border x:Name="SharedPlayback" Grid.Row="2" Margin="0,12,0,0" Padding="12" CornerRadius="6"
+                    Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1"
+                    Visibility="{Binding HasBinMovie, Converter={StaticResource BoolVisibility}}">
+                <Grid DataContext="{Binding GridPlayback}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock Text="Generation" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox x:Name="SharedGenerationSelector" ItemsSource="{Binding Generations}" SelectedItem="{Binding SelectedGeneration}"
+                                  MinWidth="85" AutomationProperties.Name="Shared grid and histogram generation" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="Previous" Command="{Binding PreviousCommand}" Margin="0,0,4,0" />
+                        <Button x:Name="SharedPlayPauseButton" Content="{Binding PlayPauseLabel}" Command="{Binding PlayPauseCommand}" MinWidth="55" Margin="0,0,4,0" />
+                        <Button Content="Next" Command="{Binding NextCommand}" />
+                    </StackPanel>
+                    <Slider x:Name="SharedGenerationSlider" Grid.Column="2" Minimum="0" Maximum="{Binding LastFrameIndex}"
+                            Value="{Binding SelectedFrameIndex, Mode=TwoWay}" IsEnabled="{Binding HasMultipleGenerations}" IsSnapToTickEnabled="True"
+                            TickFrequency="1" SmallChange="1" LargeChange="1" Margin="16,0" VerticalAlignment="Center"
+                            AutomationProperties.Name="Seek grid and histogram generation" />
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center"
+                                DataContext="{Binding DataContext.Lattice, RelativeSource={RelativeSource AncestorType=local:SorterPoolSetGridPage}}"
+                                Visibility="{Binding DataContext.HasLattice, RelativeSource={RelativeSource AncestorType=local:SorterPoolSetGridPage}, Converter={StaticResource BoolVisibility}}">
+                        <TextBlock Text="Speed" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox x:Name="SharedPlaybackSpeedSelector" ItemsSource="{Binding PlaybackSpeeds}" SelectedItem="{Binding PlaybackSpeed}" MinWidth="70"
+                                  AutomationProperties.Name="Shared grid and histogram playback speed">
+                            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding StringFormat={}{0:0.##}×}" /></DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <StackPanel Grid.Row="3" Margin="0,10,0,0">
+                <TextBlock Text="{Binding GridHistoryStatus}" Foreground="{StaticResource Workspace.TextSecondary}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock Text="{Binding Error}" Foreground="{StaticResource Workspace.Warning}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

@@ -27,9 +27,18 @@
         FontFamily="Segoe UI"
         UseLayoutRounding="True">
     <Window.Resources>
+        <DataTemplate x:Key="GeneralFileInspector"><inspectorViews:FileInspectorPage /></DataTemplate>
+        <DataTemplate x:Key="PoolGridInspector"><inspectorViews:SorterPoolSetGridPage /></DataTemplate>
         <DataTemplate DataType="{x:Type resultsVm:ResultsExecutionPageViewModel}"><resultsViews:ResultsExecutionPage /></DataTemplate>
         <DataTemplate DataType="{x:Type inspectorVm:FileInspectorPageViewModel}">
-            <inspectorViews:FileInspectorPage />
+            <ContentControl Content="{Binding}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                <ContentControl.Style><Style TargetType="ContentControl">
+                    <Setter Property="ContentTemplate" Value="{StaticResource GeneralFileInspector}" />
+                    <Style.Triggers><DataTrigger Binding="{Binding IsGridViewer}" Value="True">
+                        <Setter Property="ContentTemplate" Value="{StaticResource PoolGridInspector}" />
+                    </DataTrigger></Style.Triggers>
+                </Style></ContentControl.Style>
+            </ContentControl>
         </DataTemplate>
         <DataTemplate DataType="{x:Type homeVm:HomePageViewModel}">
             <homeViews:HomePage />

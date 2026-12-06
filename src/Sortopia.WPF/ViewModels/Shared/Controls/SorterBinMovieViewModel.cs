@@ -65,6 +65,20 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         get => selectedPool;
         set { if (!updatingSummary && value is not null && PoolOptions.Contains(value) && SetProperty(ref selectedPool, value)) { Pause(); RebuildFrames(); } }
     }
+    internal void SelectPool(int? index, string? label = null)
+    {
+        if (disposed || updatingSummary) return;
+        var option = PoolOptions.FirstOrDefault(pool => pool.Index == index && (label is null || pool.Label == label));
+        if (option is null)
+        {
+            // A lattice can contain a pool with no saved samples in any generation.
+            // Keep that selection empty rather than falling back to the all-pools histogram.
+            option = new(index, label ?? $"Pool {index}");
+            PoolOptions = [.. PoolOptions.Where(pool => pool.Index != -1), option];
+            OnPropertyChanged(nameof(PoolOptions));
+        }
+        SelectedPool = option;
+    }
     public int SelectedFrameIndex
     {
         get => selectedFrameIndex;

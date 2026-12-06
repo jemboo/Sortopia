@@ -1,5 +1,4 @@
 using System.IO;
-using Sortopia.WPF.ViewModels.Shared.Controls;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
@@ -128,14 +127,10 @@ public sealed partial class FileInspectorPageViewModel
                     Error = report.Error + (BinMovie is null ? "" : " Showing the previously loaded history.");
                     return;
                 }
-                if (report.PoolSummary is null) BinMovie = null;
-                else if (BinMovie is { } movie) movie.UpdateSummary(report.PoolSummary);
-                else BinMovie = new SorterBinMovieViewModel(report.PoolSummary);
-                if (report.PoolSummary?.Lattice?.Value.Lengths.Length != 2) Lattice = null;
-                else if (Lattice is { } lattice) lattice.UpdateSummary(report.PoolSummary);
-                else Lattice = new(report.PoolSummary);
+                UpdateSummaryViews(report.PoolSummary);
                 if (request.IsCancellationRequested || version != historyWatchVersion) return;
                 Kind = report.Kind; Description = report.Description; Details = report.Details; References = report.References;
+                GridFile = report.GridFile;
                 Error = "";
             }
             catch (OperationCanceledException) { }

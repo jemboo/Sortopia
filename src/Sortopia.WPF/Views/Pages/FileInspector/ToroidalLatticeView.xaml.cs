@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 using Sortopia.WPF.ViewModels.Pages.FileInspector;
 
@@ -5,6 +6,13 @@ namespace Sortopia.WPF.Views.Pages.FileInspector;
 
 public partial class ToroidalLatticeView : UserControl
 {
+    public static readonly DependencyProperty ShowPlaybackControlsProperty = DependencyProperty.Register(
+        nameof(ShowPlaybackControls), typeof(bool), typeof(ToroidalLatticeView), new PropertyMetadata(true));
+    public bool ShowPlaybackControls
+    {
+        get => (bool)GetValue(ShowPlaybackControlsProperty);
+        set => SetValue(ShowPlaybackControlsProperty, value);
+    }
     public ToroidalLatticeView()
     {
         InitializeComponent();

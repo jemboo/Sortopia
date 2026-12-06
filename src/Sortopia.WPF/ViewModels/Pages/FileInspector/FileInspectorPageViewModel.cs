@@ -50,6 +50,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
         PreviousCommand = new RelayCommand(async () => await LoadFolderAsync(CurrentFolder, Filter == appliedFilter ? Math.Max(0, offset - WorkspaceFileInspection.pageSize) : 0), () => offset > 0 && !IsBrowsing);
         FilterCommand = new RelayCommand(async () => await LoadFolderAsync(CurrentFolder, 0), () => CurrentFolder.Length > 0 && !IsBrowsing);
         OpenReferenceCommand = new RelayCommand(async value => { if (value is InspectorReference reference) await OpenReferenceAsync(reference); });
+        InitializeGridViewer();
     }
 
     public string RootFolder { get => rootFolder; private set => SetProperty(ref rootFolder, value); }
@@ -81,8 +82,10 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
         get => binMovie;
         private set
         {
+            ClearGridSynchronization();
             binMovie?.Dispose();
             if (SetProperty(ref binMovie, value)) OnPropertyChanged(nameof(HasBinMovie));
+            OnPropertyChanged(nameof(GridPlayback));
         }
     }
     public bool HasBinMovie => BinMovie is not null;
@@ -91,8 +94,10 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
         get => lattice;
         private set
         {
+            ClearGridSynchronization();
             lattice?.Dispose();
             if (SetProperty(ref lattice, value)) OnPropertyChanged(nameof(HasLattice));
+            OnPropertyChanged(nameof(GridPlayback));
         }
     }
     public bool HasLattice => Lattice is not null;
@@ -113,7 +118,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
     public InspectorFile? Selected
     {
         get => selected;
-        set { if (SetProperty(ref selected, value)) { NotifyCommands(); _ = InspectAsync(value); } }
+        set { if (SetProperty(ref selected, value)) { directlyOpenedFile = false; NotifyCommands(); _ = InspectAsync(value); } }
     }
     public RelayCommand ReturnCommand { get; }
     public RelayCommand BrowseCommand { get; }
@@ -152,13 +157,14 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
             RootFolder = root;
             // Keep a directly opened file visible even in folders larger than one page.
             Filter = Path.GetFileName(path);
-            await LoadFolderAsync(Path.GetDirectoryName(path)!, 0, path);
+            await LoadFolderAsync(Path.GetDirectoryName(path)!, 0, path, singleFile: true);
         }
         catch (Exception e) { Error = $"Cannot open '{path}'. {e.GetBaseException().Message}"; }
     }
-    public Task RefreshAsync() => LoadFolderAsync(CurrentFolder, Filter == appliedFilter ? offset : 0, Selected?.FullPath);
+    public Task RefreshAsync() => IsGridViewer && Selected is { } file ? InspectAsync(file)
+        : LoadFolderAsync(CurrentFolder, Filter == appliedFilter ? offset : 0, Selected?.FullPath);
 
-    private async Task LoadFolderAsync(string folder, int start, string? selectPath = null)
+    private async Task LoadFolderAsync(string folder, int start, string? selectPath = null, bool singleFile = false)
     {
         browseCancellation?.Cancel();
         using var request = new CancellationTokenSource();
@@ -167,6 +173,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(Selected));
         await InspectAsync(null);
         CurrentFolder = folder;
+        directlyOpenedFile = singleFile;
         Entries = [];
         Error = "";
         Status = "Reading folder…";
@@ -177,16 +184,20 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
             var nameFilter = Filter;
             var (listing, files) = await Task.Run(() =>
             {
+                if (singleFile)
+                    return (listing: (inspectionListing?)null,
+                        files: new[] { InspectorFile.Read(root, WorkspaceFileInspection.entry(selectPath!), request.Token) });
                 var listing = WorkspaceFileInspection.listFolder(root, folder, start, nameFilter, request.Token);
-                return (listing, listing.Entries.Select(entry => InspectorFile.Read(root, entry, request.Token)).ToArray());
+                return (listing, files: listing.Entries.Select(entry => InspectorFile.Read(root, entry, request.Token)).ToArray());
             }, request.Token);
             if (request.IsCancellationRequested) return;
             CurrentFolder = folder;
             offset = start;
             appliedFilter = nameFilter;
-            hasMore = listing.HasMore;
+            hasMore = listing?.HasMore == true;
             Entries = files;
-            Status = Entries.Count == 0 ? "No matching entries in this folder."
+            Status = singleFile ? "Selected saved file."
+                : Entries.Count == 0 ? "No matching entries in this folder."
                 : $"Entries {offset + 1:N0}–{offset + Entries.Count:N0}{(HasMore ? " · More available" : "")} · Saved files only";
             if (selectPath is not null)
             {
@@ -223,6 +234,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
         ProducingRuns = []; ProducingRun = null;
         Kind = file is null ? "No file selected" : "Reading file…";
         Description = file is null ? "Select a file to see its saved contents. Unsaved editor changes are not shown." : "Reading saved file metadata and configuration.";
+        if (file is null || GridFile?.FullPath != file.FullPath) { GridFile = null; IsGridViewer = false; }
         try
         {
             if (file is null) return;
@@ -239,8 +251,10 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
             if (report.PoolSummary is not null) BinMovie = new SorterBinMovieViewModel(report.PoolSummary);
             if (report.PoolSummary?.Lattice?.Value.Lengths.Length == 2) Lattice = new(report.PoolSummary);
             if (report.PoolSnapshot) SnapshotMembers = new(root, file.FullPath);
+            GridFile = report.GridFile;
+            IsGridViewer = GridFile is not null;
             SetHistorySource(file, report.HistorySource);
-            if (!file.IsDirectory && Path.GetExtension(file.FullPath).Equals(".msgpack", StringComparison.OrdinalIgnoreCase))
+            if (!IsGridViewer && !file.IsDirectory && Path.GetExtension(file.FullPath).Equals(".msgpack", StringComparison.OrdinalIgnoreCase))
             {
                 // Optional provenance must not hide an otherwise readable file when its run was removed.
                 try
@@ -268,7 +282,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
                 if (file is not null) Metadata = [InspectionNode.Leaf("Path", file.FullPath), InspectionNode.Leaf("Listed size", file.Size)];
             }
         }
-        finally { if (ReferenceEquals(inspectionCancellation, request)) { inspectionCancellation = null; OnPropertyChanged(nameof(IsInspecting)); ScheduleHistoryRefresh(); } }
+        finally { if (ReferenceEquals(inspectionCancellation, request)) { inspectionCancellation = null; OnPropertyChanged(nameof(IsInspecting)); NotifyGridHeader(); ScheduleHistoryRefresh(); } }
     }
 
     public async Task OpenReferenceAsync(InspectorReference reference)

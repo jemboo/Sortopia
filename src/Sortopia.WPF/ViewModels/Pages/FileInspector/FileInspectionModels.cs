@@ -115,7 +115,7 @@ public sealed record InspectorReference(string Label, string FullPath, bool Exis
 
 internal sealed record InspectionReport(string Kind, string Description, IReadOnlyList<InspectionNode> Details,
     IReadOnlyList<InspectorReference> References, sorterPoolSummarySet? PoolSummary = null, string Error = "", SummaryHistorySource? HistorySource = null,
-    bool SummaryOnly = false, bool PoolSnapshot = false)
+    bool SummaryOnly = false, bool PoolSnapshot = false, GridFileInfo? GridFile = null)
 {
     private static string Label(string name) => name switch
     {
@@ -184,10 +184,13 @@ internal sealed record InspectionReport(string Kind, string Description, IReadOn
     private static InspectionReport ReadParameterHistory(string path, dataFileInspection data, CancellationToken token)
     {
         var details = DecodeDetails(data.Json);
+        var gridFile = GridFileInfo.Read(path, data);
         SummaryHistorySource? source = null;
         try
         {
             var item = RunParameterFiles.loadFile(path);
+            if (gridFile is not null && item.Sgd is not null)
+                gridFile = gridFile with { Generations = $"Target {SgdRun.target(item.Sgd.Value):N0} generations" };
             if (item.Sgd is null) return new(data.Kind, data.Description, details, []);
             var project = RunParameterFiles.projectFolder(Path.GetDirectoryName(path)!);
             var store = new SortopiaFileDb(project, item.ProjectId);
@@ -195,7 +198,7 @@ internal sealed record InspectionReport(string Kind, string Description, IReadOn
                 .Append(path).Append(Path.Combine(project, "runs", $"{item.RunId:D}.msgpack")).ToArray());
             var history = RunOutputFiles.loadSummaryHistory(project, item, token);
             if (history is null)
-                return new(data.Kind, data.Description + " No pool summary sets have been saved yet. Published summaries appear automatically while this page is open.", details, [], HistorySource: source);
+                return new(data.Kind, data.Description + " No pool summary sets have been saved yet. Published summaries appear automatically while this page is open.", details, [], HistorySource: source, GridFile: gridFile);
             var saved = history.Value;
             var generations = saved.Summary.Rows.Select(row => row.Generation).Distinct().ToArray();
             var gaps = saved.MissingGenerations.Length == 0 ? "" : $" {saved.MissingGenerations.Length:N0} scheduled generations before the latest sample are missing; playback skips those gaps.";
@@ -203,13 +206,13 @@ internal sealed record InspectionReport(string Kind, string Description, IReadOn
             var links = saved.Files.Take(200).Select(batch => new InspectorReference(
                 batch.Item1.Length == 1 ? $"Summary · generation {batch.Item1[0]:N0}" : $"Summary · generations {batch.Item1[0]:N0}–{batch.Item1[^1]:N0}", batch.Item2, true)).ToArray();
             if (saved.Files.Length > links.Length) description += $" Showing the first {links.Length:N0} summary-file links.";
-            return new(data.Kind, description, details, links, saved.Summary, HistorySource: source);
+            return new(data.Kind, description, details, links, saved.Summary, HistorySource: source, GridFile: gridFile);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception e)
         {
             return new(data.Kind, data.Description + " Evolution history could not be loaded.", details, [],
-                Error: $"Cannot load evolution history: {e.Message}", HistorySource: source);
+                Error: $"Cannot load evolution history: {e.Message}", HistorySource: source, GridFile: gridFile);
         }
     }
 
@@ -244,7 +247,7 @@ internal sealed record InspectionReport(string Kind, string Description, IReadOn
             return new(data.Kind, summary is null ? data.Description
                 : $"Saved pool statistics from {history!.Files.Length:N0} related summary sets. Choose a metric and generation, or play the saved sequence. New summaries appear automatically while this page is open.",
                 DecodeDetails(data.Json), [], summary, HistorySource: source, SummaryOnly: summary is not null,
-                PoolSnapshot: category.Equals("SorterPoolSet", StringComparison.OrdinalIgnoreCase));
+                PoolSnapshot: category.Equals("SorterPoolSet", StringComparison.OrdinalIgnoreCase), GridFile: GridFileInfo.Read(path, data));
         }
         var config = WorkspaceFileInspection.inspectConfiguration(root, path, token);
         var description = config.Description + (config.References.Length > 200 ? $" Showing the first 200 of {config.References.Length:N0} referenced-file links; browse the child folder for the rest." : "");

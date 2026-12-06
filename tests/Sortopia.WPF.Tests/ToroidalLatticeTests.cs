@@ -23,7 +23,7 @@ using Xunit;
 namespace Sortopia.WPF.Tests;
 
 [Collection("Workspace editor rendering")]
-public sealed class ToroidalLatticeTests : IDisposable
+public sealed partial class ToroidalLatticeTests : IDisposable
 {
     private readonly DirectoryInfo temporary = Directory.CreateTempSubdirectory("Sortopia-summary-lattice-");
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -44,7 +44,8 @@ public sealed class ToroidalLatticeTests : IDisposable
         var lattice = SorterPoolLattice.create([4, 2], MapModule.OfSeq(points.Select((point, index) => Tuple.Create(PoolId(index), latticePoint.create(point)))));
         return new(TestsId, generations.SelectMany(generation => Enumerable.Range(0, 3).Select(pool => Row(generation, pool))).ToArray(), FSharpOption<sorterPoolLattice>.Some(lattice));
     }
-    private string Save(SortopiaFileDb store, sorterPoolSummarySet summary, int repl = 0, Guid? dependency = null)
+    private string Save(SortopiaFileDb store, sorterPoolSummarySet summary, int repl = 0, Guid? dependency = null,
+        string functionName = "sorter-sgd.toroidal-standard.msuf4.simple")
     {
         var generations = summary.Rows.Select(row => row.Generation).Distinct().ToArray();
         parameterBinding[] bindings = [ParameterBinding.create(ParamKeys.generationFirstKey, generations[0]),
@@ -53,7 +54,7 @@ public sealed class ToroidalLatticeTests : IDisposable
             ParameterBinding.fromText("Repl", parameterValueType.Integer, repl.ToString())];
         var project = new Guid("00000000-0000-0000-0000-000000000123");
         var inputs = dependency is { } id ? ListModule.OfSeq(new[] { new storedDataReference(project, id, Guid.NewGuid(), runExecutionPhase.Setup, sortopiaDataType.NewSorterModelSet("")) }) : ListModule.Empty<storedDataReference>();
-        var key = DataKey.create(project, "Results", false, "sorter-sgd.toroidal-standard.msuf4.simple", "2", sortopiaDataType.NewSorterPoolSummarySet(""),
+        var key = DataKey.create(project, "Results", false, functionName, "2", sortopiaDataType.NewSorterPoolSummarySet(""),
             ListModule.OfSeq(bindings.Select(binding => binding.KeyName)), parameterSet.fromBindings(bindings), inputs);
         var saved = ((ISortopiaDb)store).GetOrCreate(key, FuncConvert.FromFunc(() => FSharpResult<sortopiaStorageData, string>.NewOk(sortopiaStorageData.NewSorterPoolSummarySet(summary))), Token);
         Assert.True(saved.IsOk, saved.IsError ? saved.ErrorValue : "");
@@ -291,6 +292,7 @@ public sealed class ToroidalLatticeTests : IDisposable
             try
             {
                 using var inspector = new FileInspectorPageViewModel(() => { }, _ => null);
+                var view = new SorterPoolSetGridPage { DataContext = inspector };
                 await inspector.OpenFileAsync(temporary.FullName, path);
                 Assert.Empty(inspector.Error);
                 var model = Assert.IsType<ToroidalLatticeViewModel>(inspector.Lattice);
@@ -301,14 +303,19 @@ public sealed class ToroidalLatticeTests : IDisposable
                 {
                     if (args.PropertyName == nameof(model.Generations) && model.Generations.Count == 3) updated.TrySetResult();
                 };
-                inspector.StartHistoryMonitoring(action => dispatcher.BeginInvoke(action));
+                view.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
                 Save(store, Summary(20));
                 await updated.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
                 Assert.Same(model, inspector.Lattice);
                 Assert.Equal(new[] { 0, 5, 20 }, model.Generations);
                 Assert.Equal(5, model.SelectedGeneration); Assert.Same(model.Metrics[3], model.SelectedMetric);
                 Assert.Equal(PoolId(1), model.SelectedCell!.Id); Assert.Empty(inspector.Error);
-                model.PlayPauseCommand.Execute(null); inspector.StopHistoryMonitoring(); Assert.False(model.IsPlaying);
+                Assert.Equal(5, inspector.BinMovie!.SelectedGeneration);
+                Assert.Equal(1, inspector.BinMovie.SelectedPool.Index);
+                Assert.Same(model, inspector.GridPlayback);
+                model.PlayPauseCommand.Execute(null);
+                view.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
+                Assert.False(model.IsPlaying);
             }
             catch (Exception error) { failure = error; }
             finally { dispatcher.InvokeShutdown(); }
