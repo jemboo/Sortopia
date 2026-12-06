@@ -128,7 +128,7 @@ public sealed class ResultsExecutionTests : IDisposable
     }
 
     [Fact]
-    public async Task Quick_status_checks_integrity_and_full_validation_checks_payload_contents_before_execution()
+    public async Task Quick_status_checks_presence_and_full_validation_checks_payload_contents_before_execution()
     {
         var workspace = await GenerateFiles();
         using var page = await WorkspaceRunExecutionTests.OpenExecutionAsync(workspace);
@@ -146,14 +146,17 @@ public sealed class ResultsExecutionTests : IDisposable
         File.WriteAllBytes(file, Sortopia.Core.Serialization.MessagePackSetup.serialize(damaged));
         await page.RefreshAsync();
         Assert.Equal("Complete", page.Rows.Single(value => value.Path == row.Path).Status);
-        Assert.Contains("File integrity checked", page.Status);
+        Assert.Contains("File presence checked", page.Status);
         Assert.True(page.ValidateFullyCommand.CanExecute(null));
         Assert.Equal(runExecutionStatus.Failed, RunParameterExecution.executeFile(row.Path, null!, CancellationToken.None).Status);
         await page.ValidateFullyAsync();
         Assert.Equal("Invalid", page.Rows.Single(value => value.Path == row.Path).Status);
         Assert.Contains("Full validation finished", page.Status);
+        // Refresh returns to presence-only status; it must not rehash previously
+        // invalid outputs to decide whether their validation errors still apply.
+        using var exclusive = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         await page.RefreshAsync();
-        Assert.Equal("Invalid", page.Rows.Single(value => value.Path == row.Path).Status);
+        Assert.Equal("Complete", page.Rows.Single(value => value.Path == row.Path).Status);
         workspace.Cancel();
     }
 

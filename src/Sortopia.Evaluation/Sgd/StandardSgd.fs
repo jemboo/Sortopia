@@ -286,10 +286,10 @@ module StandardSgd =
             | _ -> ()
             let adjust = int generation % int settings.AdjustCeLengthFrequency = 0
             // Read only the previous generation while building the next. Each
-            // destination owns one incoming family, so candidate memory is bounded
-            // by one pool rather than all mutants across the lattice.
+            // destination owns one incoming family. Parallel scan workers retain
+            // one pool's candidates each, never all mutants across the lattice.
             let previousPools = pools
-            pools <- previousPools |> Array.mapi (fun destination pool ->
+            let evolvePool (options: ParallelOptions) destination (pool: sorterPool) =
                 options.CancellationToken.ThrowIfCancellationRequested()
                 let breedingPool = if scan.IsSome then previousPools[incomingIndices[destination]] else pool
                 let parents = breedingPool.Members |> Array.sortBy _.Id
@@ -341,7 +341,22 @@ module StandardSgd =
                                 { selected.Members[slot] with
                                     History = SorterPoolHistory.extend (parent.MutationIndex + UMX.tag (index % int settings.ChildrenPerParent)) child.Birthday parent.History }
                         | _ -> ()
-                selected)
+                selected
+            pools <-
+                if scan.IsSome && previousPools.Length > 1 then
+                    // Lease once for the entire synchronous pool phase. Inner
+                    // mutation/evaluation uses ordinary single-worker options:
+                    // no nested parallel loops or additional CPU-budget leases.
+                    EvaluationScheduling.run previousPools.Length options (fun leased ->
+                        let workers = if leased.MaxDegreeOfParallelism > 0 then leased.MaxDegreeOfParallelism else Environment.ProcessorCount
+                        let poolOptions = ParallelOptions(MaxDegreeOfParallelism = min previousPools.Length workers,
+                                                          CancellationToken = leased.CancellationToken, TaskScheduler = leased.TaskScheduler)
+                        let sequential = ParallelOptions(MaxDegreeOfParallelism = 1,
+                                                         CancellationToken = leased.CancellationToken, TaskScheduler = leased.TaskScheduler)
+                        EvaluationParallel.mapIndexed poolOptions (evolvePool sequential) previousPools)
+                else
+                    previousPools |> Array.mapi (evolvePool options)
+            // Join every destination before global selection or observation.
             pools <- distinct pools
             match migration, neighbors with
             | Some migration, Some neighbors when migration.Count > 0<sorterCount> && (generation + 1<generation>) % migration.Interval = 0<generation> ->

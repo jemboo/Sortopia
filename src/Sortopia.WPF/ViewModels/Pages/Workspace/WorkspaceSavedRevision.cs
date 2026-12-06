@@ -5,11 +5,11 @@ namespace Sortopia.WPF.ViewModels.Pages.Workspace;
 public sealed partial class WorkspacePageViewModel
 {
     // Load, save, discard and reset deliberately replace the open editors.
-    private void ReplaceDraftFromSavedWorkspace(SavedWorkspace value)
+    private void ReplaceDraftFromSavedWorkspace(SavedWorkspace value, bool preserveTreeState = false)
     {
         savedWorkspace = value;
         savedConfigurationError = "";
-        ReplaceDraft(WorkspaceTreeNode.FromDocument(value.CreateEditDocument()));
+        ReplaceDraft(WorkspaceTreeNode.FromDocument(value.CreateEditDocument()), preserveTreeState);
     }
 
     // Generation, resume and file removal advance the baseline while keeping

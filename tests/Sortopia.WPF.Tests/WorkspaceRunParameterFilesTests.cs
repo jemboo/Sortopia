@@ -100,18 +100,18 @@ public sealed class WorkspaceRunParameterFilesTests : IDisposable
         await reopened.RefreshRunParameterFilesAsync();
         Assert.Equal(files.Rows, reopened.SelectedExecution.Files.Rows);
 
-        // A damaged output is different from a damaged parameter file.
+        // Routine browsing reports presence, including damaged output files.
         var output = Assert.Single(Directory.GetFiles(Path.Combine(Path.GetDirectoryName(page.RunParametersFolder)!, "data", "results"), "*.msgpack", SearchOption.AllDirectories));
         File.WriteAllBytes(output, [1, 2, 3]);
         await page.RefreshRunParameterFilesAsync();
         var damagedResults = files.Rows.Single(row => row.Path == completedPath);
-        Assert.Equal("Ready", damagedResults.FileStatus); Assert.Equal("Invalid", damagedResults.ResultsStatus);
+        Assert.Equal("Ready", damagedResults.FileStatus); Assert.Equal("Complete", damagedResults.ResultsStatus);
         Assert.NotEmpty(damagedResults.Details);
         page.Cancel(); reopened.Cancel();
     }
 
     [Fact]
-    public async Task Table_refresh_checks_integrity_without_decoding_result_payloads()
+    public async Task Table_refresh_checks_presence_while_execution_still_validates_contents()
     {
         var page = await GenerateAsync(false);
         var files = page.SelectedExecution!.Files;
@@ -131,12 +131,13 @@ public sealed class WorkspaceRunParameterFilesTests : IDisposable
         Assert.Equal(outputState.Invalid, RunParameterExecution.inspectFile(path, TestContext.Current.CancellationToken).Outputs.State);
         await files.RefreshAsync(page.RunParametersFolder, item.ProjectId, item.RunId, token: TestContext.Current.CancellationToken);
         Assert.Equal("Complete", files.Rows.Single(row => row.Path == path).ResultsStatus);
-        Assert.Contains("Full validation", files.Rows.Single(row => row.Path == path).Details);
+        Assert.Contains("File contents have not been checked", files.Rows.Single(row => row.Path == path).Details);
         Assert.Equal(runExecutionStatus.Failed, RunParameterExecution.executeFile(path, null!, TestContext.Current.CancellationToken).Status);
-        payload[0] ^= 1; // Leave the checksum unchanged: corruption must still be detected.
+        payload[0] ^= 1; // A bad checksum does not change presence-only status.
         File.WriteAllBytes(output, MessagePackSetup.serialize(undecodable));
         await files.RefreshAsync(page.RunParametersFolder, item.ProjectId, item.RunId, token: TestContext.Current.CancellationToken);
-        Assert.Equal("Invalid", files.Rows.Single(row => row.Path == path).ResultsStatus);
+        Assert.Equal("Complete", files.Rows.Single(row => row.Path == path).ResultsStatus);
+        Assert.Equal(outputState.Invalid, RunParameterExecution.inspectFile(path, TestContext.Current.CancellationToken).Outputs.State);
     }
 
     [Fact]

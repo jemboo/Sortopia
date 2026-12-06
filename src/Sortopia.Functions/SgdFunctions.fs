@@ -294,7 +294,7 @@ module SgdFunctions =
             "The receiving pool's ParentSorterFraction admits its existing members; incoming children are evaluated at its CE limit before normal cutoff adjustment and survivor selection. " +
             "Singleton axes send children to the same pool. Pool positions and identities stay fixed. " +
             "Generation zero begins a new scan; checkpoints and extensions preserve the scan phase. Cross-pool genealogy and ordinary snapshots, summaries and heat maps are supported. " +
-            "Candidates are processed one destination at a time, with bounded mutation/evaluation batches and only the active axis's neighbor indices retained." + latticeDistinctDescription)
+            "Scan destinations run in parallel within the shared CPU budget. Each worker processes one pool's bounded mutation/evaluation batches sequentially; all workers finish before global survivor selection. Only the active axis's neighbor indices are retained." + latticeDistinctDescription)
 
     let toroidalScanMsuf4Simple = scanDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
     let toroidalScanMsrsSimple = scanDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport

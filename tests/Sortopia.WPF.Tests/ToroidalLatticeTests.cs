@@ -14,6 +14,7 @@ using Sortopia.Functions;
 using Sortopia.Permutations;
 using Sortopia.Runs;
 using Sortopia.Workspaces.Persistence;
+using Sortopia.WPF.Rendering;
 using Sortopia.WPF.ViewModels.Pages.FileInspector;
 using Sortopia.WPF.Views.Pages.FileInspector;
 using Sortopia.WPF.Views.Shared.Controls;
@@ -113,13 +114,15 @@ public sealed class ToroidalLatticeTests : IDisposable
         model.SelectedGeneration = 5;
         Assert.Equal(0, model.Minimum); Assert.Equal(0, model.Maximum);
         Assert.All(model.Cells, cell => Assert.Null(cell.Value));
+        Assert.Empty(model.LegendSteps);
     }
 
     [Fact]
     public void Selected_generation_scale_uses_each_metrics_pool_range_and_can_return_to_fixed_scale()
     {
         using var model = new ToroidalLatticeViewModel(Summary(0, 5, 20));
-        Assert.Equal("All generations (fixed)", model.SelectedColorScale);
+        Assert.Equal("12-step cycle", model.SelectedColorScale);
+        Assert.True(model.UsesCyclicColors);
         model.SelectedGeneration = 5;
         model.SelectedColorScale = "Selected generation";
         (double Min, double Max)[] expected = [(15, 35), (17, 37), (7, 17), (8, 18), (45, 105), (46, 106)];
@@ -130,14 +133,12 @@ public sealed class ToroidalLatticeTests : IDisposable
             Assert.Equal(0, model.Normalize(model.At(0, 0)!.Value!.Value));
             Assert.Equal(1, model.Normalize(model.At(1, 1)!.Value!.Value));
         }
-        Assert.Contains("selected generation", model.ScaleDescription);
         model.SelectedMetric = model.Metrics[0];
         model.SelectedColorScale = "All generations (fixed)";
         Assert.Equal(5, model.SelectedGeneration);
         Assert.Equal(15, model.At(0, 0)!.Value);
         Assert.Equal(10, model.Minimum); Assert.Equal(50, model.Maximum);
         Assert.Equal(.125, model.Normalize(15));
-        Assert.Contains("fixed across all", model.ScaleDescription);
     }
 
     [Fact]
@@ -223,10 +224,17 @@ public sealed class ToroidalLatticeTests : IDisposable
         foreach (var row in summary.Rows) row.MinimumScore = 7;
         using var constant = new ToroidalLatticeViewModel(summary);
         constant.SelectedMetric = constant.Metrics[4]; Assert.Equal(.5, constant.Normalize(7));
+        Assert.Equal("7", Assert.Single(constant.LegendSteps).Label);
+        Assert.Same(constant.ColorFor(7), constant.LegendSteps[0].Color);
         summary.Rows[0].MeanScore = -double.MaxValue; summary.Rows[1].MeanScore = double.MaxValue;
         using var extreme = new ToroidalLatticeViewModel(summary);
         extreme.SelectedMetric = extreme.Metrics[5];
         Assert.Equal(0, extreme.Normalize(-double.MaxValue)); Assert.Equal(1, extreme.Normalize(double.MaxValue)); Assert.Equal(.5, extreme.Normalize(0));
+        Assert.False(extreme.UsesIntegerCycle);
+        Assert.Equal(12, extreme.LegendSteps.Count);
+        Assert.All(extreme.LegendSteps, step => Assert.True(double.IsFinite(step.Value)));
+        Assert.Same(LatticePalette.Colors[0], extreme.ColorFor(-double.MaxValue));
+        Assert.Same(LatticePalette.Colors[11], extreme.ColorFor(double.MaxValue));
     }
 
     [Fact]
@@ -316,6 +324,113 @@ public sealed class ToroidalLatticeTests : IDisposable
         public override void WriteLine(string? message) { if (message is not null) Messages.Add(message); }
     }
     [Fact]
+    public void Integer_colors_repeat_every_twelve_units_with_actual_values_in_the_legend()
+    {
+        using var model = new ToroidalLatticeViewModel(Summary(0, 20));
+        Assert.True(model.UsesIntegerCycle);
+        Assert.Equal(12, model.LegendSteps.Select(step => step.Color.Fill.Color).Distinct().Count());
+        Assert.Equal(Enumerable.Range(10, 12).Select(value => value.ToString()), model.LegendSteps.Select(step => step.Label));
+        foreach (var value in Enumerable.Range(-24, 72))
+        {
+            Assert.Same(model.ColorFor(value), model.ColorFor(value + 12));
+            Assert.NotSame(model.ColorFor(value), model.ColorFor(value + 1));
+        }
+        Assert.All(model.LegendSteps, step => Assert.Same(model.ColorFor(step.Value), step.Color));
+        var legend = model.LegendSteps;
+        model.SelectedGeneration = 20;
+        Assert.Same(legend, model.LegendSteps);
+    }
+
+    [Fact]
+    public void Fractional_values_use_twelve_equal_bands_and_keep_fixed_or_frame_scaling()
+    {
+        var summary = Summary(0, 12);
+        foreach (var row in summary.Rows) row.MeanScore = 42.25 + row.Generation + row.PoolIndex * 6;
+        using var model = new ToroidalLatticeViewModel(summary);
+        model.SelectedMetric = model.Metrics[5];
+        Assert.False(model.UsesIntegerCycle);
+        void CheckBands(double minimum, double step)
+        {
+            Assert.Equal(12, model.LegendSteps.Count);
+            for (var index = 0; index < 12; index++)
+            {
+                var entry = model.LegendSteps[index];
+                Assert.Equal(minimum + index * step, entry.Value);
+                Assert.Equal(entry.Value.ToString("F2"), entry.Label);
+                Assert.Same(LatticePalette.Colors[index], entry.Color);
+                Assert.Same(entry.Color, model.ColorFor(entry.Value));
+                Assert.Same(entry.Color, model.ColorFor(entry.Value + step / 2));
+            }
+            Assert.Same(model.LegendSteps[^1].Color, model.ColorFor(model.Maximum));
+        }
+        CheckBands(42.25, 2);
+        var fixedLegend = model.LegendSteps;
+        model.SelectedGeneration = 12;
+        Assert.Same(fixedLegend, model.LegendSteps);
+        model.SelectedColorScale = "Selected generation";
+        CheckBands(54.25, 1);
+        model.SelectedGeneration = 0;
+        CheckBands(42.25, 1);
+        model.SelectedColorScale = "All generations (fixed)";
+        CheckBands(42.25, 2);
+
+        foreach (var row in summary.Rows) row.MeanScore = 42.00000001 + row.PoolIndex * .00000006;
+        model.UpdateSummary(summary);
+        Assert.Equal(12, model.LegendSteps.Select(entry => entry.Value).Distinct().Count());
+        Assert.All(model.LegendSteps, entry => Assert.Equal(42d.ToString("F2"), entry.Label));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Rendered_cells_and_legend_swatches_match_for_integer_and_fractional_values(bool fractional) => Sta(() =>
+    {
+        var lattice = SorterPoolLattice.create([12, 2], MapModule.OfSeq(Enumerable.Range(0, 24)
+            .Select(index => Tuple.Create(PoolId(index), latticePoint.create([index % 12, index / 12])))));
+        var rows = Enumerable.Range(0, 24).Select(index => { var row = Row(0, index); row.MeanCeLength = fractional ? 42.25 + index * .125 : 42 + index; return row; }).ToArray();
+        using var model = new ToroidalLatticeViewModel(new(TestsId, rows, FSharpOption<sorterPoolLattice>.Some(lattice)));
+        model.SelectedMetric = model.Metrics[1];
+        var view = new ToroidalLatticeView { DataContext = model };
+        view.Measure(new Size(900, 700)); view.Arrange(new Rect(0, 0, 900, 700)); view.UpdateLayout();
+        var diagram = (ToroidalLatticeDiagram)view.FindName("LatticeDiagram");
+        var bitmap = new RenderTargetBitmap(900, 700, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(view);
+        if (Environment.GetEnvironmentVariable("SORTOPIA_CYCLIC_PREVIEW") is { Length: > 0 } preview)
+        {
+            var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var output = File.Create(Path.Combine(Path.GetDirectoryName(preview)!, fractional ? "fractional.png" : "integer.png")); encoder.Save(output);
+        }
+        Color Pixel(Point point)
+        {
+            var pixel = new byte[4];
+            bitmap.CopyPixels(new Int32Rect((int)point.X, (int)point.Y, 1, 1), pixel, 4, 0);
+            return Color.FromArgb(pixel[3], pixel[2], pixel[1], pixel[0]);
+        }
+        foreach (var cell in model.Cells)
+        {
+            var rect = diagram.CellBounds(cell);
+            var point = diagram.TranslatePoint(new Point(rect.Left + 6, rect.Top + 6), view);
+            Assert.Equal(model.ColorFor(cell.Value!.Value).Fill.Color, Pixel(point));
+        }
+        var legend = (ItemsControl)view.FindName("ColorLegendSteps");
+        Assert.Equal(12, legend.Items.Count);
+        double? swatchTop = null;
+        for (var index = 0; index < legend.Items.Count; index++)
+        {
+            var presenter = (ContentPresenter)legend.ItemContainerGenerator.ContainerFromIndex(index);
+            var panel = (StackPanel)VisualTreeHelper.GetChild(presenter, 0);
+            var swatch = (Border)panel.Children[0];
+            var label = (TextBlock)panel.Children[1];
+            Assert.Equal(model.LegendSteps[index].Label, label.Text);
+            var top = swatch.TranslatePoint(new Point(), view).Y;
+            swatchTop ??= top;
+            Assert.Equal(swatchTop.Value, top);
+            Assert.True(label.TranslatePoint(new Point(), view).Y >= swatch.TranslatePoint(new Point(0, swatch.ActualHeight), view).Y);
+            Assert.Equal(model.LegendSteps[index].Color.Fill.Color, Pixel(swatch.TranslatePoint(new Point(6, 6), view)));
+        }
+    });
+
+    [Fact]
     public void Heat_map_renders_rectangular_cells_and_controls_without_binding_errors()
     {
         for (var pass = 0; pass < 2; pass++) Sta(() =>
@@ -336,14 +451,17 @@ public sealed class ToroidalLatticeTests : IDisposable
                 var metric = (ComboBox)view.FindName("MetricSelector"); Assert.Equal(6, metric.Items.Count);
                 metric.SelectedItem = model.Metrics[1]; Layout(); Assert.Same(model.Metrics[1], model.SelectedMetric);
                 var generation = (ComboBox)view.FindName("GenerationSelector"); generation.SelectedItem = 5; Layout(); Assert.Equal(5, model.SelectedGeneration);
-                var scale = (ComboBox)view.FindName("ColorScaleSelector"); Assert.Equal(2, scale.Items.Count);
+                var scale = (ComboBox)view.FindName("ColorScaleSelector"); Assert.Equal(3, scale.Items.Count);
+                var legend = (ItemsControl)view.FindName("ColorLegendSteps");
+                Assert.Equal(12, legend.Items.Count);
                 scale.SelectedItem = "Selected generation"; Layout(); Assert.Equal("Selected generation", model.SelectedColorScale);
+                Assert.Same(model.LegendSteps, legend.ItemsSource);
                 Assert.Equal(17, model.Minimum); Assert.Equal(37, model.Maximum);
                 ((Button)view.FindName("PlayPauseButton")).Command.Execute(null); Assert.True(model.IsPlaying);
                 ((ComboBox)view.FindName("PlaybackSpeedSelector")).SelectedItem = 2d; Layout(); Assert.Equal(2, model.PlaybackSpeed);
                 view.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent)); Assert.False(model.IsPlaying);
                 model.PlayPauseCommand.Execute(null); view.DataContext = null; Assert.False(model.IsPlaying);
-                view.DataContext = model; Layout();
+                view.DataContext = model; model.SelectedColorScale = "12-step cycle"; Layout();
                 var bitmap = new RenderTargetBitmap(800, 650, 96, 96, PixelFormats.Pbgra32); bitmap.Render(view);
                 Assert.Empty(errors.Messages);
                 if (Environment.GetEnvironmentVariable("SORTOPIA_LATTICE_PREVIEW") is { Length: > 0 } preview)

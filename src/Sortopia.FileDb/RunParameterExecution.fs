@@ -74,9 +74,21 @@ module RunParameterExecution =
         let item = RunParameterFiles.loadFile path
         inspect (RunParameterFiles.projectFolder (System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath path))) item token
 
-    /// A quick status check, not a substitute for inspectFile before consuming
-    /// results. Every ordinary output, snapshot and summary has its identity,
-    /// envelope bounds and compressed payload checksum checked.
+    /// Routine page status: derive expected paths from already loaded parameters
+    /// and check only file presence. Completion here does not imply validation.
+    let inspectPresence folder (item: runParameters) (token: CancellationToken) =
+        token.ThrowIfCancellationRequested()
+        let outputs =
+            try
+                let keys = planWorkItem item token |> Map.toArray |> Array.map (snd >> _.Key)
+                OutputPlan.inspectPresence (SortopiaFileDb(folder, item.ProjectId)) keys token
+            with
+            | :? OperationCanceledException -> reraise ()
+            | error -> { State = outputState.Invalid; Available = []; ExpectedCount = 0; Error = error.GetBaseException().Message }
+        { Id = item.Id; RunId = item.RunId; Outputs = outputs }
+
+    /// Explicit integrity check: reads every ordinary output, snapshot and summary
+    /// to verify identity, envelope bounds and compressed payload checksum.
     let inspectFileIntegrity path (token: CancellationToken) =
         token.ThrowIfCancellationRequested()
         let item = RunParameterFiles.loadFile path
@@ -227,7 +239,7 @@ module RunParameterExecution =
             let memory = ExecutionMemoryGate(options.MemoryTargetBytes)
             let cpu = ExecutionCpuBudget(options.CpuWorkers)
             let estimates = Collections.Concurrent.ConcurrentDictionary<Guid<workItemId>, int64>()
-            let validated = Collections.Concurrent.ConcurrentDictionary<Guid<workItemId>, byte array array * outputInspection>()
+            let validation = OutputValidationCache(database, token)
             let store = database :> ISortopiaDb
             let owners = Collections.Generic.Dictionary<string, Guid<workItemId>>(StringComparer.OrdinalIgnoreCase)
             let checkedInputs = Collections.Generic.HashSet<storedDataReference>()
@@ -238,6 +250,17 @@ module RunParameterExecution =
             let sharedReferences = workItems |> Array.map (fun item -> Set.ofList item.SetupInputs) |> Set.intersectMany
             let mutable preparedInputs = Map.empty
             let pending = Collections.Generic.HashSet<Guid<workItemId>>()
+            let resuming = Collections.Generic.HashSet<Guid<workItemId>>()
+            let inspectOutputs (item: runParameters) plan =
+                if item.Sgd.IsSome then
+                    notify progress $"Validating latest checkpoint for work item {item.Id}" 0L (int64 workItems.Length)
+                    FileResultsHost.inspectEvolution database item.Parameters plan item.Reporting item.Sgd validation token
+                else
+                    let updates = Diagnostics.Stopwatch.StartNew()
+                    validation.Inspect(plan, fun completed total ->
+                        if completed = 0 || completed + 1 = total || updates.ElapsedMilliseconds >= 500L then
+                            notify progress $"Validating saved outputs for work item {item.Id} ({completed + 1}/{total})" 0L (int64 workItems.Length)
+                            updates.Restart())
             let claimOutputs notifyOwner (item: runParameters) (plan: Map<runDataOutput, plannedOutput>) =
                 for KeyValue(_, output) in plan do
                     let path = database.GetPath output.Key.Reference
@@ -263,16 +286,10 @@ module RunParameterExecution =
                 // Completed model sets also need space when their payload is decoded
                 // for the execution-time completion check.
                 estimates[item.Id] <- generationEstimate
-                let before = OutputPlan.fingerprints database plan token
-                let inspection = OutputPlan.inspect store plan token
+                let inspection = inspectOutputs item plan
                 if inspection.State = outputState.Invalid then invalidOp $"Work item {item.Id}: {inspection.Error}"
-                if inspection.State = outputState.Complete then
-                    // Hash both sides of full decoding so a concurrent replacement
-                    // cannot associate a successful check with unvalidated bytes.
-                    match before with
-                    | Some hashes when OutputPlan.fingerprints database plan token = before ->
-                        validated[item.Id] <- hashes, inspection
-                    | _ -> ()
+                if item.Sgd.IsSome && inspection.Available |> List.exists (fun output -> output.Reference.DataType.IsSorterPoolSet) then
+                    resuming.Add item.Id |> ignore
                 if inspection.State <> outputState.Complete then
                     pending.Add item.Id |> ignore
                     if options.MemoryTargetBytes > 0L then
@@ -282,7 +299,9 @@ module RunParameterExecution =
                         let raw = item.SetupInputs |> List.filter (fun reference -> not (Set.contains reference sharedReferences)) |> List.sumBy (fun reference ->
                             int64 (DataEnvelope.readHeader (database.GetPath reference) token).Envelope.RawLength)
                         estimates[item.Id] <- max generationEstimate (max (max (64L * 1024L * 1024L) (raw * 3L)) (ExecutionTuning.populationReservationBytes item.Parameters))
-                    let references = item.SetupInputs |> List.filter checkedInputs.Add
+                    let references = item.SetupInputs
+                                     |> List.filter (fun reference -> not (resuming.Contains item.Id && reference.DataType.IsSorterPoolSet))
+                                     |> List.filter checkedInputs.Add
                     for reference in references do
                         if reference.DataType.IsSorterPoolSet then
                             database.ValidatePoolSource(reference, token)
@@ -300,12 +319,14 @@ module RunParameterExecution =
             // per-file ceiling, before launching mutation workers. The cache keeps
             // selected seed models, not every large source pool.
             let prepareItem (item: runParameters) =
-                if pending.Contains item.Id then
+                // A continuation prepares its tests lazily during execution. Do
+                // not load a large checkpoint here only to discard and reload it.
+                if pending.Contains item.Id && not (resuming.Contains item.Id) then
                     token.ThrowIfCancellationRequested()
                     notify progress $"Preparing shared inputs for work item {item.Id}" 0L (int64 items.Length)
                     use allocation = cpu.Register()
                     let inputs = item.SetupInputs |> List.map (fun reference -> { Reference = reference; Reused = true })
-                    let host = FileResultsHost.createWithPreparedInputs options.MaxWorkersPerFile folder item.ProjectId item.Results item.Parameters inputs preparedInputs item.Reporting item.Sgd token
+                    let host = FileResultsHost.createWithValidation options.MaxWorkersPerFile folder item.ProjectId item.Results item.Parameters inputs preparedInputs item.Reporting item.Sgd validation token
                     (ResultsFunctionCatalog.requireVersion item.Results.FunctionName item.Results.FunctionVersion).Prepare
                         { host with PreparationCache = Some preparationCache; EvaluationBudget = Some allocation }
                 else Set.empty
@@ -337,38 +358,33 @@ module RunParameterExecution =
                     token.ThrowIfCancellationRequested()
                     notifyItem itemProgress item.Id workItemExecutionState.Running ""
                     token.ThrowIfCancellationRequested()
-                    let reusable =
-                        match validated.TryGetValue item.Id with
-                        | true, (hashes, inspection) when OutputPlan.fingerprints database plan token = Some hashes -> Some inspection
-                        | _ -> None
                     let skip (inspection: outputInspection) =
                         label <- $"Skipping complete work item {item.Id} · outputs already available"
                         inspection.Available
                     let outputs =
-                        match reusable with
-                        | Some inspection -> skip inspection
-                        | None ->
-                            // Pending or changed outputs still need a full check under
-                            // admission, including work completed since preflight.
-                            let estimate = match estimates.TryGetValue item.Id with true, size -> size | _ -> 0L
-                            use admission = memory.Acquire(estimate, token)
-                            let inspection = OutputPlan.inspect store plan token
-                            match inspection.State with
-                            | outputState.Invalid -> invalidOp inspection.Error
-                            | outputState.Complete -> skip inspection
-                            | _ ->
-                                use timing = RunExecutionTiming.start folder item
-                                use allocation = cpu.Register()
-                                let inputs = item.SetupInputs |> List.map (fun reference -> { Reference = reference; Reused = true })
-                                let host = FileResultsHost.createWithPreparedInputs options.MaxWorkersPerFile folder item.ProjectId item.Results item.Parameters inputs preparedInputs item.Reporting item.Sgd token
-                                let host = { host with PreparationCache = Some preparationCache
-                                                       EvaluationBudget = Some allocation
-                                                       GenerationProgress =
-                                                           if isNull generationProgress then None
-                                                           else Some (fun generation ->
-                                                               if not (isNull generationProgress) then generationProgress.Report { Id = item.Id; Generation = generation }) }
-                                (ResultsFunctionCatalog.requireVersion item.Results.FunctionName item.Results.FunctionVersion).Execute host
-                                host.Outputs.Stored
+                        // Recheck the latest evolution checkpoint (ordinary work
+                        // still checks all outputs), including preflight replacements.
+                        let estimate = match estimates.TryGetValue item.Id with true, size -> size | _ -> 0L
+                        use admission = memory.Acquire(estimate, token)
+                        let inspection = inspectOutputs item plan
+                        match inspection.State with
+                        | outputState.Invalid -> invalidOp inspection.Error
+                        | outputState.Complete -> skip inspection
+                        | _ ->
+                            use timing = RunExecutionTiming.start folder item
+                            use allocation = cpu.Register()
+                            let inputs = item.SetupInputs |> List.map (fun reference -> { Reference = reference; Reused = true })
+                            let preparation = if item.Sgd.IsSome then "Loading resume checkpoint" else "Preparing results inputs"
+                            notify progress $"{preparation} for work item {item.Id}" 0L (int64 items.Length)
+                            let host = FileResultsHost.createWithValidation options.MaxWorkersPerFile folder item.ProjectId item.Results item.Parameters inputs preparedInputs item.Reporting item.Sgd validation token
+                            let host = { host with PreparationCache = Some preparationCache
+                                                   EvaluationBudget = Some allocation
+                                                   GenerationProgress =
+                                                       Some (fun generation ->
+                                                           if not (isNull generationProgress) then generationProgress.Report { Id = item.Id; Generation = generation }
+                                                           notify progress $"Work item {item.Id} · saved generation {generation}" 0L (int64 items.Length)) }
+                            (ResultsFunctionCatalog.requireVersion item.Results.FunctionName item.Results.FunctionVersion).Execute host
+                            host.Outputs.Stored
                     results[item.Id] <-
                         { Phase = runExecutionPhase.Results; FunctionName = string item.Results.FunctionName
                           SetupSetNumber = item.SetupSetNumber; SetNumber = item.SetNumber; Parameters = item.Parameters; StoredOutputs = outputs }

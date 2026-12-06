@@ -263,11 +263,18 @@ Their saved per-pool statistics drive the **Pool lattice heat map** in the
 summary viewer: minimum or average CE length, stage length, or score. Related
 summary batches are combined by exact query and input identities, apart from
 sampled-generation keys. Select a saved generation or use previous/next,
-play/pause, and speed controls to traverse the saved sequence. **Color scale**
-defaults to **All generations (fixed)** for comparison over time. Choose
-**Selected generation** to spread the colors across that generation's pool
-values; the range and legend update on every playback frame. Switching scales
-preserves the selected generation and playback state.
+play/pause, and speed controls to traverse the saved sequence. **Color mapping**
+defaults to **12-step cycle**, a spectral palette from red through violet, with
+magenta closing the cycle back to red. Whole-number statistics repeat every twelve units
+(for example, 42 and 54 share a color), including negative scores. The legend
+shows one cycle in a single row starting at the minimum, with actual numbers below
+the swatches. Fractional labels use two decimal places.
+When any value is fractional, the loaded range is divided into twelve equal-width
+bands instead. Each label gives its band's starting value; hover for the full
+interval. **All generations (fixed)** and **Selected generation** also divide
+their respective ranges into twelve bands; the latter updates on every playback
+frame. Constant ranges show one labeled swatch. Switching mappings preserves
+the selected generation and playback state.
 
 Older summaries remain readable. When their exact source pool set is available,
 the viewer reads its lattice layout once per history load; heat-map values come
@@ -314,10 +321,19 @@ parameters. Its result contract starts at version 1; snapshot formats are shared
 with the existing evolution families.
 
 The implementation indexes coordinates once and retains neighbor indices only
-for the active axis, rebuilding those indices when the axis changes. It processes
-one destination's candidates at a time in mutation/evaluation batches of 128.
-Memory holds the old and new populations plus one pool's candidates, rather than
-all of the grid's mutants. Populations and saved genealogy still reside in memory.
+for the active axis, rebuilding those indices when the axis changes. For scans
+with multiple pools, destinations run in parallel under one CPU-budget lease per
+generation. Each worker processes one destination's candidates in sequential
+mutation/evaluation batches of 128, with no nested worker leases. Every worker
+reads the previous generation and owns a separate output slot. All workers join
+before global duplicate removal, reporting, or genealogy rebasing. A one-pool
+scan retains parallel evaluation within its pool.
+
+Memory holds the old and new populations plus one pool's candidates per active
+worker, rather than all of the grid's mutants. Populations and saved genealogy
+still reside in memory. Worker count changes scheduling only: results, tie-breaks,
+scan phase, and checkpoint continuation are unchanged, so the function contract
+remains version 1.
 
 Library entry points are `StandardSgd.runObservedScanningPoolsWithSnapshots` and
 `StandardSgd.resumeObservedScanningWithSnapshots`, accepting

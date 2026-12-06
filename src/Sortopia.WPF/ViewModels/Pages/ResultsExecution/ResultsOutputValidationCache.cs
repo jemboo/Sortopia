@@ -8,30 +8,16 @@ namespace Sortopia.WPF.ViewModels.Pages.ResultsExecution;
 
 /// <summary>
 /// Keeps validation receipts, never decoded model populations. Successful full
-/// checks can be reused; known payload errors remain visible on a quick refresh.
+/// checks can be reused by the explicit Fully validate command.
 /// Every reuse hashes the complete files again, including their envelopes, so
 /// changed bytes invalidate a receipt even when file sizes and dates are unchanged.
 /// The cache is local to this page's folder session and writes nothing to disk.
 /// </summary>
 internal sealed class ResultsOutputValidationCache
 {
-    private sealed record Receipt(string[] Paths, byte[][] Hashes, workItemOutputStatus Inspection);
+    private sealed record Receipt(byte[][] Hashes, workItemOutputStatus Inspection);
     private readonly ConcurrentDictionary<string, Receipt> receipts = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-
-    internal workItemOutputStatus InspectIntegrity(string path, CancellationToken token)
-    {
-        path = Path.GetFullPath(path);
-        var result = RunParameterExecution.inspectFileIntegrity(path, token);
-        if (result.Outputs.State == outputState.Complete && receipts.TryGetValue(path, out var receipt)
-            && receipt.Inspection.Outputs.State == outputState.Invalid)
-        {
-            if (Fingerprints(receipt.Paths, token) is { } hashes && Same(hashes, receipt.Hashes))
-                return receipt.Inspection;
-            receipts.TryRemove(path, out _);
-        }
-        return result;
-    }
 
     internal (workItemOutputStatus Inspection, bool Reused) Inspect(string path, CancellationToken token)
     {
@@ -55,9 +41,9 @@ internal sealed class ResultsOutputValidationCache
         // Full checks always retry failures, which can include transient I/O errors.
         // Reading both sides of validation prevents associating a receipt with
         // bytes that changed while the full decoder was checking them.
-        if (inspection.Outputs.State is outputState.Complete or outputState.Invalid && before is not null
+        if (inspection.Outputs.State == outputState.Complete && before is not null
             && Fingerprints(paths, token) is { } after && Same(before, after))
-            receipts[path] = new(paths, after, inspection);
+            receipts[path] = new(after, inspection);
         return (inspection, false);
     }
 

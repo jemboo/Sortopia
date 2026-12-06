@@ -41,18 +41,10 @@ public sealed partial class WorkspaceTreeNode
 internal sealed record WorkspaceExecutionProject(Guid Id, string? Folder, Guid[] Runs);
 internal sealed record WorkspaceExecutionProjectResult(WorkspaceExecutionCounts Unassigned, Dictionary<Guid, WorkspaceExecutionCounts> Runs);
 
-/// <summary>Background display cache; execution still performs its own full validation.</summary>
+/// <summary>Background file-presence checks; remembers ownership of unreadable parameter files.</summary>
 internal sealed class WorkspaceExecutionProgressReader
 {
-    private sealed record Stamp(string Path, long Length, long Written, long Created);
-    private sealed record Receipt(Guid RunId, Stamp[] Files, WorkspaceExecutionCounts Counts);
-    private readonly Dictionary<string, Receipt> receipts = new(StringComparer.OrdinalIgnoreCase);
-
-    private static Stamp[] Stamps(IEnumerable<string> paths) => paths.Select(path =>
-    {
-        var file = new FileInfo(path);
-        return file.Exists ? new Stamp(path, file.Length, file.LastWriteTimeUtc.Ticks, file.CreationTimeUtc.Ticks) : new(path, -1, 0, 0);
-    }).ToArray();
+    private readonly Dictionary<string, Guid> owners = new(StringComparer.OrdinalIgnoreCase);
 
     public Dictionary<Guid, WorkspaceExecutionProjectResult> Read(WorkspaceExecutionProject[] projects, CancellationToken token)
     {
@@ -81,26 +73,16 @@ internal sealed class WorkspaceExecutionProgressReader
             foreach (var path in files)
             {
                 token.ThrowIfCancellationRequested(); active.Add(path);
-                receipts.TryGetValue(path, out var receipt);
-                Guid? runId = receipt?.RunId;
+                Guid? runId = owners.TryGetValue(path, out var owner) ? owner : null;
                 WorkspaceExecutionCounts counts;
                 try
                 {
                     var item = RunParameterFiles.loadFile(path);
                     if (item.ProjectId != project.Id) { runId = null; throw new InvalidDataException("Parameter file belongs to another project."); }
                     runId = item.RunId;
-                    var store = new SortopiaFileDb(project.Folder!, project.Id);
-                    var paths = RunOutputFiles.keys(item).Select(key => store.GetPath(key.Reference)).ToArray();
-                    var before = Stamps(paths);
-                    if (receipt is not null && receipt.RunId == item.RunId && before.SequenceEqual(receipt.Files)) counts = receipt.Counts;
-                    else
-                    {
-                        // Stream/check envelopes and checksums without decoding sorter populations.
-                        var inspection = RunParameterExecution.inspectFileIntegrity(path, token).Outputs;
-                        counts = new(1, inspection.State == outputState.Complete ? 1 : 0, inspection.State == outputState.Invalid);
-                        if (before.SequenceEqual(Stamps(paths))) receipts[path] = new(item.RunId, before, counts);
-                        else receipts.Remove(path);
-                    }
+                    owners[path] = item.RunId;
+                    var inspection = RunParameterExecution.inspectPresence(project.Folder!, item, token).Outputs;
+                    counts = new(1, inspection.State == outputState.Complete ? 1 : 0, inspection.State == outputState.Invalid);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception) { counts = new(1, 0, true); }
@@ -109,7 +91,7 @@ internal sealed class WorkspaceExecutionProgressReader
             }
             results[project.Id] = new(unassigned, runs);
         }
-        foreach (var path in receipts.Keys.Where(path => !active.Contains(path)).ToArray()) receipts.Remove(path);
+        foreach (var path in owners.Keys.Where(path => !active.Contains(path)).ToArray()) owners.Remove(path);
         return results;
     }
 }

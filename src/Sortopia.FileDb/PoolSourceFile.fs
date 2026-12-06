@@ -197,7 +197,7 @@ module internal PoolSourceFile =
         scan true (fun _ -> true) ignore stream header reference testsId channelCount token
 
     let inspect stream header reference token =
-        scan false (fun _ -> true) ignore stream header reference None None token |> ignore
+        scan false (fun _ -> true) ignore stream header reference None None token
 
     /// Legacy summaries need only layout metadata from their exact source population.
     let layout stream header reference testsId token =

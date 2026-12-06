@@ -137,6 +137,95 @@ module ToroidalScanTests =
         let parallelResult = StandardSgd.runObservedScanningPoolsWithSnapshots { DwellTime = 1<generation> } Set.empty ignore parallelOptions configuration mutator source tests
         Assert.Equal(local, parallelResult)
 
+    [<Theory>]
+    [<InlineData(false, false)>]
+    [<InlineData(false, true)>]
+    [<InlineData(true, false)>]
+    [<InlineData(true, true)>]
+    let ``parallel pools preserve every synchronous generation and checkpoint with unequal cutoffs`` distinct track =
+        let original = fixture [|2; 3|]
+        let pools = original.Pools |> Array.mapi (fun index pool -> { pool with RawCeLength = UMX.tag (index % 6) })
+        let source = { original with Pools = pools }
+        let before = restore source
+        let configuration = { settings source 6<generation> track with
+                                SortersPerPool = 4<sorterCount>; ParentSorterFraction = 1.0; ChildrenPerParent = 3<sorterCount>
+                                DistinctSorterHashes = distinct; AdjustCeLengthFrequency = 2<adjustCeLengthFrequency> }
+        let mutator = SimpleSorterModelMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
+                        (UMX.tag 0.3) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.Simple
+        let scan = { DwellTime = 2<generation> }
+        let boundaries = set [0<generation>; 2<generation>; 4<generation>; 6<generation>]
+        let evolve workers =
+            let snapshots = ResizeArray<sorterPoolSet>()
+            StandardSgd.runObservedScanningPoolsWithSnapshots scan boundaries snapshots.Add
+                (ParallelOptions(MaxDegreeOfParallelism = workers)) configuration mutator source tests |> ignore
+            snapshots.ToArray()
+        let expected = evolve 1
+        for workers in [2; 8] do
+            let actual = evolve workers
+            Assert.Equal<sorterPoolSet>(expected, actual)
+            for index = 0 to actual.Length - 1 do
+                Assert.Equal<sgdPoolStatistics>(EvolutionReports.summarize configuration.SelectionMeasure expected[index],
+                                                EvolutionReports.summarize configuration.SelectionMeasure actual[index])
+            let continued = StandardSgd.resumeObservedScanningWithSnapshots scan boundaries ignore
+                                (ParallelOptions(MaxDegreeOfParallelism = workers)) configuration mutator (restore actual[3]) tests
+            Assert.Equal(Array.last expected, continued)
+        if distinct then Assert.Contains(expected[0].Pools, fun pool -> Array.isEmpty pool.Members)
+        if track then
+            for current in expected |> Array.skip 1 do
+                let anchor = expected[int current.Pools[0].Genealogy.Value.BaseGeneration]
+                for poolIndex = 0 to current.Pools.Length - 1 do
+                    for memberValue in current.Pools[poolIndex].Members do
+                        let lineage = SorterPoolGenealogy.reconstructLineage mutator anchor current poolIndex memberValue.Id
+                        Assert.Equal(SorterModel.getId memberValue.Model, SorterModel.getId (Array.last lineage).Model)
+        Assert.Equal(before, source)
+
+    [<Fact>]
+    let ``parallel scan leases once per generation and releases before publishing`` () =
+        let source = fixture [|2; 3|]
+        let configuration = settings source 3<generation> false
+        let requests = ResizeArray<int>()
+        let mutable active = false
+        let mutable released = 0
+        let budget = { new IEvaluationCpuBudget with
+                        member _.Acquire(requested, token) =
+                            token.ThrowIfCancellationRequested()
+                            Assert.False(active, "Inner work must not acquire another CPU lease.")
+                            active <- true
+                            requests.Add requested
+                            let workers = [|1; 3; 2|][requests.Count - 1]
+                            { new IEvaluationCpuLease with
+                                member _.WorkerCount = workers
+                                member _.Dispose() = active <- false; released <- released + 1 }
+                        member _.Dispose() = () }
+        let observe (snapshot: sorterPoolSet) =
+            Assert.False active
+            Assert.Equal(int snapshot.Generation, released)
+        let parallelResult =
+            StandardSgd.runObservedScanningPoolsWithSnapshots { DwellTime = 1<generation> } Set.empty observe
+                (EvaluationScheduling.options 4 (Some budget) CancellationToken.None) configuration mutator source tests
+        Assert.Equal(run 1<generation> configuration source, parallelResult)
+        Assert.Equal<int>([|4; 4; 4|], requests)
+
+    [<Fact>]
+    let ``cancelled pool phase releases its lease without publishing partial generation`` () =
+        let source = fixture [|2; 3|]
+        let configuration = settings source 1<generation> false
+        use cancellation = new CancellationTokenSource()
+        let mutable released = false
+        let budget = { new IEvaluationCpuBudget with
+                        member _.Acquire(_, _) =
+                            cancellation.Cancel()
+                            { new IEvaluationCpuLease with
+                                member _.WorkerCount = 2
+                                member _.Dispose() = released <- true }
+                        member _.Dispose() = () }
+        let snapshots = ResizeArray<sorterPoolSet>()
+        Assert.ThrowsAny<OperationCanceledException>(fun () ->
+            StandardSgd.runObservedScanningPoolsWithSnapshots { DwellTime = 1<generation> } Set.empty snapshots.Add
+                (EvaluationScheduling.options 4 (Some budget) cancellation.Token) configuration mutator source tests |> ignore) |> ignore
+        Assert.True released
+        Assert.Equal(0<generation>, (Assert.Single snapshots).Generation)
+
     [<Fact>]
     let ``scan supports existing copies with consistent mutation cursors`` () =
         let source = fixture [|2; 2|]

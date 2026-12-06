@@ -108,7 +108,8 @@ module RunOutputFiles =
         let last = combined.Rows[combined.Rows.Length - 1].Generation
         Some { Summary = combined; Files = files.ToArray(); MissingGenerations = missing.ToArray() |> Array.filter (fun generation -> generation <= last) }
 
-    /// Read atomic snapshot metadata on request or publication notification, without decoding populations.
+    /// Display progress from permanent file presence. Only the replaceable temporary
+    /// snapshot needs a small header read because its generation is not in its path.
     let completedGeneration folder (item: runParameters) (token: System.Threading.CancellationToken) =
         if item.Sgd.IsNone then None else
         let samples = samples item
@@ -120,10 +121,7 @@ module RunOutputFiles =
         let permanent = samples.Snapshots |> Array.rev |> Array.tryPick (fun (generation, key) ->
             token.ThrowIfCancellationRequested()
             let path = store.GetPath key.Reference
-            if not (System.IO.File.Exists path) then None else
-            let header = (DataEnvelope.readHeader path token).Envelope
-            if header.Id <> UMX.untag key.Id then invalidOp "Snapshot identity mismatch."
-            Some generation)
+            if System.IO.File.Exists path then Some generation else None)
         [permanent; temporary] |> List.choose id |> function [] -> None | values -> Some (List.max values)
 
     let loadSnapshot folder item generation token =

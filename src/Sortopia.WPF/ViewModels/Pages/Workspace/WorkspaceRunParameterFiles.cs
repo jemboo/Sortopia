@@ -25,7 +25,7 @@ public sealed class WorkspaceRunParameterFiles : ViewModelBase
     public bool HasLoaded { get; private set; }
     public string Error { get; private set; } = "";
     internal void ForgetRemovedFiles() { Rows = []; HasLoaded = false; OnPropertyChanged(""); }
-    public string Summary => IsRefreshing ? "Reading parameter files and checking results…"
+    public string Summary => IsRefreshing ? "Reading parameter files and checking for result files…"
         : !HasLoaded ? "Refresh to read this run's saved parameter files."
         : !HasFiles ? "No run parameter files found. Preview the combinations below, then generate files."
         : $"{Rows.Count:N0} files · {Rows.Count(row => row.FileStatus == "Ready"):N0} ready · {Rows.Count(row => row.ResultsStatus == "Complete"):N0} with complete results"
@@ -129,11 +129,9 @@ public sealed class WorkspaceRunParameterFiles : ViewModelBase
             var (setupValues, setupDetails, queries) = setupQueries.Read(parameters, token);
             try
             {
-                // Status refreshes must not decode every retained SGD population.
-                // Execution still performs full payload validation before reusing results.
-                var outputs = RunParameterExecution.inspectFileIntegrity(path, token).Outputs;
+                var outputs = RunParameterExecution.inspectPresence(RunParameterFiles.projectFolder(folder), parameters, token).Outputs;
                 rows.Add(new(path, runId, values, "Ready", outputs.State == outputState.Pending ? "Not generated" : outputs.State.ToString(),
-                    outputs.Error.Length > 0 ? outputs.Error : $"{outputs.Available.Length}/{outputs.ExpectedCount} result output files available. Full validation runs before execution.")
+                    outputs.Error.Length > 0 ? outputs.Error : $"{outputs.Available.Length}/{outputs.ExpectedCount} result output files present. File contents have not been checked.")
                     { SuffixStages = suffixStages, SuffixStagesDetails = suffixDetails,
                       InheritedSetupQueryValues = setupValues, InheritedSetupQueryDetails = setupDetails, SetupQueries = queries });
             }

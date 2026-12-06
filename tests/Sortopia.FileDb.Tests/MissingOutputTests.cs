@@ -43,6 +43,7 @@ public sealed class MissingOutputTests : IDisposable
                 Assert.Null(loaded.ResultValue);
             }
             Assert.Equal(outputState.Pending, OutputPlan.inspectIntegrity(store, [key], Token).State);
+            Assert.Equal(outputState.Pending, OutputPlan.inspectPresence(store, [key], Token).State);
         }
         finally { AppDomain.CurrentDomain.FirstChanceException -= Observe; }
         Assert.Empty(exceptions);
@@ -54,6 +55,7 @@ public sealed class MissingOutputTests : IDisposable
         Assert.True(store.CheckIntegrity(key, Token).IsError);
         Assert.True(((ISortopiaDb)store).TryLoad(key, Token).IsError);
         Assert.Equal(outputState.Invalid, OutputPlan.inspectIntegrity(store, [key], Token).State);
+        Assert.Equal(outputState.Complete, OutputPlan.inspectPresence(store, [key], Token).State);
     }
 
     [Fact]
@@ -83,6 +85,29 @@ public sealed class MissingOutputTests : IDisposable
         cancelled.Cancel();
         Assert.Throws<OperationCanceledException>(() => store.CheckIntegrity(key, cancelled.Token));
         Assert.Throws<OperationCanceledException>(() => ((ISortopiaDb)store).TryLoad(key, cancelled.Token));
+        Assert.Throws<OperationCanceledException>(() => OutputPlan.inspectPresence(store, [key], cancelled.Token));
+    }
+
+    [Fact]
+    public void Presence_checks_count_empty_and_locked_files_and_notice_additions_and_removals()
+    {
+        var projectId = Guid.NewGuid();
+        var store = new SortopiaFileDb(temporary.FullName, projectId);
+        var keys = new[] { "first", "second" }.Select(label => DataKey.create(projectId, "Results", false, "test", "1",
+            sortopiaDataType.NewSorterPoolSummarySet(label), [], parameterSet.fromBindings([]), [])).ToArray();
+        var paths = keys.Select(key => store.GetPath(key.Reference)).ToArray();
+        Directory.CreateDirectory(Path.GetDirectoryName(paths[0])!);
+        using (var held = new FileStream(paths[0], FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+        {
+            var partial = OutputPlan.inspectPresence(store, keys, Token);
+            Assert.Equal(outputState.Partial, partial.State); Assert.Equal(2, partial.ExpectedCount);
+            Assert.Equal(keys[0].Reference, Assert.Single(partial.Available).Reference);
+            File.WriteAllBytes(paths[1], [1, 2, 3]);
+            Assert.Equal(outputState.Complete, OutputPlan.inspectPresence(store, keys, Token).State);
+        }
+        foreach (var path in paths) File.Delete(path);
+        Directory.CreateDirectory(paths[0]); // A directory is not an output file.
+        Assert.Equal(outputState.Pending, OutputPlan.inspectPresence(store, keys, Token).State);
     }
 
     public void Dispose() => temporary.Delete(true);
