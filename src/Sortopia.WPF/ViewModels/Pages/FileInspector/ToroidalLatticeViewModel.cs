@@ -28,6 +28,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     private bool isPlaying, disposed, updating;
     private DispatcherTimer? timer;
     private double[] bandEdges = [];
+    private double legendMaximum;
     private string legendFormat = "0";
 
     public ToroidalLatticeViewModel(sorterPoolSummarySet summary) : this(PoolSummaryFrames.Create(summary)) { }
@@ -52,6 +53,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public IReadOnlyList<string> ColorScales { get; } = ["12-step cycle", "All generations (fixed)", "Selected generation"];
     public IReadOnlyList<LatticeLegendStep> LegendSteps { get; private set; } = [];
     public bool UsesIntegerCycle { get; private set; }
+    public bool UsesFractionalCycle { get; private set; }
     public IReadOnlyList<int> Generations { get; private set; } = [];
     public IReadOnlyList<LatticePoolCell> Cells { get; private set; } = [];
     public int Width => summary.Lattice!.Value.Lengths[0];
@@ -62,6 +64,8 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public double Maximum { get; private set; }
     public string MinimumLabel => Minimum.ToString(legendFormat, CultureInfo.CurrentCulture);
     public string MaximumLabel => Maximum.ToString(legendFormat, CultureInfo.CurrentCulture);
+    public string LegendMaximumLabel => legendMaximum.ToString(legendFormat, CultureInfo.CurrentCulture);
+    public string LegendRangeTitle => UsesFractionalCycle ? "Cycle range: " : "Value range: ";
     public bool UsesCyclicColors => SelectedColorScale == ColorScales[0];
     public bool IsPlaying => isPlaying;
     public string PlayPauseLabel => IsPlaying ? "Pause" : "Play";
@@ -141,28 +145,47 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         Maximum = range.Maximum;
         // Unit steps must be representable; very large scores use range bands.
         UsesIntegerCycle = UsesCyclicColors && range.HasValues && range.Integer;
+        UsesFractionalCycle = UsesCyclicColors && range.HasValues && !range.WholeNumbers;
+        legendMaximum = UsesFractionalCycle ? range.CycleMaximum : Maximum;
         bandEdges = Enumerable.Range(0, LatticePalette.Count + 1).Select(index => RangeValue(index / (double)LatticePalette.Count)).ToArray();
-        double[] labels = !range.HasValues ? [] : Minimum == Maximum ? [Minimum]
+        double[] labels = !range.HasValues ? [] : Minimum == legendMaximum ? [Minimum]
             : Enumerable.Range(0, LatticePalette.Count).Select(index => UsesIntegerCycle ? Minimum + index : bandEdges[index]).ToArray();
         legendFormat = !range.WholeNumbers || labels.Any(value => value != Math.Truncate(value)) ? "F2" : "0";
         LegendSteps = labels.Select((value, index) => new LatticeLegendStep(value,
-            value.ToString(legendFormat, CultureInfo.CurrentCulture), Minimum == Maximum ? value.ToString("G17", CultureInfo.CurrentCulture)
+            value.ToString(legendFormat, CultureInfo.CurrentCulture), Minimum == legendMaximum ? value.ToString("G17", CultureInfo.CurrentCulture)
                 : UsesIntegerCycle ? $"{value:G17}, {value + LatticePalette.Count:G17}, … (repeats every 12 integers)"
+                : UsesFractionalCycle ? $"{value:G17} ≤ value < {bandEdges[index + 1]:G17} (repeats over the cycle {Minimum:G17}–{legendMaximum:G17})"
                 : $"{value:G17} ≤ value {(index == LatticePalette.Count - 1 ? "≤" : "<")} {bandEdges[index + 1]:G17}",
             ColorFor(value))).ToArray();
-        foreach (var name in new[] { nameof(Minimum), nameof(Maximum), nameof(MinimumLabel), nameof(MaximumLabel), nameof(UsesCyclicColors), nameof(UsesIntegerCycle), nameof(LegendSteps) }) OnPropertyChanged(name);
+        foreach (var name in new[] { nameof(Minimum), nameof(Maximum), nameof(MinimumLabel), nameof(MaximumLabel), nameof(LegendMaximumLabel),
+            nameof(LegendRangeTitle), nameof(UsesCyclicColors), nameof(UsesIntegerCycle), nameof(UsesFractionalCycle), nameof(LegendSteps) }) OnPropertyChanged(name);
     }
     private double RangeValue(double fraction)
     {
         if (fraction == 0) return Minimum;
-        if (fraction == 1) return Maximum;
-        var span = Maximum - Minimum;
-        return double.IsFinite(span) ? Minimum + span * fraction : Minimum * (1 - fraction) + Maximum * fraction;
+        if (fraction == 1) return legendMaximum;
+        var span = legendMaximum - Minimum;
+        return double.IsFinite(span) ? Minimum + span * fraction : Minimum * (1 - fraction) + legendMaximum * fraction;
     }
     public LatticeColor ColorFor(double value)
     {
         if (UsesIntegerCycle) return LatticePalette.Colors[LatticePalette.IntegerIndex(value)];
-        if (Minimum == Maximum) return LatticePalette.Colors[LatticePalette.Count / 2];
+        if (Minimum == legendMaximum) return LatticePalette.Colors[LatticePalette.Count / 2];
+        if (UsesFractionalCycle && (value < Minimum || value >= legendMaximum))
+        {
+            // Scaling before subtraction also handles finite values spanning more than double.MaxValue.
+            var scale = double.IsFinite(value - Minimum) && double.IsFinite(legendMaximum - Minimum) ? 1 : .5;
+            var minimum = Minimum * scale;
+            var period = legendMaximum * scale - minimum;
+            // Reduce separately so a very large outlier does not erase the fractional cycle origin.
+            var valueRemainder = value * scale % period;
+            var minimumRemainder = minimum % period;
+            if (valueRemainder < 0) valueRemainder += period;
+            if (minimumRemainder < 0) minimumRemainder += period;
+            var remainder = valueRemainder >= minimumRemainder ? valueRemainder - minimumRemainder
+                : period - (minimumRemainder - valueRemainder);
+            value = (minimum + remainder) / scale;
+        }
         // Use the same boundaries as the legend so rounding at an edge cannot
         // assign its displayed starting value to the preceding color.
         for (var index = LatticePalette.Count - 1; index > 0; index--)

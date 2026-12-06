@@ -53,7 +53,7 @@
     </DataTemplate></ItemsControl.ItemTemplate>
    </ItemsControl>
    <TextBlock FontSize="11" Margin="0,5,0,0" Foreground="{DynamicResource Workspace.TextSecondary}">
-    <Run Text="Value range: " /><Run Text="{Binding MinimumLabel, Mode=OneWay}" /><Run Text=" – " /><Run Text="{Binding MaximumLabel, Mode=OneWay}" />
+    <Run Text="{Binding LegendRangeTitle, Mode=OneWay}" /><Run Text="{Binding MinimumLabel, Mode=OneWay}" /><Run Text=" – " /><Run Text="{Binding LegendMaximumLabel, Mode=OneWay}" />
    </TextBlock>
   </StackPanel>
   <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,8,0,4" AutomationProperties.LiveSetting="Polite" />

@@ -349,14 +349,14 @@ public sealed partial class ToroidalLatticeTests : IDisposable
     }
 
     [Fact]
-    public void Fractional_values_use_twelve_equal_bands_and_keep_fixed_or_frame_scaling()
+    public void Fractional_values_cycle_over_the_lower_half_and_keep_fixed_or_frame_scaling()
     {
         var summary = Summary(0, 12);
         foreach (var row in summary.Rows) row.MeanScore = 42.25 + row.Generation + row.PoolIndex * 6;
         using var model = new ToroidalLatticeViewModel(summary);
         model.SelectedMetric = model.Metrics[5];
         Assert.False(model.UsesIntegerCycle);
-        void CheckBands(double minimum, double step)
+        void CheckBands(double minimum, double step, bool cyclic = false)
         {
             Assert.Equal(12, model.LegendSteps.Count);
             for (var index = 0; index < 12; index++)
@@ -368,9 +368,9 @@ public sealed partial class ToroidalLatticeTests : IDisposable
                 Assert.Same(entry.Color, model.ColorFor(entry.Value));
                 Assert.Same(entry.Color, model.ColorFor(entry.Value + step / 2));
             }
-            Assert.Same(model.LegendSteps[^1].Color, model.ColorFor(model.Maximum));
+            Assert.Same(model.LegendSteps[cyclic ? 0 : model.LegendSteps.Count - 1].Color, model.ColorFor(minimum + step * 12));
         }
-        CheckBands(42.25, 2);
+        CheckBands(42.25, 1, cyclic: true);
         var fixedLegend = model.LegendSteps;
         model.SelectedGeneration = 12;
         Assert.Same(fixedLegend, model.LegendSteps);

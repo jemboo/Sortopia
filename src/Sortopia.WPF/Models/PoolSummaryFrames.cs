@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Windows;
 using Microsoft.FSharp.Core;
 using Sortopia.Evaluation.Sgd;
@@ -5,27 +6,50 @@ using Sortopia.Evaluation.Sgd;
 namespace Sortopia.WPF.Models;
 
 internal sealed record PoolHistogramFrame(EvolutionVisits Visits, int PoolCount, int MissingPools, long Members);
-internal readonly record struct PoolMetricRange(double Minimum, double Maximum, bool Integer, bool HasValues, bool WholeNumbers = true)
+internal sealed class PoolMetricRange
 {
+    private readonly ImmutableSortedDictionary<double, long> counts;
+    private PoolMetricRange(ImmutableSortedDictionary<double, long> counts)
+    {
+        this.counts = counts;
+        HasValues = counts.Count > 0;
+        if (!HasValues) return;
+        Minimum = counts.First().Key; Maximum = counts.Last().Key;
+        var rank = (counts.Values.Sum() + 1) / 2;
+        long cumulative = 0;
+        foreach (var (value, count) in counts)
+        {
+            WholeNumbers &= value == Math.Truncate(value);
+            Integer &= value == Math.Truncate(value) && Math.Abs(value) <= 9007199254740979d;
+            if (cumulative < rank) LowerHalfMaximum = value;
+            cumulative += count;
+        }
+        // A tied lower half has no span. Use the smallest observed nonzero span instead.
+        CycleMaximum = LowerHalfMaximum > Minimum ? LowerHalfMaximum : counts.Count > 1 ? counts.Skip(1).First().Key : Minimum;
+    }
+    internal double Minimum { get; }
+    internal double Maximum { get; }
+    internal double LowerHalfMaximum { get; }
+    internal double CycleMaximum { get; }
+    internal bool HasValues { get; }
+    internal bool Integer { get; } = true;
+    internal bool WholeNumbers { get; } = true;
+
     internal static PoolMetricRange Read(IEnumerable<double> values)
     {
-        var minimum = double.PositiveInfinity;
-        var maximum = double.NegativeInfinity;
-        var integer = true;
-        var wholeNumbers = true;
+        var counts = new Dictionary<double, long>();
         foreach (var value in values)
-        {
-            minimum = Math.Min(minimum, value); maximum = Math.Max(maximum, value);
-            integer &= value == Math.Truncate(value) && Math.Abs(value) <= 9007199254740979d;
-            wholeNumbers &= value == Math.Truncate(value);
-        }
-        return double.IsPositiveInfinity(minimum) ? new(0, 0, true, false) : new(minimum, maximum, integer, true, wholeNumbers);
+            counts[value] = counts.GetValueOrDefault(value) + 1;
+        return new(counts.ToImmutableSortedDictionary());
     }
     internal static PoolMetricRange Combine(IEnumerable<PoolMetricRange> ranges)
     {
         var values = ranges.Where(range => range.HasValues).ToArray();
-        return values.Length == 0 ? new(0, 0, true, false)
-            : new(values.Min(range => range.Minimum), values.Max(range => range.Maximum), values.All(range => range.Integer), true, values.All(range => range.WholeNumbers));
+        if (values.Length == 1) return values[0];
+        var counts = values.Length == 0 ? ImmutableSortedDictionary.CreateBuilder<double, long>() : values[0].counts.ToBuilder();
+        foreach (var range in values.Skip(1))
+            foreach (var (value, count) in range.counts) counts[value] = counts.GetValueOrDefault(value) + count;
+        return new(counts.ToImmutable());
     }
 }
 
@@ -80,14 +104,14 @@ internal sealed class PoolSummaryFrames
     internal static readonly Func<sgdPoolStatistics, double>[] MetricValues = [
         row => row.MinimumCeLength, row => row.MeanCeLength, row => row.MinimumStageLength,
         row => row.MeanStageLength, row => row.MinimumScore, row => row.MeanScore];
-    private PoolSummaryFrames(Guid testsId, FSharpOption<sorterPoolLattice>? lattice, PoolSummaryFrame[] frames, IReadOnlyDictionary<Guid, int> indices)
+    private PoolSummaryFrames(Guid testsId, FSharpOption<sorterPoolLattice>? lattice, PoolSummaryFrame[] frames, IReadOnlyDictionary<Guid, int> indices, PoolMetricRange[]? ranges = null)
     {
         TestsId = testsId; Lattice = lattice; Frames = frames; Indices = indices;
         Generations = frames.Select(frame => frame.Generation).ToArray();
         var bounds = Rect.Empty;
         foreach (var frame in frames) if (!frame.Bounds.IsEmpty) bounds.Union(frame.Bounds);
         Bounds = bounds;
-        Ranges = Enumerable.Range(0, MetricValues.Length).Select(index => PoolMetricRange.Combine(frames.Select(frame => frame.Ranges[index]))).ToArray();
+        Ranges = ranges ?? Enumerable.Range(0, MetricValues.Length).Select(index => PoolMetricRange.Combine(frames.Select(frame => frame.Ranges[index]))).ToArray();
     }
     internal Guid TestsId { get; }
     internal FSharpOption<sorterPoolLattice>? Lattice { get; }
@@ -126,17 +150,20 @@ internal sealed class PoolSummaryFrames
                 throw new InvalidOperationException("Every sampled pool must have a lattice position.");
         }
         var frames = previous.Frames.ToDictionary(frame => frame.Generation);
+        var additions = new List<PoolMetricRange[]>();
         foreach (var frame in next.Frames)
         {
             token.ThrowIfCancellationRequested();
-            if (!frames.TryGetValue(frame.Generation, out var existing)) frames.Add(frame.Generation, frame);
+            if (!frames.TryGetValue(frame.Generation, out var existing)) { frames.Add(frame.Generation, frame); additions.Add(frame.Ranges); }
             else
             {
                 var rows = existing.Rows.ToDictionary(row => row.PoolIndex);
+                var addedRows = new List<sgdPoolStatistics>();
                 foreach (var row in frame.Rows)
                 {
                     if (rows.TryGetValue(row.PoolIndex, out var saved) && !saved.Equals(row))
                         throw new InvalidOperationException("Overlapping summary batches contain conflicting samples.");
+                    if (saved is null) addedRows.Add(row);
                     rows[row.PoolIndex] = row;
                 }
                 if (rows.Count != existing.Rows.Length)
@@ -144,11 +171,15 @@ internal sealed class PoolSummaryFrames
                     if (rows.Values.Select(row => row.PoolId).Distinct().Count() != rows.Count)
                         throw new InvalidOperationException("A pool can have only one sample per generation.");
                     frames[frame.Generation] = new(frame.Generation, rows.Values.OrderBy(row => row.PoolIndex).ToArray());
+                    additions.Add(MetricValues.Select(read => PoolMetricRange.Read(addedRows.Where(row => row.MemberCount > 0).Select(read))).ToArray());
                 }
             }
         }
         var indices = previous.Indices.ToDictionary();
         foreach (var (id, index) in next.Indices) indices[id] = index;
-        return new(previous.TestsId, previous.Lattice ?? next.Lattice, frames.Values.OrderBy(frame => frame.Generation).ToArray(), indices);
+        // Merge only new samples' counts; do not rescan or sort the previously loaded history.
+        var ranges = additions.Count == 0 ? previous.Ranges : Enumerable.Range(0, MetricValues.Length)
+            .Select(index => PoolMetricRange.Combine(new[] { previous.Ranges[index] }.Concat(additions.Select(range => range[index])))).ToArray();
+        return new(previous.TestsId, previous.Lattice ?? next.Lattice, frames.Values.OrderBy(frame => frame.Generation).ToArray(), indices, ranges);
     }
 }

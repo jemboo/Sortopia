@@ -10,6 +10,9 @@ namespace Sortopia.WPF.Views.Shared.Controls;
 
 public sealed class EvolutionPlot : FrameworkElement
 {
+    public static readonly DependencyProperty UseLightBlueMinimumProperty = DependencyProperty.Register(
+        nameof(UseLightBlueMinimum), typeof(bool), typeof(EvolutionPlot), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+    public bool UseLightBlueMinimum { get => (bool)GetValue(UseLightBlueMinimumProperty); set => SetValue(UseLightBlueMinimumProperty, value); }
     public static readonly DependencyProperty XAxisTitleProperty = DependencyProperty.Register(
         nameof(XAxisTitle), typeof(string), typeof(EvolutionPlot), new FrameworkPropertyMetadata("CE count", FrameworkPropertyMetadataOptions.AffectsRender));
     public string XAxisTitle { get => (string)GetValue(XAxisTitleProperty); set => SetValue(XAxisTitleProperty, value); }
@@ -95,6 +98,7 @@ public sealed class EvolutionPlot : FrameworkElement
     }
 
     public static LinearGradientBrush FrequencyLegend => SpectralPalette.Gradient;
+    public static LinearGradientBrush HistogramFrequencyLegend => SpectralPalette.HistogramGradient;
 
     private static readonly Typeface Font = new("Segoe UI");
     private static readonly Pen AxisPen = Stroke(Brushes.LightSlateGray, 1);
@@ -206,13 +210,14 @@ public sealed class EvolutionPlot : FrameworkElement
         var maximum = FrequencyMaximum > 0 ? FrequencyMaximum : Math.Max(1, visits.Maximum);
         var logMinimum = Math.Log(minimum);
         var logRange = Math.Log(maximum) - logMinimum;
-        var lastShade = SpectralPalette.Shades.Count - 1;
-        var minimumShade = maximum == 1 ? lastShade : 0;
+        var palette = UseLightBlueMinimum ? SpectralPalette.HistogramShades : SpectralPalette.Shades;
+        var lastShade = palette.Count - 1;
+        var minimumShade = maximum == 1 && !UseLightBlueMinimum ? lastShade : 0;
         foreach (var (position, count) in visits.Counts)
         {
             var shade = count == minimum ? minimumShade : count >= maximum ? lastShade
                 : Math.Clamp((int)Math.Round(lastShade * (Math.Log(count) - logMinimum) / logRange), 1, lastShade - 1);
-            dc.DrawRectangle(SpectralPalette.Shades[shade], null, new Rect(X(position.X - 0.5), Y(position.Y + 0.5), unit, unit));
+            dc.DrawRectangle(palette[shade], null, new Rect(X(position.X - 0.5), Y(position.Y + 0.5), unit, unit));
         }
         if (best is { } bestCell && FillHighlightMarkers && bestCell != current) DrawMarker(bestCell, Brushes.LimeGreen);
         if (current is { } currentCell)
