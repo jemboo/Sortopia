@@ -321,10 +321,19 @@ parameters. Its result contract starts at version 1; snapshot formats are shared
 with the existing evolution families.
 
 The implementation indexes coordinates once and retains neighbor indices only
-for the active axis, rebuilding those indices when the axis changes. It processes
-one destination's candidates at a time in mutation/evaluation batches of 128.
-Memory holds the old and new populations plus one pool's candidates, rather than
-all of the grid's mutants. Populations and saved genealogy still reside in memory.
+for the active axis, rebuilding those indices when the axis changes. For scans
+with multiple pools, destinations run in parallel under one CPU-budget lease per
+generation. Each worker processes one destination's candidates in sequential
+mutation/evaluation batches of 128, with no nested worker leases. Every worker
+reads the previous generation and owns a separate output slot. All workers join
+before global duplicate removal, reporting, or genealogy rebasing. A one-pool
+scan retains parallel evaluation within its pool.
+
+Memory holds the old and new populations plus one pool's candidates per active
+worker, rather than all of the grid's mutants. Populations and saved genealogy
+still reside in memory. Worker count changes scheduling only: results, tie-breaks,
+scan phase, and checkpoint continuation are unchanged, so the function contract
+remains version 1.
 
 Library entry points are `StandardSgd.runObservedScanningPoolsWithSnapshots` and
 `StandardSgd.resumeObservedScanningWithSnapshots`, accepting
