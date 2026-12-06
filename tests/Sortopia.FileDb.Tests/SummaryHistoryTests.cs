@@ -26,6 +26,9 @@ public sealed partial class PreparedExecutionTests
         Assert.Equal(RunOutputFiles.loadSamples(folder, selected, Token).Item2, history.Summary.Rows);
         Assert.Equal(4, history.Files.Length);
         Assert.Empty(history.MissingGenerations);
+        var streamed = RunOutputFiles.summaryFiles(folder, selected, Token).ToArray();
+        Assert.Equal(history.Files.Select(file => file.Item2), streamed.Select(file => file.Path));
+        Assert.Equal(history.Summary.Rows, streamed.SelectMany(file => file.Read.Invoke(Token).Rows));
         Assert.All(history.Summary.Rows.GroupBy(row => row.Generation), group => Assert.Equal(new[] { 0, 1 }, group.Select(row => row.PoolIndex)));
         Assert.All(history.Summary.Rows, row =>
         {
@@ -44,6 +47,11 @@ public sealed partial class PreparedExecutionTests
         File.WriteAllBytes(history.Files[0].Item2, [0xc1]);
         var error = Assert.Throws<InvalidDataException>(() => RunOutputFiles.loadSummaryHistory(folder, selected, Token));
         Assert.Contains(history.Files[0].Item2, error.Message);
+        // Listing files is independent of decoding them; one bad batch does not prevent loading another.
+        var remaining = RunOutputFiles.summaryFiles(folder, selected, Token).ToArray();
+        Assert.Equal(2, remaining.Length);
+        Assert.ThrowsAny<Exception>(() => remaining[0].Read.Invoke(Token));
+        Assert.NotEmpty(remaining[1].Read.Invoke(Token).Rows);
     }
 
     [Theory]

@@ -161,7 +161,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
         }
         catch (Exception e) { Error = $"Cannot open '{path}'. {e.GetBaseException().Message}"; }
     }
-    public Task RefreshAsync() => IsGridViewer && Selected is { } file ? InspectAsync(file)
+    public Task RefreshAsync() => IsGridViewer && Selected is { } file ? InspectAsync(file, preserveGridHistory: true)
         : LoadFolderAsync(CurrentFolder, Filter == appliedFilter ? offset : 0, Selected?.FullPath);
 
     private async Task LoadFolderAsync(string folder, int start, string? selectPath = null, bool singleFile = false)
@@ -219,15 +219,15 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
         }
     }
 
-    public async Task InspectAsync(InspectorFile? file)
+    public async Task InspectAsync(InspectorFile? file, bool preserveGridHistory = false)
     {
-        ClearHistorySource();
+        preserveGridHistory &= IsGridViewer && GridFile?.FullPath == file?.FullPath;
+        ClearHistorySource(preserveGridHistory);
         inspectionCancellation?.Cancel();
         using var request = new CancellationTokenSource();
         inspectionCancellation = request;
         OnPropertyChanged(nameof(IsInspecting));
-        BinMovie = null;
-        Lattice = null;
+        if (!preserveGridHistory) { BinMovie = null; Lattice = null; }
         SnapshotMembers = null;
         ShowFileDetails = true;
         Details = []; References = []; Metadata = []; Error = "";
@@ -241,6 +241,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
             var root = RootFolder;
             var report = await Task.Run(() => InspectionReport.Read(root, file, request.Token), request.Token);
             if (request.IsCancellationRequested) return;
+            if (preserveGridHistory && report.GridFile is null) { BinMovie = null; Lattice = null; gridHistoryCache = null; }
             var current = WorkspaceFileInspection.entry(file.FullPath);
             Metadata = [InspectionNode.Leaf("Name", current.Name), InspectionNode.Leaf("Path", current.FullPath),
                 InspectionNode.Leaf("Size", current.IsDirectory ? "Folder" : $"{InspectorFile.FormatSize(current.Length)} ({current.Length:N0} bytes)"),
@@ -254,6 +255,8 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
             GridFile = report.GridFile;
             IsGridViewer = GridFile is not null;
             SetHistorySource(file, report.HistorySource);
+            if (IsGridViewer) await LoadGridHistoryAsync(file, request.Token);
+            if (request.IsCancellationRequested) return;
             if (!IsGridViewer && !file.IsDirectory && Path.GetExtension(file.FullPath).Equals(".msgpack", StringComparison.OrdinalIgnoreCase))
             {
                 // Optional provenance must not hide an otherwise readable file when its run was removed.
@@ -303,5 +306,5 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
             command?.RaiseCanExecuteChanged();
     }
     public void Cancel() { StopHistoryMonitoring(); browseCancellation?.Cancel(); inspectionCancellation?.Cancel(); BinMovie?.Pause(); Lattice?.Pause(); SnapshotMembers?.Cancel(); }
-    public void Dispose() { Cancel(); BinMovie = null; Lattice = null; SnapshotMembers = null; }
+    public void Dispose() { Cancel(); BinMovie = null; Lattice = null; SnapshotMembers = null; gridHistoryCache = null; gridDisplayedHistory = null; }
 }

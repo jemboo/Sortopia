@@ -23,8 +23,9 @@ public sealed partial class FileInspectorPageViewModel
         RebuildHistoryWatcher();
     }
 
-    public void StopHistoryMonitoring()
+    public void StopHistoryMonitoring(bool stopGridLoading = true)
     {
+        if (stopGridLoading) gridLoadCancellation?.Cancel();
         ResetHistoryWatcher();
         postHistoryUpdate = null;
         BinMovie?.Pause();
@@ -41,8 +42,10 @@ public sealed partial class FileInspectorPageViewModel
         historyRefreshPending = historyRefreshQueued = false;
     }
 
-    private void ClearHistorySource()
+    private void ClearHistorySource(bool preserveGridHistory = false)
     {
+        gridLoadCancellation?.Cancel();
+        if (!preserveGridHistory) { gridHistoryCache = null; gridDisplayedHistory = null; }
         ResetHistoryWatcher();
         historySource = null;
         historyFile = null;
@@ -127,11 +130,11 @@ public sealed partial class FileInspectorPageViewModel
                     Error = report.Error + (BinMovie is null ? "" : " Showing the previously loaded history.");
                     return;
                 }
-                UpdateSummaryViews(report.PoolSummary);
+                if (report.GridFile is not null) await LoadGridHistoryAsync(file, request.Token);
+                else { UpdateSummaryViews(report.PoolSummary); Error = ""; }
                 if (request.IsCancellationRequested || version != historyWatchVersion) return;
                 Kind = report.Kind; Description = report.Description; Details = report.Details; References = report.References;
                 GridFile = report.GridFile;
-                Error = "";
             }
             catch (OperationCanceledException) { }
             catch (Exception e)

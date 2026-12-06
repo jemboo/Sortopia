@@ -3,6 +3,7 @@ using System.Windows.Threading;
 using Sortopia.Evaluation.Sgd;
 using Sortopia.WPF.Commands;
 using Sortopia.WPF.Rendering;
+using Sortopia.WPF.Models;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
@@ -17,10 +18,8 @@ public sealed record LatticePoolCell(Guid Id, int Index, int X, int Y, double? V
 /// <summary>Summary-only frames with fixed coordinates and a selectable color scale.</summary>
 public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
 {
-    private sorterPoolSummarySet summary;
-    private sgdPoolStatistics[][] frames = [];
+    private PoolSummaryFrames summary;
     private Dictionary<(int, int), LatticePoolCell> positions = [];
-    private Dictionary<Guid, int> indices = [];
     private LatticeMetric selectedMetric;
     private string selectedColorScale;
     private int selectedFrameIndex;
@@ -31,7 +30,9 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     private double[] bandEdges = [];
     private string legendFormat = "0";
 
-    public ToroidalLatticeViewModel(sorterPoolSummarySet summary)
+    public ToroidalLatticeViewModel(sorterPoolSummarySet summary) : this(PoolSummaryFrames.Create(summary)) { }
+    internal static ToroidalLatticeViewModel FromHistory(PoolSummaryFrames summary) => new(summary);
+    private ToroidalLatticeViewModel(PoolSummaryFrames summary)
     {
         this.summary = summary;
         selectedMetric = Metrics[0];
@@ -53,8 +54,8 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public bool UsesIntegerCycle { get; private set; }
     public IReadOnlyList<int> Generations { get; private set; } = [];
     public IReadOnlyList<LatticePoolCell> Cells { get; private set; } = [];
-    public int Width => summary.Lattice.Value.Lengths[0];
-    public int Height => summary.Lattice.Value.Lengths[1];
+    public int Width => summary.Lattice!.Value.Lengths[0];
+    public int Height => summary.Lattice!.Value.Lengths[1];
     public int LastFrameIndex => Generations.Count - 1;
     public bool HasMultipleGenerations => Generations.Count > 1;
     public double Minimum { get; private set; }
@@ -64,7 +65,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public bool UsesCyclicColors => SelectedColorScale == ColorScales[0];
     public bool IsPlaying => isPlaying;
     public string PlayPauseLabel => IsPlaying ? "Pause" : "Play";
-    public string Status => $"Generation {SelectedGeneration:N0} · {SelectedFrameIndex + 1:N0} of {Generations.Count:N0} saved generations · {Width:N0} × {Height:N0} grid · {frames[SelectedFrameIndex].Length:N0} sampled pools";
+    public string Status => $"Generation {SelectedGeneration:N0} · {SelectedFrameIndex + 1:N0} of {Generations.Count:N0} saved generations · {Width:N0} × {Height:N0} grid · {summary.Frames[SelectedFrameIndex].Rows.Length:N0} sampled pools";
     public LatticePoolCell? SelectedCell => Cells.FirstOrDefault(cell => cell.Id == selectedPool);
     public string SelectionText => SelectedCell is { } cell ? $"{SelectedMetric.Label} · {cell.Details}" : "Select a cell to inspect its value. Arrow keys move across the grid.";
     public RelayCommand PreviousCommand { get; }
@@ -105,22 +106,19 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     }
     private TimeSpan PlaybackInterval => TimeSpan.FromMilliseconds(750 / PlaybackSpeed);
 
-    private void SetSummary(sorterPoolSummarySet value, int? selectedGeneration = null)
+    private void SetSummary(PoolSummaryFrames value, int? selectedGeneration = null)
     {
-        SorterPoolSummarySet.validate(value);
         if (value.Lattice?.Value.Lengths.Length != 2) throw new ArgumentException("A heat map requires a two-dimensional lattice.", nameof(value));
         if (summary.TestsId != value.TestsId || summary.Lattice is not null && !summary.Lattice.Equals(value.Lattice))
             throw new InvalidOperationException("Updated history has a different test identity or lattice layout.");
         summary = value;
-        var groups = value.Rows.GroupBy(row => row.Generation).OrderBy(group => group.Key).ToArray();
-        frames = groups.Select(group => group.ToArray()).ToArray();
-        Generations = groups.Select(group => group.Key).ToArray();
-        if (selectedGeneration is { } generation) selectedFrameIndex = Math.Max(0, Array.FindLastIndex(groups, group => group.Key <= generation));
-        indices = value.Rows.DistinctBy(row => row.PoolId).ToDictionary(row => row.PoolId, row => row.PoolIndex);
+        Generations = value.Generations;
+        if (selectedGeneration is { } generation) selectedFrameIndex = Math.Max(0, Array.FindLastIndex(value.Generations, value => value <= generation));
         UpdateScale();
         RebuildCells();
     }
-    public void UpdateSummary(sorterPoolSummarySet value)
+    public void UpdateSummary(sorterPoolSummarySet value) => UpdateHistory(PoolSummaryFrames.Create(value));
+    internal void UpdateHistory(PoolSummaryFrames value)
     {
         if (disposed) return;
         var generation = SelectedGeneration;
@@ -137,17 +135,16 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     }
     private void UpdateScale()
     {
-        var rows = ScalePerGeneration ? frames[SelectedFrameIndex] : summary.Rows;
-        var values = rows.Where(row => row.MemberCount > 0).Select(SelectedMetric.Read).ToArray();
-        Minimum = values.Length == 0 ? 0 : values.Min();
-        Maximum = values.Length == 0 ? 0 : values.Max();
+        var metricIndex = Metrics.ToList().IndexOf(SelectedMetric);
+        var range = (ScalePerGeneration ? summary.Frames[SelectedFrameIndex].Ranges : summary.Ranges)[metricIndex];
+        Minimum = range.Minimum;
+        Maximum = range.Maximum;
         // Unit steps must be representable; very large scores use range bands.
-        UsesIntegerCycle = UsesCyclicColors && values.Length > 0
-            && values.All(value => value == Math.Truncate(value) && Math.Abs(value) <= 9007199254740979d);
+        UsesIntegerCycle = UsesCyclicColors && range.HasValues && range.Integer;
         bandEdges = Enumerable.Range(0, LatticePalette.Count + 1).Select(index => RangeValue(index / (double)LatticePalette.Count)).ToArray();
-        double[] labels = values.Length == 0 ? [] : Minimum == Maximum ? [Minimum]
+        double[] labels = !range.HasValues ? [] : Minimum == Maximum ? [Minimum]
             : Enumerable.Range(0, LatticePalette.Count).Select(index => UsesIntegerCycle ? Minimum + index : bandEdges[index]).ToArray();
-        legendFormat = values.Concat(labels).Any(value => value != Math.Truncate(value)) ? "F2" : "0";
+        legendFormat = !range.WholeNumbers || labels.Any(value => value != Math.Truncate(value)) ? "F2" : "0";
         LegendSteps = labels.Select((value, index) => new LatticeLegendStep(value,
             value.ToString(legendFormat, CultureInfo.CurrentCulture), Minimum == Maximum ? value.ToString("G17", CultureInfo.CurrentCulture)
                 : UsesIntegerCycle ? $"{value:G17}, {value + LatticePalette.Count:G17}, … (repeats every 12 integers)"
@@ -174,11 +171,11 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     }
     private void RebuildCells()
     {
-        var rows = frames[SelectedFrameIndex].ToDictionary(row => row.PoolId);
-        Cells = summary.Lattice.Value.Positions.Select(pair =>
+        var rows = summary.Frames[SelectedFrameIndex].Rows.ToDictionary(row => row.PoolId);
+        Cells = summary.Lattice!.Value.Positions.Select(pair =>
         {
             rows.TryGetValue(pair.Key, out var row);
-            return new LatticePoolCell(pair.Key, row?.PoolIndex ?? indices.GetValueOrDefault(pair.Key, -1),
+            return new LatticePoolCell(pair.Key, row?.PoolIndex ?? summary.Indices.GetValueOrDefault(pair.Key, -1),
                 pair.Value.Coords[0], pair.Value.Coords[1], row is null || row.MemberCount == 0 ? null : SelectedMetric.Read(row), row?.MemberCount);
         }).ToArray();
         positions = Cells.ToDictionary(cell => (cell.X, cell.Y));

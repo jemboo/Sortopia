@@ -4,6 +4,8 @@ using Sortopia.Evaluation.Sgd;
 using Sortopia.FileDb;
 using Sortopia.Workspaces.Persistence;
 using Sortopia.WPF.Commands;
+using Sortopia.WPF.Models;
+using Sortopia.WPF.ViewModels.Shared.Controls;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
@@ -57,7 +59,8 @@ public sealed partial class FileInspectorPageViewModel
         Lattice is null ? "" : $"{Lattice.Width} × {Lattice.Height} torus",
         GridFile.Parameters, GridFile.Generations }.Where(value => value.Length > 0));
     public string GridHistoryStatus => BinMovie is { Generations.Count: > 0 } movie
-        ? $"{movie.Generations.Count:N0} saved generations · {movie.Generations[0]:N0}–{movie.Generations[^1]:N0}"
+        ? $"{movie.Generations.Count:N0} saved generations · {movie.Generations[0]:N0}–{movie.Generations[^1]:N0}" + GridLoadingStatus
+        : IsLoadingGridHistory ? $"Loading saved summaries… {gridFilesLoaded:N0} files loaded"
         : IsInspecting ? "Reading saved summaries…" : "No saved pool summaries yet. New summaries appear automatically.";
     public string GridLatticeMessage => HasBinMovie
         ? "The heat map requires a two-dimensional toroidal lattice."
@@ -67,7 +70,7 @@ public sealed partial class FileInspectorPageViewModel
         GridReturnCommand = new RelayCommand(() =>
         {
             if (directlyOpenedFile) ReturnCommand.Execute(null);
-            else { StopHistoryMonitoring(); IsGridViewer = false; }
+            else { Cancel(); IsGridViewer = false; }
         });
     }
     private void NotifyGridHeader()
@@ -88,7 +91,8 @@ public sealed partial class FileInspectorPageViewModel
             gridSynchronization = new(lattice, movie);
         OnPropertyChanged(nameof(GridPlayback));
     }
-    private void UpdateSummaryViews(sorterPoolSummarySet? summary)
+    private void UpdateSummaryViews(sorterPoolSummarySet? summary) => UpdatePreparedSummaryViews(summary is null ? null : PoolSummaryFrames.Create(summary));
+    private void UpdatePreparedSummaryViews(PoolSummaryFrames? summary)
     {
         // Backfilled generations change frame indices. Publish both histories before resynchronizing.
         var synchronization = gridSynchronization;
@@ -96,11 +100,12 @@ public sealed partial class FileInspectorPageViewModel
         try
         {
             if (summary is null) BinMovie = null;
-            else if (BinMovie is { } movie) movie.UpdateSummary(summary);
-            else BinMovie = new(summary);
+            else if (BinMovie is { } movie) movie.UpdateHistory(summary);
+            else BinMovie = SorterBinMovieViewModel.FromHistory(summary);
             if (summary?.Lattice?.Value.Lengths.Length != 2) Lattice = null;
-            else if (Lattice is { } lattice) lattice.UpdateSummary(summary);
-            else Lattice = new(summary);
+            else if (Lattice is { } lattice) lattice.UpdateHistory(summary);
+            else Lattice = ToroidalLatticeViewModel.FromHistory(summary);
+            gridDisplayedHistory = summary;
         }
         finally { synchronization?.EndUpdate(); ConfigureGridPlayback(); }
     }

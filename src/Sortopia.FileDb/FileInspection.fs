@@ -101,20 +101,54 @@ module FileInspection =
 
     let loadPoolSummary path token = readPoolSummary true path token
 
+    let private summaryIdentity (header: dataEnvelopeDto) =
+        let query = DataKey.readQuery header.QueryBytes
+        let keys = query.Parameters |> List.map (fun binding -> string binding.KeyName) |> Set.ofList
+        if not (Set.isSubset (set ["GenerationFirst"; "GenerationCurrent"; "SummaryGenerations"]) keys) then None else
+        let first = DataKey.withQueryBinding header.QueryBytes header.IdentityBytes (ParameterBinding.create ParamKeys.generationFirstKey 0)
+        let last = DataKey.withQueryBinding first.QueryBytes first.IdentityBytes (ParameterBinding.create ParamKeys.generationCurrentKey 0)
+        let all = DataKey.withQueryBinding last.QueryBytes last.IdentityBytes (ParameterBinding.fromText (UMX.tag "SummaryGenerations") parameterValueType.Text "0")
+        Some all.Id
+
+    /// Show the selected batch first, then discover related files by their small headers.
+    let poolSummaryFiles path (token: CancellationToken) = seq {
+        let path = Path.GetFullPath path
+        let header = (DataEnvelope.readHeader path token).Envelope
+        let identity = summaryIdentity header
+        let mutable layout = None
+        let file candidate = { Path = candidate; Read = fun readToken ->
+            let summary = readPoolSummary false candidate readToken
+            let summary =
+                if summary.Lattice.IsSome then summary
+                elif layout.IsSome then { summary with Lattice = layout } |> SorterPoolSummarySet.validate
+                else
+                    let project = path |> Path.GetDirectoryName |> Path.GetDirectoryName |> Path.GetDirectoryName |> Path.GetDirectoryName
+                    SortopiaFileDb(project, UMX.tag header.ProjectId).PoolSummaryLayout(summary, DataEnvelope.dependencies header, readToken)
+            layout <- summary.Lattice
+            summary }
+        yield file path
+        if identity.IsSome then
+            for candidate in Directory.EnumerateFiles(Path.GetDirectoryName path, "*.msgpack") do
+                token.ThrowIfCancellationRequested()
+                if not (String.Equals(candidate, path, StringComparison.OrdinalIgnoreCase)) then
+                    let matches =
+                        try
+                            if File.GetAttributes(candidate).HasFlag FileAttributes.ReparsePoint then false else
+                            let other = (DataEnvelope.readHeader candidate token).Envelope
+                            other.Kind = "SorterPoolSummarySet" && summaryIdentity other = identity
+                            && String.Equals(Path.GetFileNameWithoutExtension candidate, other.Id.ToString(), StringComparison.OrdinalIgnoreCase)
+                        with
+                        | :? IOException | :? InvalidOperationException | :? ArgumentException | :? MessagePackSerializationException -> false
+                    if matches then yield file candidate
+    }
+
     /// Related batches share every query value and dependency except their sampled generations.
     /// This also works when the producing run's metadata is no longer present.
     let loadPoolSummaryHistory path (token: CancellationToken) : evolutionSummaryHistory =
         let path = Path.GetFullPath path
         let selected = readPoolSummary false path token
         let header = (DataEnvelope.readHeader path token).Envelope
-        let normalize (header: dataEnvelopeDto) =
-            let query = DataKey.readQuery header.QueryBytes
-            let keys = query.Parameters |> List.map (fun binding -> string binding.KeyName) |> Set.ofList
-            if not (Set.isSubset (set ["GenerationFirst"; "GenerationCurrent"; "SummaryGenerations"]) keys) then None else
-            let first = DataKey.withQueryBinding header.QueryBytes header.IdentityBytes (ParameterBinding.create ParamKeys.generationFirstKey 0)
-            let last = DataKey.withQueryBinding first.QueryBytes first.IdentityBytes (ParameterBinding.create ParamKeys.generationCurrentKey 0)
-            let all = DataKey.withQueryBinding last.QueryBytes last.IdentityBytes (ParameterBinding.fromText (UMX.tag "SummaryGenerations") parameterValueType.Text "0")
-            Some all.Id
+        let normalize = summaryIdentity
         let identity = normalize header
         let paths =
             if identity.IsNone then [|path|] else

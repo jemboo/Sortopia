@@ -11,10 +11,11 @@ public sealed record HistogramPoolOption(int? Index, string Label);
 /// <summary>Ordered frames from a summary batch or combined evolution history, with population and pool selection.</summary>
 public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
 {
-    private sealed record Frame(EvolutionVisits Visits, int PoolCount, int MissingPools, long Members);
-    private IGrouping<int, sgdPoolStatistics>[] generations = [];
+    private PoolSummaryFrames history = null!;
     private Guid testsId;
-    private Frame[] frames = [];
+    private PoolHistogramFrame[] frames = [];
+    private readonly Dictionary<int, (PoolSummaryFrame Source, PoolHistogramFrame Frame)> selectedFrames = [];
+    private (int? Pool, bool Successful) frameSelection;
     private string selectedHistogram = "Successful";
     private HistogramPoolOption selectedPool;
     private int selectedFrameIndex;
@@ -22,7 +23,9 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     private bool isPlaying, disposed, updatingSummary;
     private DispatcherTimer? timer;
 
-    public SorterBinMovieViewModel(sorterPoolSummarySet summary)
+    public SorterBinMovieViewModel(sorterPoolSummarySet summary) : this(PoolSummaryFrames.Create(summary)) { }
+    internal static SorterBinMovieViewModel FromHistory(PoolSummaryFrames summary) => new(summary);
+    private SorterBinMovieViewModel(PoolSummaryFrames summary)
     {
         SetSummaryData(summary);
         selectedPool = PoolOptions[0];
@@ -95,11 +98,11 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         get => Generations[SelectedFrameIndex];
         set
         {
-            var index = Array.FindIndex(generations, group => group.Key == value);
+            var index = Array.IndexOf(history.Generations, value);
             if (index >= 0) SelectedFrameIndex = index;
         }
     }
-    private Frame Current => frames[SelectedFrameIndex];
+    private PoolHistogramFrame Current => frames[SelectedFrameIndex];
     public EvolutionVisits Visits => Current.Visits;
     public Point? SelectedPosition => selectedPosition;
     public string EmptyMessage => Current.MissingPools > 0 ? "Histograms unavailable."
@@ -111,29 +114,24 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         ? $"Stage count {point.X:N0} · CE count {point.Y:N0} · {Visits.Counts.GetValueOrDefault(point):N0} sorters"
         : "Select a bin to see its count. Axes stay fixed across generations and populations.";
 
-    private void SetSummaryData(sorterPoolSummarySet summary)
+    private void SetSummaryData(PoolSummaryFrames summary)
     {
-        SorterPoolSummarySet.validate(summary);
         if (testsId != Guid.Empty && summary.TestsId != testsId)
             throw new InvalidOperationException("Updated history belongs to a different test set.");
-        var groups = summary.Rows.GroupBy(row => row.Generation).OrderBy(group => group.Key).ToArray();
-        var options = new int?[] { null }.Concat(summary.Rows.Select(row => (int?)row.PoolIndex).Distinct().Order())
-            .Select(index => PoolOptions.FirstOrDefault(pool => pool.Index == index)
+        var existingOptions = PoolOptions.Where(pool => pool.Index is not null).ToDictionary(pool => pool.Index!.Value);
+        var options = new int?[] { null }.Concat(summary.Indices.Values.Select(index => (int?)index).Distinct().Order())
+            .Select(index => (index is null ? PoolOptions.FirstOrDefault(pool => pool.Index is null) : existingOptions.GetValueOrDefault(index.Value))
                 ?? new HistogramPoolOption(index, index is null ? "All pools" : $"Pool {index}")).ToArray();
-        var bounds = Rect.Empty;
-        foreach (var row in summary.Rows)
-            foreach (var histogram in new[] { row.SuccessfulLengthHistogram, row.UnsuccessfulLengthHistogram })
-                if (histogram is not null)
-                    foreach (var bin in histogram.Value) bounds.Union(new Point(bin.StageLength, bin.CeLength));
         testsId = summary.TestsId;
-        generations = groups;
-        Generations = groups.Select(group => group.Key).ToArray();
+        history = summary;
+        Generations = summary.Generations;
         PoolOptions = options;
-        AllBounds = bounds;
+        AllBounds = summary.Bounds;
     }
 
     /// Apply a validated history on the UI thread, preserving the position at the time it arrives.
-    public void UpdateSummary(sorterPoolSummarySet summary)
+    public void UpdateSummary(sorterPoolSummarySet summary) => UpdateHistory(PoolSummaryFrames.Create(summary));
+    internal void UpdateHistory(PoolSummaryFrames summary)
     {
         if (disposed) return;
         var generation = SelectedGeneration;
@@ -144,7 +142,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
             SetSummaryData(summary);
             selectedPool = PoolOptions.FirstOrDefault(option => option.Index == pool) ?? PoolOptions[0];
             // Backfilled batches can change frame indices. Preserve the generation, or the nearest earlier frame if removed.
-            selectedFrameIndex = Math.Max(0, Array.FindLastIndex(generations, group => group.Key <= generation));
+            selectedFrameIndex = Math.Max(0, Array.FindLastIndex(history.Generations, value => value <= generation));
             RebuildFrames(notify: false);
             foreach (var name in new[] { nameof(Generations), nameof(PoolOptions), nameof(SelectedPool), nameof(AllBounds),
                 nameof(LastFrameIndex), nameof(HasMultipleGenerations), nameof(FrequencyMaximum), nameof(FrequencyMaximumLabel) })
@@ -158,16 +156,20 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     private void RebuildFrames(bool notify = true)
     {
         var successful = SelectedHistogram == "Successful";
-        frames = generations.Select(group =>
+        var selection = (SelectedPool.Index, successful);
+        if (selection != frameSelection) { selectedFrames.Clear(); frameSelection = selection; }
+        frames = history.Frames.Select(frame =>
         {
-            var rows = group.Where(row => SelectedPool.Index is null || row.PoolIndex == SelectedPool.Index).ToArray();
-            var histograms = rows.Select(row => successful ? row.SuccessfulLengthHistogram : row.UnsuccessfulLengthHistogram).ToArray();
-            var missing = histograms.Count(histogram => histogram is null);
-            // Missing historical data must not appear as a zero count or a partial population.
-            var visits = missing > 0 ? EvolutionVisits.Empty : EvolutionVisits.FromCounts(histograms.SelectMany(histogram => histogram!.Value)
-                .Select(bin => KeyValuePair.Create(new Point(bin.StageLength, bin.CeLength), (long)bin.Count)));
-            return new Frame(visits, rows.Length, missing, rows.Sum(row => (long)(successful ? row.SuccessfulCount : row.MemberCount - row.SuccessfulCount)));
+            if (selectedFrames.TryGetValue(frame.Generation, out var cached) && ReferenceEquals(frame, cached.Source)) return cached.Frame;
+            var selected = frame.Select(SelectedPool.Index, successful);
+            selectedFrames[frame.Generation] = (frame, selected);
+            return selected;
         }).ToArray();
+        if (selectedFrames.Count > frames.Length)
+        {
+            var generations = Generations.ToHashSet();
+            foreach (var generation in selectedFrames.Keys.Where(generation => !generations.Contains(generation)).ToArray()) selectedFrames.Remove(generation);
+        }
         FrequencyMaximum = Math.Max(1, frames.Max(frame => frame.Visits.Maximum));
         if (!notify) return;
         OnPropertyChanged(nameof(FrequencyMaximum)); OnPropertyChanged(nameof(FrequencyMaximumLabel));

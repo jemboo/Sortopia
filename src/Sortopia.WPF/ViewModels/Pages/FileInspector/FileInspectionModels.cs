@@ -196,6 +196,8 @@ internal sealed record InspectionReport(string Kind, string Description, IReadOn
             var store = new SortopiaFileDb(project, item.ProjectId);
             source = new(project, RunOutputFiles.samples(item).Summaries.Select(batch => store.GetPath(batch.Item2.Reference))
                 .Append(path).Append(Path.Combine(project, "runs", $"{item.RunId:D}.msgpack")).ToArray());
+            if (gridFile is not null)
+                return new(data.Kind, "Saved pool summaries load one file at a time.", details, [], HistorySource: source, GridFile: gridFile);
             var history = RunOutputFiles.loadSummaryHistory(project, item, token);
             if (history is null)
                 return new(data.Kind, data.Description + " No pool summary sets have been saved yet. Published summaries appear automatically while this page is open.", details, [], HistorySource: source, GridFile: gridFile);
@@ -240,6 +242,11 @@ internal sealed record InspectionReport(string Kind, string Description, IReadOn
         {
             if (category.Equals("runParameters", StringComparison.OrdinalIgnoreCase) && data.Kind == "Run parameters")
                 return ReadParameterHistory(path, data, token);
+            var gridFile = GridFileInfo.Read(path, data);
+            if (gridFile is not null)
+                return new(data.Kind, "Saved pool summaries load one file at a time.", DecodeDetails(data.Json), [],
+                    HistorySource: new(Directory.GetParent(folder)!.Parent!.Parent!.FullName, [path], true),
+                    SummaryOnly: true, GridFile: gridFile);
             var history = category.Equals("SorterPoolSummarySet", StringComparison.OrdinalIgnoreCase)
                 ? FileInspection.loadPoolSummaryHistory(path, token) : null;
             var summary = history?.Summary;

@@ -25,7 +25,8 @@ public partial class FileInspectorPage : UserControl
     private void Detach()
     {
         if (model is null) return;
-        model.StopHistoryMonitoring();
+        // The grid template takes over monitoring without cancelling its initial file load.
+        model.StopHistoryMonitoring(stopGridLoading: !model.IsGridViewer);
         model.PropertyChanged -= OnModelChanged;
         model = null;
     }

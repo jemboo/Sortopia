@@ -15,6 +15,9 @@ type evolutionSummaryHistory = {
     MissingGenerations: int<generation> array
 }
 
+/// A deferred single-file read. Enumerating history never decodes all of its payloads.
+type poolSummaryFile = { Path: string; Read: System.Threading.CancellationToken -> sorterPoolSummarySet }
+
 /// One output plan and database for final results, snapshots and summary batches.
 module RunOutputFiles =
     let plan (item: runParameters) =
@@ -64,6 +67,30 @@ module RunOutputFiles =
             let header = (DataEnvelope.readHeader path token).Envelope
             if header.Id <> UMX.untag key.Id then invalidOp "Pool summary identity mismatch."
             Some path)
+
+    /// Published batches in generation order, with the same per-output checks as execution.
+    let summaryFiles folder (item: runParameters) (token: System.Threading.CancellationToken) = seq {
+        if item.Sgd.IsSome then
+            let outputs = plan item
+            let store = SortopiaFileDb(folder, item.ProjectId)
+            let mutable layout = None
+            for generations, output in (sampling item outputs).Summaries |> Array.sortBy (fst >> Array.head) do
+                token.ThrowIfCancellationRequested()
+                let key = outputs[output].Key
+                let path = store.GetPath key.Reference
+                if System.IO.File.Exists path then
+                    yield { Path = path; Read = fun readToken ->
+                        let database = FileRunDatabase(store, outputs, readToken) :> IRunDatabase
+                        match database.Load key.Reference with
+                        | sortopiaStorageData.SorterPoolSummarySet summary ->
+                            let summary =
+                                if summary.Lattice.IsSome then summary
+                                elif layout.IsSome then { summary with Lattice = layout } |> SorterPoolSummarySet.validate
+                                else store.PoolSummaryLayout(summary, item.SetupInputs, readToken)
+                            layout <- summary.Lattice
+                            summary
+                        | _ -> invalidOp "Expected a pool summary set." }
+    }
 
     /// Combine only this invocation's published batches, including an unfinished run's history.
     /// Missing future batches are expected; missing generations before the latest batch are reported.
