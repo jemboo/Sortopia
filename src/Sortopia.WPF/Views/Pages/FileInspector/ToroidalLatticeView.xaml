@@ -7,9 +7,10 @@
    <ResourceDictionary Source="/Sortopia.WPF;component/Styles/WorkspaceTheme.xaml" />
   </ResourceDictionary.MergedDictionaries><BooleanToVisibilityConverter x:Key="BoolVisibility" /></ResourceDictionary>
  </UserControl.Resources>
- <StackPanel>
+ <Grid>
+  <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
   <TextBlock Text="Pool lattice heat map" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
-  <WrapPanel>
+  <WrapPanel Grid.Row="1">
    <StackPanel Margin="0,0,12,8">
     <TextBlock Text="Value" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
     <ComboBox x:Name="MetricSelector" ItemsSource="{Binding Metrics}" SelectedItem="{Binding SelectedMetric}" DisplayMemberPath="Label" MinWidth="170" AutomationProperties.Name="Heat map statistic" />
@@ -22,14 +23,19 @@
     <TextBlock Text="Color mapping" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
     <ComboBox x:Name="ColorScaleSelector" ItemsSource="{Binding ColorScales}" SelectedItem="{Binding SelectedColorScale}" MinWidth="175" AutomationProperties.Name="Heat map color scale" />
    </StackPanel>
-   <StackPanel Margin="0,0,0,8" Visibility="{Binding ShowPlaybackControls, ElementName=Root, Converter={StaticResource BoolVisibility}}">
+   <StackPanel Margin="0,0,12,8" Visibility="{Binding ShowPlaybackControls, ElementName=Root, Converter={StaticResource BoolVisibility}}">
     <TextBlock Text="Speed" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
     <ComboBox x:Name="PlaybackSpeedSelector" ItemsSource="{Binding PlaybackSpeeds}" SelectedItem="{Binding PlaybackSpeed}" MinWidth="70" AutomationProperties.Name="Heat map playback speed">
      <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding StringFormat={}{0:0.##}×}" /></DataTemplate></ComboBox.ItemTemplate>
     </ComboBox>
    </StackPanel>
+   <StackPanel Margin="0,0,0,8">
+    <TextBlock Text="Zoom" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
+    <ComboBox x:Name="ZoomSelector" ItemsSource="{x:Static controls:PlotViewport.ZoomLevels}" SelectedItem="{Binding SelectedZoom, ElementName=PlotViewport}"
+              DisplayMemberPath="Label" MinWidth="80" AutomationProperties.Name="Heat map zoom" ToolTip="Fit the grid to the pane, or zoom in and use the scrollbars to explore." />
+   </StackPanel>
   </WrapPanel>
-  <Grid Margin="0,2,0,10" Visibility="{Binding ShowPlaybackControls, ElementName=Root, Converter={StaticResource BoolVisibility}}">
+  <Grid Grid.Row="2" Margin="0,2,0,10" Visibility="{Binding ShowPlaybackControls, ElementName=Root, Converter={StaticResource BoolVisibility}}">
    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
    <StackPanel Orientation="Horizontal">
     <Button Content="Previous" Command="{Binding PreviousCommand}" Margin="0,0,4,0" AutomationProperties.Name="Previous heat map generation" />
@@ -39,10 +45,12 @@
    <Slider Grid.Column="1" Minimum="0" Maximum="{Binding LastFrameIndex}" Value="{Binding SelectedFrameIndex, Mode=TwoWay}" IsEnabled="{Binding HasMultipleGenerations}"
     IsSnapToTickEnabled="True" TickFrequency="1" SmallChange="1" LargeChange="1" Margin="10,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Seek heat map generation" />
   </Grid>
-  <Border BorderBrush="{DynamicResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="4">
-   <controls:ToroidalLatticeDiagram x:Name="LatticeDiagram" Model="{Binding}" Height="380" AutomationProperties.Name="Pool lattice heat map. Select a cell to inspect its value." />
+  <Border Grid.Row="3" BorderBrush="{DynamicResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="4">
+   <controls:PlotViewport x:Name="PlotViewport" PreferredHeight="380">
+    <controls:ToroidalLatticeDiagram x:Name="LatticeDiagram" Model="{Binding}" AutomationProperties.Name="Pool lattice heat map. Select a cell to inspect its value." />
+   </controls:PlotViewport>
   </Border>
-  <StackPanel Margin="0,8,0,4">
+  <StackPanel Grid.Row="4" Margin="0,8,0,4">
    <ItemsControl x:Name="ColorLegendSteps" ItemsSource="{Binding LegendSteps}" AutomationProperties.Name="Twelve-step cyclic color legend">
     <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
     <ItemsControl.ItemTemplate><DataTemplate>
@@ -56,7 +64,7 @@
     <Run Text="{Binding LegendRangeTitle, Mode=OneWay}" /><Run Text="{Binding MinimumLabel, Mode=OneWay}" /><Run Text=" – " /><Run Text="{Binding LegendMaximumLabel, Mode=OneWay}" />
    </TextBlock>
   </StackPanel>
-  <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,8,0,4" AutomationProperties.LiveSetting="Polite" />
-  <TextBlock Text="{Binding SelectionText}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Workspace.TextSecondary}" />
- </StackPanel>
+  <TextBlock Grid.Row="5" Text="{Binding Status}" TextWrapping="Wrap" Margin="0,8,0,4" AutomationProperties.LiveSetting="Polite" />
+  <TextBlock Grid.Row="6" Text="{Binding SelectionText}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Workspace.TextSecondary}" />
+ </Grid>
 </UserControl>

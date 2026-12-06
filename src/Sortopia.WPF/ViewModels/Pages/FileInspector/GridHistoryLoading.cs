@@ -102,6 +102,7 @@ public sealed partial class FileInspectorPageViewModel
             // A read may finish just as the page unloads. Publish that cached batch on return.
             if (cache.History is { } loaded && !ReferenceEquals(loaded, gridDisplayedHistory)) UpdatePreparedSummaryViews(loaded);
             using var files = Files().GetEnumerator();
+            var snapshotsDiscovered = false;
             while (await Task.Run(files.MoveNext, token))
             {
                 token.ThrowIfCancellationRequested();
@@ -113,6 +114,11 @@ public sealed partial class FileInspectorPageViewModel
                     token.ThrowIfCancellationRequested();
                     if (!ReferenceEquals(gridLoadCancellation, request)) return;
                     if (history is not null) UpdatePreparedSummaryViews(history);
+                    if (!snapshotsDiscovered)
+                    {
+                        await RefreshGridSnapshotsAsync(file, token);
+                        snapshotsDiscovered = true;
+                    }
                     gridFilesLoaded = cache.Count;
                     NotifyGridHeader();
                 }
@@ -131,6 +137,7 @@ public sealed partial class FileInspectorPageViewModel
                 UpdatePreparedSummaryViews(cache.History);
             }
             token.ThrowIfCancellationRequested();
+            if (!snapshotsDiscovered) await RefreshGridSnapshotsAsync(file, token);
             Error = failures.Count == 0 ? "" : $"{failures.Count:N0} summary files could not be loaded. Available generations remain usable. {failures[0]}";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

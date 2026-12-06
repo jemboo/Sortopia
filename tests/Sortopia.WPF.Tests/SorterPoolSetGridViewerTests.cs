@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.FSharp.Collections;
@@ -169,11 +170,111 @@ public sealed partial class ToroidalLatticeTests
                     var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
                     using var file = File.Create(output); encoder.Save(file);
                 }
+                AssertGridResizingAndZoom(page, model);
                 Assert.Empty(errors.Messages);
             }
             finally { page.DataContext = null; PresentationTraceSources.DataBindingSource.Listeners.Remove(errors); }
         });
     }
+
+    private static void AssertGridResizingAndZoom(SorterPoolSetGridPage page, FileInspectorPageViewModel model)
+    {
+        var map = (ToroidalLatticeView)page.FindName("PoolLatticeView");
+        var histogram = (SorterBinMovie)page.FindName("sorterBinMovie");
+        var diagram = (ToroidalLatticeDiagram)map.FindName("LatticeDiagram");
+        var plot = (EvolutionPlot)histogram.FindName("HistogramPlot");
+        var splitters = Descendants(page).OfType<GridSplitter>().ToArray();
+        Assert.Single(splitters, splitter => splitter.ResizeDirection == GridResizeDirection.Columns);
+        Assert.Equal(2, splitters.Count(splitter => splitter.ResizeDirection == GridResizeDirection.Rows));
+        foreach (var name in new[] { "HeatMapLowerPane", "HistogramLowerPane" })
+        {
+            var empty = (Border)page.FindName(name);
+            Assert.IsType<GridNetworkPane>(empty.Child);
+            Assert.True(empty.ActualHeight > 0);
+            var playback = (Border)page.FindName("SharedPlayback");
+            Assert.True(empty.TranslatePoint(new Point(0, empty.ActualHeight), page).Y <= playback.TranslatePoint(new Point(), page).Y);
+        }
+
+        var originalMapHeight = diagram.ActualHeight;
+        var originalHistogramHeight = plot.ActualHeight;
+        page.Measure(new Size(1100, 1000)); page.Arrange(new Rect(0, 0, 1100, 1000)); page.UpdateLayout();
+        Assert.True(diagram.ActualHeight > originalMapHeight + 100);
+        Assert.True(plot.ActualHeight > originalHistogramHeight + 100);
+
+        foreach (var (sectionsName, currentPlot, otherPlot) in new (string, FrameworkElement, FrameworkElement)[] {
+            ("HeatMapSections", diagram, plot), ("HistogramSections", plot, diagram) })
+        {
+            var sections = (Grid)page.FindName(sectionsName);
+            var splitter = Assert.Single(sections.Children.OfType<GridSplitter>());
+            var height = currentPlot.ActualHeight;
+            var otherHeight = otherPlot.ActualHeight;
+            splitter.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+            splitter.RaiseEvent(new DragDeltaEventArgs(0, 50) { RoutedEvent = Thumb.DragDeltaEvent });
+            splitter.RaiseEvent(new DragCompletedEventArgs(0, 50, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            page.UpdateLayout();
+            Assert.Equal(height + 50, currentPlot.ActualHeight, 1);
+            Assert.Equal(otherHeight, otherPlot.ActualHeight, 1);
+        }
+
+        foreach (var view in new UserControl[] { map, histogram })
+        {
+            var viewport = (PlotViewport)view.FindName("PlotViewport");
+            var selector = (ComboBox)view.FindName("ZoomSelector");
+            var scroller = Assert.Single(Descendants(viewport).OfType<ScrollViewer>());
+            var width = viewport.Plot!.ActualWidth;
+            var height = viewport.Plot.ActualHeight;
+            selector.SelectedItem = PlotViewport.ZoomLevels.Single(zoom => zoom.Factor == 2);
+            page.UpdateLayout();
+            Assert.Equal(2, viewport.SelectedZoom.Factor);
+            Assert.True(viewport.Plot.ActualWidth > width * 1.8);
+            Assert.True(viewport.Plot.ActualHeight > height * 1.8);
+            Assert.True(scroller.ScrollableWidth > 0); Assert.True(scroller.ScrollableHeight > 0);
+            scroller.ScrollToHorizontalOffset(90); scroller.ScrollToVerticalOffset(80); page.UpdateLayout();
+            Assert.Equal(90, scroller.HorizontalOffset); Assert.Equal(80, scroller.VerticalOffset);
+            if (view == map)
+            {
+                var cell = model.Lattice!.At(4, 4)!;
+                var rect = diagram.CellBounds(cell);
+                var position = diagram.TranslatePoint(new Point(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2), viewport);
+                Assert.Same(cell, diagram.NodeAt(viewport.TranslatePoint(position, diagram)));
+                // The selection and shared generation survive zooming, scrolling, and resizing.
+                Assert.Equal(PoolId(17), model.Lattice.SelectedCell!.Id);
+                Assert.Equal(17, model.BinMovie!.SelectedPool.Index);
+                Assert.Equal(4, model.Lattice.SelectedGeneration); Assert.Equal(4, model.BinMovie.SelectedGeneration);
+            }
+            selector.SelectedItem = PlotViewport.ZoomLevels[0]; page.UpdateLayout();
+            Assert.Equal(width, viewport.Plot.ActualWidth, 1); Assert.Equal(height, viewport.Plot.ActualHeight, 1);
+            Assert.Equal(0, scroller.HorizontalOffset); Assert.Equal(0, scroller.VerticalOffset);
+            Assert.Equal(0, scroller.ScrollableWidth); Assert.Equal(0, scroller.ScrollableHeight);
+        }
+
+        // Narrow panes still keep their selectors and legends above the empty lower sections.
+        page.Measure(new Size(900, 600)); page.Arrange(new Rect(0, 0, 900, 600)); page.UpdateLayout();
+        foreach (var (view, paneName) in new (UserControl, string)[] { (map, "HeatMapPane"), (histogram, "HistogramPane") })
+        {
+            var pane = (Border)page.FindName(paneName);
+            foreach (var control in Descendants(view).OfType<FrameworkElement>().Where(control => control is ComboBox or TextBlock && control.ActualHeight > 0))
+                Assert.True(control.TranslatePoint(new Point(0, control.ActualHeight), pane).Y <= pane.ActualHeight);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Zoomable_plots_keep_a_bounded_default_height_in_the_general_inspector(bool heatMap) => Sta(() =>
+    {
+        UserControl view = heatMap ? new ToroidalLatticeView() : new SorterBinMovie();
+        var host = new StackPanel { Children = { view } };
+        host.Measure(new Size(800, double.PositiveInfinity));
+        host.Arrange(new Rect(new Point(), host.DesiredSize)); host.UpdateLayout();
+        var viewport = (PlotViewport)view.FindName("PlotViewport");
+        var height = viewport.Plot!.ActualHeight;
+        Assert.Equal(heatMap ? 380 : 300, height, 1);
+        ((ComboBox)view.FindName("ZoomSelector")).SelectedItem = PlotViewport.ZoomLevels.Single(zoom => zoom.Factor == 4);
+        host.UpdateLayout();
+        Assert.True(viewport.Plot.ActualHeight > height * 3.5);
+        Assert.InRange(view.ActualHeight, height, height + 350);
+    });
 
     [Fact]
     public void Shared_playback_preserves_the_pool_and_generation_during_backfill_and_extension() => Sta(() =>

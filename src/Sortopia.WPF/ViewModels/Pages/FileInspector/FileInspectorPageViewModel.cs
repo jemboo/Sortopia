@@ -306,5 +306,9 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
             command?.RaiseCanExecuteChanged();
     }
     public void Cancel() { StopHistoryMonitoring(); browseCancellation?.Cancel(); inspectionCancellation?.Cancel(); BinMovie?.Pause(); Lattice?.Pause(); SnapshotMembers?.Cancel(); }
-    public void Dispose() { Cancel(); BinMovie = null; Lattice = null; SnapshotMembers = null; gridHistoryCache = null; gridDisplayedHistory = null; }
+    public void Dispose()
+    {
+        Cancel(); IsGridViewer = false; BinMovie = null; Lattice = null; SnapshotMembers = null;
+        ClearGridSnapshots(); GridPoolNetworks.Dispose(); GridBinNetworks.Dispose(); gridHistoryCache = null; gridDisplayedHistory = null;
+    }
 }

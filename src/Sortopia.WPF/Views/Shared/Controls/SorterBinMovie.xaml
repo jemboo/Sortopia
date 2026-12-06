@@ -8,9 +8,10 @@
             <ResourceDictionary Source="/Sortopia.WPF;component/Styles/WorkspaceTheme.xaml" />
         </ResourceDictionary.MergedDictionaries><BooleanToVisibilityConverter x:Key="BoolVisibility" /></ResourceDictionary>
     </UserControl.Resources>
-    <StackPanel>
+    <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
         <TextBlock Text="Sorter length histograms" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Workspace.TextPrimary}" Margin="0,0,0,8" />
-        <WrapPanel>
+        <WrapPanel Grid.Row="1">
             <StackPanel Margin="0,0,12,8">
                 <TextBlock Text="Population" Foreground="{StaticResource Workspace.TextSecondary}" Margin="0,0,0,4" />
                 <ComboBox x:Name="HistogramSelector" ItemsSource="{Binding HistogramKinds}" SelectedItem="{Binding SelectedHistogram}" MinWidth="135" AutomationProperties.Name="Histogram population" />
@@ -19,12 +20,17 @@
                 <TextBlock Text="Pools" Foreground="{StaticResource Workspace.TextSecondary}" Margin="0,0,0,4" />
                 <ComboBox x:Name="PoolSelector" ItemsSource="{Binding PoolOptions}" SelectedItem="{Binding SelectedPool}" DisplayMemberPath="Label" MinWidth="110" AutomationProperties.Name="Histogram pool" />
             </StackPanel>
-            <StackPanel Margin="0,0,0,8" Visibility="{Binding ShowPlaybackControls, ElementName=Root, Converter={StaticResource BoolVisibility}}">
+            <StackPanel Margin="0,0,12,8" Visibility="{Binding ShowPlaybackControls, ElementName=Root, Converter={StaticResource BoolVisibility}}">
                 <TextBlock Text="Generation" Foreground="{StaticResource Workspace.TextSecondary}" Margin="0,0,0,4" />
                 <ComboBox x:Name="GenerationSelector" ItemsSource="{Binding Generations}" SelectedItem="{Binding SelectedGeneration}" MinWidth="100" AutomationProperties.Name="Histogram generation" />
             </StackPanel>
+            <StackPanel Margin="0,0,0,8">
+                <TextBlock Text="Zoom" Foreground="{StaticResource Workspace.TextSecondary}" Margin="0,0,0,4" />
+                <ComboBox x:Name="ZoomSelector" ItemsSource="{x:Static controls:PlotViewport.ZoomLevels}" SelectedItem="{Binding SelectedZoom, ElementName=PlotViewport}"
+                          DisplayMemberPath="Label" MinWidth="80" AutomationProperties.Name="Histogram zoom" ToolTip="Fit the histogram to the pane, or zoom in and use the scrollbars to explore." />
+            </StackPanel>
         </WrapPanel>
-        <Grid Margin="0,2,0,10" Visibility="{Binding ShowPlaybackControls, ElementName=Root, Converter={StaticResource BoolVisibility}}">
+        <Grid Grid.Row="2" Margin="0,2,0,10" Visibility="{Binding ShowPlaybackControls, ElementName=Root, Converter={StaticResource BoolVisibility}}">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal">
                 <Button Content="Previous" Command="{Binding PreviousCommand}" Margin="0,0,4,0" AutomationProperties.Name="Previous histogram generation" />
@@ -35,22 +41,24 @@
                     IsEnabled="{Binding HasMultipleGenerations}" IsSnapToTickEnabled="True" TickFrequency="1" SmallChange="1" LargeChange="1"
                     Margin="10,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Seek histogram generation" />
         </Grid>
-        <Border Background="{StaticResource Workspace.SurfaceRaised}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="4">
-            <controls:EvolutionPlot x:Name="HistogramPlot" Height="300" HorizontalAlignment="Stretch"
+        <Border Grid.Row="3" Background="{StaticResource Workspace.SurfaceRaised}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="4">
+            <controls:PlotViewport x:Name="PlotViewport">
+             <controls:EvolutionPlot x:Name="HistogramPlot" HorizontalAlignment="Stretch"
                     UseLightBlueMinimum="True"
                     Visits="{Binding Visits}" AllBufferBounds="{Binding AllBounds}" FrequencyMaximum="{Binding FrequencyMaximum}"
                     XAxisTitle="Stage count" YAxisTitle="CE count" EmptyMessage="{Binding EmptyMessage}"
                     ShowCurrent="False" SelectedPosition="{Binding SelectedPosition}" SelectPointCommand="{Binding SelectBinCommand}"
                     AutomationProperties.Name="Stage count by CE count histogram" />
+            </controls:PlotViewport>
         </Border>
-        <TextBlock Text="Sorters per bin · logarithmic color scale" Foreground="{StaticResource Workspace.TextSecondary}" FontSize="11" Margin="0,8,0,4" />
-        <Grid>
+        <TextBlock Grid.Row="4" Text="Sorters per bin · logarithmic color scale" Foreground="{StaticResource Workspace.TextSecondary}" FontSize="11" Margin="0,8,0,4" />
+        <Grid Grid.Row="5">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
             <TextBlock Text="1" Foreground="{StaticResource Workspace.TextSecondary}" FontSize="11" />
             <Border Grid.Column="1" Height="10" Margin="8,0" Background="{x:Static controls:EvolutionPlot.HistogramFrequencyLegend}" />
             <TextBlock Grid.Column="2" Text="{Binding FrequencyMaximumLabel}" Foreground="{StaticResource Workspace.TextSecondary}" FontSize="11" />
         </Grid>
-        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextPrimary}" Margin="0,8,0,4" AutomationProperties.LiveSetting="Polite" />
-        <TextBlock Text="{Binding SelectionText}" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}" />
-    </StackPanel>
+        <TextBlock Grid.Row="6" Text="{Binding Status}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextPrimary}" Margin="0,8,0,4" AutomationProperties.LiveSetting="Polite" />
+        <TextBlock Grid.Row="7" Text="{Binding SelectionText}" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}" />
+    </Grid>
 </UserControl>

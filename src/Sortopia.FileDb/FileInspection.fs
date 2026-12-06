@@ -203,22 +203,32 @@ module FileInspection =
         | Ok _ -> invalidOp "Expected a pool snapshot."
         | Error message -> invalidOp message
 
-    /// Find saved generations with the exact same query and dependency identity.
-    /// Only GenerationCurrent may differ; no population payloads are decoded here.
+    /// Find snapshots for a population or summary with the exact same evolution identity.
+    /// Summary sampling keys and GenerationCurrent may differ; no population payloads are decoded here.
     let listPoolSnapshots path (token: CancellationToken) =
         let path = Path.GetFullPath path
         let header = (DataEnvelope.readHeader path token).Envelope
-        if header.Kind <> "SorterPoolSet" then invalidArg "path" "Select a SorterPoolSet snapshot."
+        if header.Kind <> "SorterPoolSet" && header.Kind <> "SorterPoolSummarySet" then
+            invalidArg "path" "Select a SorterPoolSet snapshot or summary."
         let generationOf bytes =
             (DataKey.readQuery bytes).Parameters |> parameterSet.fromBindings
             |> fun parameters -> parameters.TryFind ParamKeys.generationCurrentKey
         match generationOf header.QueryBytes with
         | None -> [||] // Static initializers have no evolution timeline.
         | Some _ ->
-            let normalized query identity =
-                (DataKey.withQueryBinding query identity (ParameterBinding.create ParamKeys.generationCurrentKey 0)).Reference.Id
-            let identity = normalized header.QueryBytes header.IdentityBytes
-            Directory.EnumerateFiles(Path.GetDirectoryName path, "*.msgpack")
+            let normalized (envelope: dataEnvelopeDto) =
+                let query = DataKey.readQuery envelope.QueryBytes
+                let bindings = query.Parameters |> List.filter (fun binding ->
+                    envelope.Kind <> "SorterPoolSummarySet" || (string binding.KeyName <> "GenerationFirst" && string binding.KeyName <> "SummaryGenerations"))
+                let parameters = (parameterSet.fromBindings bindings).WithBinding(ParameterBinding.create ParamKeys.generationCurrentKey 0)
+                DataKey.create query.ProjectId query.Database (query.Phase = runExecutionPhase.Setup)
+                    query.FunctionName query.FunctionVersion (sortopiaDataType.SorterPoolSet envelope.Label)
+                    (parameters.ParamMap |> Map.toList |> List.map fst) parameters (DataEnvelope.dependencies envelope)
+                |> _.Id
+            let identity = normalized header
+            let folder = if header.Kind = "SorterPoolSet" then Path.GetDirectoryName path
+                         else Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName path), "SorterPoolSet")
+            (if Directory.Exists folder then Directory.EnumerateFiles(folder, "*.msgpack") else Seq.empty)
             |> Seq.choose (fun candidate ->
                 token.ThrowIfCancellationRequested()
                 // An unrelated incomplete file must not hide this snapshot's timeline.
@@ -229,7 +239,7 @@ module FileInspection =
                         if other.Kind <> "SorterPoolSet" then None
                         else
                             match generationOf other.QueryBytes with
-                            | Some generation when normalized other.QueryBytes other.IdentityBytes = identity
+                            | Some generation when normalized other = identity
                                                    && String.Equals(Path.GetFileNameWithoutExtension candidate, other.Id.ToString(), StringComparison.OrdinalIgnoreCase) ->
                                 Some { Generation = generation; Path = candidate }
                             | _ -> None

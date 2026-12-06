@@ -108,7 +108,7 @@ public sealed partial class ToroidalLatticeTests
         view.Measure(new Size(650, 570)); view.Arrange(new Rect(0, 0, 650, 570)); view.UpdateLayout();
         var plot = (EvolutionPlot)view.FindName("HistogramPlot");
         Assert.True(plot.UseLightBlueMinimum);
-        var lightBlue = Color.FromRgb(100, 181, 246);
+        var lightBlue = Color.FromRgb(66, 165, 245);
         Assert.Equal(lightBlue, EvolutionPlot.HistogramFrequencyLegend.GradientStops[0].Color);
         Assert.Equal(lightBlue, SpectralPalette.HistogramShades[0].Color);
         static IEnumerable<GeometryDrawing> Shapes(Drawing drawing)

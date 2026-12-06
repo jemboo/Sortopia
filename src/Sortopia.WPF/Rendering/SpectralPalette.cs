@@ -7,7 +7,7 @@ public static class SpectralPalette
 {
     private const int ShadesPerBand = 64;
     private static readonly Color[] Stops = [Colors.Blue, Colors.Cyan, Colors.Lime, Colors.Yellow, Colors.Red];
-    private static readonly Color[] HistogramStops = [Color.FromRgb(100, 181, 246), Colors.Cyan, Colors.Lime, Colors.Yellow, Colors.Red];
+    private static readonly Color[] HistogramStops = [Color.FromRgb(66, 165, 245), Colors.Cyan, Colors.Lime, Colors.Yellow, Colors.Red];
     public static IReadOnlyList<SolidColorBrush> Shades { get; } = CreateShades(Stops);
     public static LinearGradientBrush Gradient { get; } = CreateGradient(Stops);
     public static IReadOnlyList<SolidColorBrush> HistogramShades { get; } = CreateShades(HistogramStops);

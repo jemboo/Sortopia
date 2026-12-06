@@ -10,11 +10,12 @@
                 <ResourceDictionary Source="/Sortopia.WPF;component/Styles/WorkspaceTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolVisibility" />
+            <local:SavedGridGenerationConverter x:Key="SavedGridGeneration" />
         </ResourceDictionary>
     </UserControl.Resources>
     <ScrollViewer x:Name="GridViewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                   Padding="16" Background="{StaticResource Workspace.Canvas}">
-        <Grid MinWidth="880" MinHeight="460" Width="{Binding ViewportWidth, ElementName=GridViewport}" Height="{Binding ViewportHeight, ElementName=GridViewport}">
+        <Grid MinWidth="880" MinHeight="780" Width="{Binding ViewportWidth, ElementName=GridViewport}" Height="{Binding ViewportHeight, ElementName=GridViewport}">
             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
             <Grid x:Name="FileHeader" Margin="0,0,0,14">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
@@ -31,8 +32,9 @@
             </Grid>
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="430" /><ColumnDefinition Width="9" /><ColumnDefinition Width="*" MinWidth="400" /></Grid.ColumnDefinitions>
-                <Border x:Name="HeatMapPane" Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="14">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <Grid x:Name="HeatMapSections">
+                    <Grid.RowDefinitions><RowDefinition Height="3*" MinHeight="360" /><RowDefinition Height="9" /><RowDefinition Height="2*" MinHeight="180" /></Grid.RowDefinitions>
+                    <Border x:Name="HeatMapPane" Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="14">
                         <Grid>
                             <TextBlock Text="{Binding GridLatticeMessage}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}">
                                 <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
@@ -42,12 +44,18 @@
                             <local:ToroidalLatticeView x:Name="PoolLatticeView" DataContext="{Binding Lattice}" ShowPlaybackControls="False"
                                 Visibility="{Binding DataContext.HasLattice, RelativeSource={RelativeSource AncestorType=local:SorterPoolSetGridPage}, Converter={StaticResource BoolVisibility}}" />
                         </Grid>
-                    </ScrollViewer>
-                </Border>
+                    </Border>
+                    <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="{StaticResource Workspace.Stroke}"
+                                  ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" AutomationProperties.Name="Resize heat map upper and lower sections" />
+                    <Border x:Name="HeatMapLowerPane" Grid.Row="2" Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="10">
+                        <local:GridNetworkPane x:Name="PoolNetworks" DataContext="{Binding GridPoolNetworks}" />
+                    </Border>
+                </Grid>
                 <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="{StaticResource Workspace.Stroke}"
                               ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" AutomationProperties.Name="Resize heat map and histogram" />
-                <Border x:Name="HistogramPane" Grid.Column="2" Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="14">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <Grid x:Name="HistogramSections" Grid.Column="2">
+                    <Grid.RowDefinitions><RowDefinition Height="3*" MinHeight="360" /><RowDefinition Height="9" /><RowDefinition Height="2*" MinHeight="180" /></Grid.RowDefinitions>
+                    <Border x:Name="HistogramPane" Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="14">
                         <Grid>
                             <TextBlock Text="{Binding GridHistoryStatus}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}">
                                 <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
@@ -57,8 +65,13 @@
                             <controls:SorterBinMovie x:Name="sorterBinMovie" DataContext="{Binding BinMovie}" ShowPlaybackControls="False"
                                 Visibility="{Binding DataContext.HasBinMovie, RelativeSource={RelativeSource AncestorType=local:SorterPoolSetGridPage}, Converter={StaticResource BoolVisibility}}" />
                         </Grid>
-                    </ScrollViewer>
-                </Border>
+                    </Border>
+                    <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="{StaticResource Workspace.Stroke}"
+                                  ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" AutomationProperties.Name="Resize histogram upper and lower sections" />
+                    <Border x:Name="HistogramLowerPane" Grid.Row="2" Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="10">
+                        <local:GridNetworkPane x:Name="BinNetworks" DataContext="{Binding GridBinNetworks}" />
+                    </Border>
+                </Grid>
             </Grid>
             <Border x:Name="SharedPlayback" Grid.Row="2" Margin="0,12,0,0" Padding="12" CornerRadius="6"
                     Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1"
@@ -68,7 +81,22 @@
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
                         <TextBlock Text="Generation" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <ComboBox x:Name="SharedGenerationSelector" ItemsSource="{Binding Generations}" SelectedItem="{Binding SelectedGeneration}"
-                                  MinWidth="85" AutomationProperties.Name="Shared grid and histogram generation" />
+                                  MinWidth="85" AutomationProperties.Name="Shared grid and histogram generation" ToolTip="Red generations have saved SorterPoolSets available for network inspection.">
+                            <ComboBox.ItemTemplate><DataTemplate>
+                                <TextBlock Text="{Binding}">
+                                    <TextBlock.Style><Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{StaticResource Workspace.TextPrimary}" />
+                                        <Style.Triggers><DataTrigger Value="True">
+                                            <DataTrigger.Binding><MultiBinding Converter="{StaticResource SavedGridGeneration}">
+                                                <Binding />
+                                                <Binding Path="DataContext.GridSnapshotGenerations" RelativeSource="{RelativeSource AncestorType=local:SorterPoolSetGridPage}" />
+                                            </MultiBinding></DataTrigger.Binding>
+                                            <Setter Property="Foreground" Value="#FF6464" />
+                                        </DataTrigger></Style.Triggers>
+                                    </Style></TextBlock.Style>
+                                </TextBlock>
+                            </DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Content="Previous" Command="{Binding PreviousCommand}" Margin="0,0,4,0" />

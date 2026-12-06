@@ -20,12 +20,14 @@ public sealed partial class FileInspectorPageViewModel
     {
         if (postHistoryUpdate is not null) return;
         postHistoryUpdate = post;
+        UpdateGridNetworkSelection();
         RebuildHistoryWatcher();
     }
 
     public void StopHistoryMonitoring(bool stopGridLoading = true)
     {
         if (stopGridLoading) gridLoadCancellation?.Cancel();
+        if (stopGridLoading) CancelGridSnapshotLoading();
         ResetHistoryWatcher();
         postHistoryUpdate = null;
         BinMovie?.Pause();
@@ -45,7 +47,7 @@ public sealed partial class FileInspectorPageViewModel
     private void ClearHistorySource(bool preserveGridHistory = false)
     {
         gridLoadCancellation?.Cancel();
-        if (!preserveGridHistory) { gridHistoryCache = null; gridDisplayedHistory = null; }
+        if (!preserveGridHistory) { gridHistoryCache = null; gridDisplayedHistory = null; ClearGridSnapshots(); }
         ResetHistoryWatcher();
         historySource = null;
         historyFile = null;
@@ -71,7 +73,8 @@ public sealed partial class FileInspectorPageViewModel
             void Published(string? path) => post(() =>
             {
                 if (version != historyWatchVersion || path is not null && !historyPaths.Contains(path)
-                    && !(historySource?.IncludeNewSummaries == true && Path.GetFileName(Path.GetDirectoryName(path)) == "SorterPoolSummarySet")) return;
+                    && !(historySource?.IncludeNewSummaries == true && Path.GetFileName(Path.GetDirectoryName(path)) == "SorterPoolSummarySet")
+                    && !(IsGridViewer && Path.GetFileName(Path.GetDirectoryName(path)) == "SorterPoolSet")) return;
                 historyRefreshPending = true;
                 ScheduleHistoryRefresh();
             });

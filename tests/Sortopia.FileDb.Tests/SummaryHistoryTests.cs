@@ -25,6 +25,10 @@ public sealed partial class PreparedExecutionTests
         Assert.Equal(10, history.Summary.Rows.Length);
         Assert.Equal(RunOutputFiles.loadSamples(folder, selected, Token).Item2, history.Summary.Rows);
         Assert.Equal(4, history.Files.Length);
+        var snapshots = FileInspection.listPoolSnapshots(history.Files[0].Item2, Token);
+        var expectedSnapshots = RunOutputFiles.samples(selected).Snapshots;
+        Assert.Equal(expectedSnapshots.Select(pair => pair.Item1), snapshots.Select(file => file.Generation));
+        Assert.Equal(expectedSnapshots.Select(pair => RunOutputFiles.snapshotPath(folder, selected, pair.Item1)), snapshots.Select(file => file.Path));
         Assert.Empty(history.MissingGenerations);
         var streamed = RunOutputFiles.summaryFiles(folder, selected, Token).ToArray();
         Assert.Equal(history.Files.Select(file => file.Item2), streamed.Select(file => file.Path));

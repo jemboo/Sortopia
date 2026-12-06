@@ -90,6 +90,7 @@ public sealed partial class FileInspectorPageViewModel
         else if (gridSynchronization is null && Lattice is { } lattice && BinMovie is { } movie)
             gridSynchronization = new(lattice, movie);
         OnPropertyChanged(nameof(GridPlayback));
+        ConfigureGridNetworks();
     }
     private void UpdateSummaryViews(sorterPoolSummarySet? summary) => UpdatePreparedSummaryViews(summary is null ? null : PoolSummaryFrames.Create(summary));
     private void UpdatePreparedSummaryViews(PoolSummaryFrames? summary)
