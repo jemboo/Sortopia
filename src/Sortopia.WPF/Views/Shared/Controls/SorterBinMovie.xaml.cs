@@ -6,6 +6,9 @@ namespace Sortopia.WPF.Views.Shared.Controls;
 
 public partial class SorterBinMovie : UserControl
 {
+    public static readonly DependencyProperty ShowDetailsProperty = DependencyProperty.Register(
+        nameof(ShowDetails), typeof(bool), typeof(SorterBinMovie), new PropertyMetadata(true));
+    public bool ShowDetails { get => (bool)GetValue(ShowDetailsProperty); set => SetValue(ShowDetailsProperty, value); }
     public static readonly DependencyProperty ShowPlaybackControlsProperty = DependencyProperty.Register(
         nameof(ShowPlaybackControls), typeof(bool), typeof(SorterBinMovie), new PropertyMetadata(true));
     public bool ShowPlaybackControls

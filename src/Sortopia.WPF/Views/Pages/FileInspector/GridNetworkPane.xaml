@@ -1,17 +1,15 @@
 <UserControl x:Class="Sortopia.WPF.Views.Pages.FileInspector.GridNetworkPane"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:controls="clr-namespace:Sortopia.WPF.Views.Shared.Controls"
- Foreground="{DynamicResource Workspace.TextPrimary}">
+ Foreground="{DynamicResource Workspace.TextPrimary}" AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Status}">
  <UserControl.Resources>
   <ResourceDictionary><ResourceDictionary.MergedDictionaries>
    <ResourceDictionary Source="/Sortopia.WPF;component/Styles/WorkspaceTheme.xaml" />
   </ResourceDictionary.MergedDictionaries><BooleanToVisibilityConverter x:Key="BoolVisibility" /></ResourceDictionary>
  </UserControl.Resources>
  <Grid>
-  <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-  <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,4" />
-  <TextBlock Grid.Row="1" Text="{Binding Status}" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}" Margin="0,0,0,5" AutomationProperties.LiveSetting="Polite" />
-  <Grid Grid.Row="2" Margin="0,0,0,5" Visibility="{Binding HasMembers, Converter={StaticResource BoolVisibility}}">
+  <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+  <Grid Margin="0,0,0,5" Visibility="{Binding HasMembers, Converter={StaticResource BoolVisibility}}">
    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
    <ComboBox x:Name="MemberSelector" ItemsSource="{Binding Members}" SelectedItem="{Binding SelectedMember}" DisplayMemberPath="Label"
              AutomationProperties.Name="Saved sorter model" ToolTip="{Binding SelectedMember.Member.Id}" MaxDropDownHeight="300"
@@ -21,7 +19,7 @@
    <Button Grid.Column="1" Content="‹" Command="{Binding PreviousCommand}" Margin="5,0,0,0" Padding="9,2" AutomationProperties.Name="Previous saved model" />
    <Button Grid.Column="2" Content="›" Command="{Binding NextCommand}" Margin="3,0,0,0" Padding="9,2" AutomationProperties.Name="Next saved model" />
   </Grid>
-  <Grid Grid.Row="3" Margin="0,0,0,4" Visibility="{Binding HasMembers, Converter={StaticResource BoolVisibility}}">
+  <Grid Grid.Row="1" Margin="0,0,0,4" Visibility="{Binding HasMembers, Converter={StaticResource BoolVisibility}}">
    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
    <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
     <controls:StageLayoutSelector x:Name="StageLayouts" Mode="{Binding DisplayMode}" HasTestResults="{Binding HasTestResults}" Width="425" />
@@ -31,12 +29,16 @@
     <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding StringFormat={}{0:0%}}" /></DataTemplate></ComboBox.ItemTemplate>
    </ComboBox>
   </Grid>
-  <ScrollViewer x:Name="NetworkViewport" Grid.Row="4" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Background="#101318"
+  <ScrollViewer x:Name="NetworkViewport" Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Background="#101318"
                 Visibility="{Binding HasMembers, Converter={StaticResource BoolVisibility}}" AutomationProperties.Name="Saved sorter model network">
    <controls:NetworkDiagram x:Name="ModelNetwork" StaticNetwork="{Binding Network}" Usage="{Binding Usage}"
                             DisplayMode="{Binding DisplayMode}" Zoom="{Binding Zoom}" DisplayTransitionMilliseconds="0" />
   </ScrollViewer>
-  <TextBlock Grid.Row="5" Text="{Binding PreviewStatus}" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}"
-             Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite" />
+  <TextBlock Grid.Row="3" Text="{Binding PreviewStatus}" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource Workspace.TextSecondary}"
+             Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite">
+   <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+    <DataTrigger Binding="{Binding PreviewStatus}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+   </Style.Triggers></Style></TextBlock.Style>
+  </TextBlock>
  </Grid>
 </UserControl>

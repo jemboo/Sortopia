@@ -15,7 +15,7 @@
     </UserControl.Resources>
     <ScrollViewer x:Name="GridViewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                   Padding="16" Background="{StaticResource Workspace.Canvas}">
-        <Grid MinWidth="880" MinHeight="780" Width="{Binding ViewportWidth, ElementName=GridViewport}" Height="{Binding ViewportHeight, ElementName=GridViewport}">
+        <Grid MinWidth="880" MinHeight="640" Width="{Binding ViewportWidth, ElementName=GridViewport}" Height="{Binding ViewportHeight, ElementName=GridViewport}">
             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
             <Grid x:Name="FileHeader" Margin="0,0,0,14">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
@@ -33,7 +33,7 @@
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="430" /><ColumnDefinition Width="9" /><ColumnDefinition Width="*" MinWidth="400" /></Grid.ColumnDefinitions>
                 <Grid x:Name="HeatMapSections">
-                    <Grid.RowDefinitions><RowDefinition Height="3*" MinHeight="360" /><RowDefinition Height="9" /><RowDefinition Height="2*" MinHeight="180" /></Grid.RowDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="3*" MinHeight="260" /><RowDefinition Height="9" /><RowDefinition Height="2*" MinHeight="140" /></Grid.RowDefinitions>
                     <Border x:Name="HeatMapPane" Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="14">
                         <Grid>
                             <TextBlock Text="{Binding GridLatticeMessage}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}">
@@ -41,7 +41,7 @@
                                     <DataTrigger Binding="{Binding HasLattice}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
                                 </Style.Triggers></Style></TextBlock.Style>
                             </TextBlock>
-                            <local:ToroidalLatticeView x:Name="PoolLatticeView" DataContext="{Binding Lattice}" ShowPlaybackControls="False"
+                            <local:ToroidalLatticeView x:Name="PoolLatticeView" DataContext="{Binding Lattice}" ShowPlaybackControls="False" ShowDetails="False"
                                 Visibility="{Binding DataContext.HasLattice, RelativeSource={RelativeSource AncestorType=local:SorterPoolSetGridPage}, Converter={StaticResource BoolVisibility}}" />
                         </Grid>
                     </Border>
@@ -54,7 +54,7 @@
                 <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="{StaticResource Workspace.Stroke}"
                               ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" AutomationProperties.Name="Resize heat map and histogram" />
                 <Grid x:Name="HistogramSections" Grid.Column="2">
-                    <Grid.RowDefinitions><RowDefinition Height="3*" MinHeight="360" /><RowDefinition Height="9" /><RowDefinition Height="2*" MinHeight="180" /></Grid.RowDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="3*" MinHeight="260" /><RowDefinition Height="9" /><RowDefinition Height="2*" MinHeight="140" /></Grid.RowDefinitions>
                     <Border x:Name="HistogramPane" Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="14">
                         <Grid>
                             <TextBlock Text="{Binding GridHistoryStatus}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}">
@@ -62,7 +62,7 @@
                                     <DataTrigger Binding="{Binding HasBinMovie}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
                                 </Style.Triggers></Style></TextBlock.Style>
                             </TextBlock>
-                            <controls:SorterBinMovie x:Name="sorterBinMovie" DataContext="{Binding BinMovie}" ShowPlaybackControls="False"
+                            <controls:SorterBinMovie x:Name="sorterBinMovie" DataContext="{Binding BinMovie}" ShowPlaybackControls="False" ShowDetails="False"
                                 Visibility="{Binding DataContext.HasBinMovie, RelativeSource={RelativeSource AncestorType=local:SorterPoolSetGridPage}, Converter={StaticResource BoolVisibility}}" />
                         </Grid>
                     </Border>

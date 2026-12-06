@@ -111,12 +111,12 @@ public sealed class GridNetworkPaneViewModel(string title) : ViewModelBase, IDis
                     result = new(SortableTests.getSortableCount(tests), false, null, SorterEval.getUnsortedCount(evaluation), Array.AsReadOnly(uses));
                 }
                 token.ThrowIfCancellationRequested();
-                return (definition, result, truncated);
+                return (definition, result);
             }, request.Token);
             if (request.IsCancellationRequested || disposed) return;
             Network = preview.definition; Usage = preview.result;
             if (Usage is null) DisplayMode = 0;
-            PreviewStatus = string.Join(" ", new[] { data.TestsError, preview.truncated ? "Preview limited to the first 1,024 comparators." : "" }.Where(text => text.Length > 0));
+            PreviewStatus = data.TestsError;
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { if (!request.IsCancellationRequested && !disposed) PreviewStatus = $"Cannot draw this model: {error.GetBaseException().Message}"; }
