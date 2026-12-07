@@ -8,7 +8,7 @@ internal sealed class GridSelectionSynchronization : IDisposable
 {
     private readonly ToroidalLatticeViewModel lattice;
     private readonly SorterBinMovieViewModel histogram;
-    private Guid? unsampledPool;
+    private Guid? selectedLatticePool;
     private bool synchronizing, updating, disposed;
 
     internal GridSelectionSynchronization(ToroidalLatticeViewModel lattice, SorterBinMovieViewModel histogram)
@@ -32,8 +32,9 @@ internal sealed class GridSelectionSynchronization : IDisposable
         {
             histogram.SelectedGeneration = lattice.SelectedGeneration;
             var cell = lattice.SelectedCell;
-            if (cell is { Index: < 0 }) unsampledPool = cell.Id;
-            histogram.SelectPool(cell?.Index, cell is { Index: < 0 } ? $"Pool at ({cell.X}, {cell.Y})" : null);
+            var poolChanged = selectedLatticePool != cell?.Id;
+            selectedLatticePool = cell?.Id;
+            histogram.SetLatticePool(cell?.Index, cell is { Index: < 0 } ? $"Pool at ({cell.X}, {cell.Y})" : null, poolChanged);
         }
         finally { synchronizing = false; }
     }
@@ -50,12 +51,8 @@ internal sealed class GridSelectionSynchronization : IDisposable
         synchronizing = true;
         try
         {
-            if (args.PropertyName == nameof(SorterBinMovieViewModel.SelectedPool))
-            {
-                var index = histogram.SelectedPool.Index;
-                lattice.SelectPool(index is null ? null : index < 0 ? unsampledPool : lattice.Cells.FirstOrDefault(cell => cell.Index == index)?.Id);
-            }
-            else if (args.PropertyName == nameof(SorterBinMovieViewModel.SelectedGeneration))
+            // "All pools" changes only the histogram's scope; keep the heat-map selection available.
+            if (args.PropertyName == nameof(SorterBinMovieViewModel.SelectedGeneration))
                 lattice.SelectedGeneration = histogram.SelectedGeneration;
         }
         finally { synchronizing = false; }
@@ -63,8 +60,10 @@ internal sealed class GridSelectionSynchronization : IDisposable
 
     public void Dispose()
     {
+        if (disposed) return;
         disposed = true;
         lattice.PropertyChanged -= LatticeChanged;
         histogram.PropertyChanged -= HistogramChanged;
+        histogram.ClearLatticePoolRestriction();
     }
 }

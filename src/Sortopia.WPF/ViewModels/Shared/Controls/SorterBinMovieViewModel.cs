@@ -18,6 +18,8 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     private (int? Pool, bool Successful) frameSelection;
     private string selectedHistogram = "Successful";
     private HistogramPoolOption selectedPool;
+    private HistogramPoolOption? latticePool;
+    private bool restrictToLatticePool;
     private int selectedFrameIndex;
     private Point? selectedPosition;
     private bool isPlaying, disposed, updatingSummary;
@@ -68,19 +70,33 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         get => selectedPool;
         set { if (!updatingSummary && value is not null && PoolOptions.Contains(value) && SetProperty(ref selectedPool, value)) { Pause(); RebuildFrames(); } }
     }
-    internal void SelectPool(int? index, string? label = null)
+    internal void SetLatticePool(int? index, string? label, bool selectCurrent)
     {
         if (disposed || updatingSummary) return;
-        var option = PoolOptions.FirstOrDefault(pool => pool.Index == index && (label is null || pool.Label == label));
-        if (option is null)
+        restrictToLatticePool = true;
+        var all = PoolOptions.First(pool => pool.Index is null);
+        // An unsampled lattice pool still needs its own choice and an empty histogram.
+        latticePool = index is null ? null : PoolOptions.FirstOrDefault(pool => pool.Index == index && (label is null || pool.Label == label))
+            ?? new HistogramPoolOption(index, label ?? $"Pool {index}");
+        HistogramPoolOption[] options = latticePool is null ? [all] : [all, latticePool];
+        var next = (selectCurrent || SelectedPool.Index is not null) && latticePool is not null ? latticePool : all;
+        if (!PoolOptions.SequenceEqual(options))
         {
-            // A lattice can contain a pool with no saved samples in any generation.
-            // Keep that selection empty rather than falling back to the all-pools histogram.
-            option = new(index, label ?? $"Pool {index}");
-            PoolOptions = [.. PoolOptions.Where(pool => pool.Index != -1), option];
+            PoolOptions = options;
             OnPropertyChanged(nameof(PoolOptions));
         }
-        SelectedPool = option;
+        SelectedPool = next;
+        OnPropertyChanged(nameof(SelectedPool)); // Restore the binding after ItemsSource changes.
+    }
+    internal void ClearLatticePoolRestriction()
+    {
+        if (disposed || !restrictToLatticePool) return;
+        restrictToLatticePool = false;
+        latticePool = null;
+        SetSummaryData(history);
+        OnPropertyChanged(nameof(PoolOptions));
+        SelectedPool = PoolOptions.FirstOrDefault(pool => pool.Index == SelectedPool.Index) ?? PoolOptions[0];
+        OnPropertyChanged(nameof(SelectedPool));
     }
     public int SelectedFrameIndex
     {
@@ -119,7 +135,9 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         if (testsId != Guid.Empty && summary.TestsId != testsId)
             throw new InvalidOperationException("Updated history belongs to a different test set.");
         var existingOptions = PoolOptions.Where(pool => pool.Index is not null).ToDictionary(pool => pool.Index!.Value);
-        var options = new int?[] { null }.Concat(summary.Indices.Values.Select(index => (int?)index).Distinct().Order())
+        IEnumerable<int?> indices = restrictToLatticePool ? latticePool is null ? [] : new[] { latticePool.Index }
+            : summary.Indices.Values.Select(index => (int?)index).Distinct().Order();
+        var options = new int?[] { null }.Concat(indices)
             .Select(index => (index is null ? PoolOptions.FirstOrDefault(pool => pool.Index is null) : existingOptions.GetValueOrDefault(index.Value))
                 ?? new HistogramPoolOption(index, index is null ? "All pools" : $"Pool {index}")).ToArray();
         testsId = summary.TestsId;

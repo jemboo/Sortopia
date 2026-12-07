@@ -113,7 +113,8 @@ public sealed partial class ToroidalLatticeTests
         await model.GridBinNetworks.PendingPreview;
         Assert.Equal(allBin.Value, model.GridBinNetworks.Members.Count);
         Assert.Equal(3, model.GridBinNetworks.Members.Select(member => member.PoolId).Distinct().Count());
-        Assert.Empty(model.GridPoolNetworks.Members);
+        Assert.Equal(4, model.GridPoolNetworks.Members.Count);
+        Assert.Equal(PoolId(0), model.Lattice.SelectedCell!.Id);
         model.Lattice.SelectPoolCommand.Execute(model.Lattice.At(1, 1));
         Assert.Empty(model.GridPoolNetworks.Members); Assert.Null(model.GridPoolNetworks.Network);
         model.Lattice.SelectPoolCommand.Execute(model.Lattice.At(0, 0));
@@ -164,6 +165,23 @@ public sealed partial class ToroidalLatticeTests
                 var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
                 using var file = File.Create(output); encoder.Save(file);
             }
+            var poolNetworks = (GridNetworkPane)page.FindName("PoolNetworks");
+            var message = (TextBlock)poolNetworks.FindName("EmptyStatusMessage");
+            var binMessage = (TextBlock)((GridNetworkPane)page.FindName("BinNetworks")).FindName("EmptyStatusMessage");
+            Assert.Equal(Visibility.Collapsed, message.Visibility);
+            selector.SelectedItem = 4; Layout();
+            Assert.Equal("Loading sorterModels for generation 4…", message.Text);
+            Assert.Equal(Visibility.Visible, message.Visibility);
+            Assert.Equal(Visibility.Collapsed, binMessage.Visibility);
+            await model.PendingGridSnapshot; await model.GridPoolNetworks.PendingPreview; Layout();
+            Assert.Equal(Visibility.Collapsed, message.Visibility);
+            selector.SelectedItem = 1; Layout();
+            Assert.Equal("No sorterModels are available for generation 1.", message.Text);
+            Assert.Equal(Visibility.Visible, message.Visibility);
+            Assert.Equal(Visibility.Collapsed, binMessage.Visibility);
+            selector.SelectedItem = 2;
+            await model.PendingGridSnapshot; await model.GridPoolNetworks.PendingPreview; Layout();
+            Assert.Equal(Visibility.Collapsed, message.Visibility);
             Assert.Empty(errors.Messages);
         }
         finally { page.DataContext = null; window.Close(); PresentationTraceSources.DataBindingSource.Listeners.Remove(errors); }
@@ -171,7 +189,7 @@ public sealed partial class ToroidalLatticeTests
         model.Lattice.SelectedGeneration = 1;
         Assert.Empty(model.GridPoolNetworks.Members); Assert.Empty(model.GridBinNetworks.Members);
         Assert.Null(model.GridPoolNetworks.Network); Assert.Null(model.GridBinNetworks.Network);
-        Assert.Contains("summaries only", model.GridPoolNetworks.Status);
+        Assert.Equal("No sorterModels are available for generation 1.", model.GridPoolNetworks.Status);
         // Superseded loads must not repopulate a summary-only generation.
         model.Lattice.SelectedGeneration = 4; var obsolete = model.PendingGridSnapshot;
         model.Lattice.SelectedGeneration = 3;
@@ -221,7 +239,7 @@ public sealed partial class ToroidalLatticeTests
             }
             Seek(false);
             Assert.Same(initialLoad, model.PendingGridSnapshot);
-            Assert.Contains("summaries only", model.GridPoolNetworks.Status);
+            Assert.Equal($"No sorterModels are available for generation {model.Lattice!.SelectedGeneration}.", model.GridPoolNetworks.Status);
 
             Seek(true);
             slider.Value = 2;
@@ -296,6 +314,6 @@ public sealed partial class ToroidalLatticeTests
         await removed.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
         Assert.Equal(4, model.Lattice.SelectedGeneration);
         Assert.Empty(model.GridPoolNetworks.Members); Assert.Null(model.GridPoolNetworks.Network);
-        Assert.Contains("summaries only", model.GridPoolNetworks.Status);
+        Assert.Equal("No sorterModels are available for generation 4.", model.GridPoolNetworks.Status);
     });
 }

@@ -125,15 +125,20 @@ public sealed partial class ToroidalLatticeTests
                 Assert.Same(slider, Assert.Single(Descendants(page).OfType<Slider>(), control => control.ActualWidth > 0));
                 var mapModel = model.Lattice!;
                 var movie = model.BinMovie!;
+                var poolSelector = (ComboBox)histogram.FindName("PoolSelector");
+                Assert.Null(Assert.Single(poolSelector.Items.Cast<HistogramPoolOption>()).Index);
                 mapModel.SelectPoolCommand.Execute(mapModel.At(1, 1));
                 Assert.Equal(17, movie.SelectedPool.Index);
+                Assert.Equal(new int?[] { null, 17 }, poolSelector.Items.Cast<HistogramPoolOption>().Select(pool => pool.Index));
                 Assert.Equal(4, movie.Visits.Counts.Values.Sum());
                 ((ComboBox)page.FindName("SharedGenerationSelector")).SelectedItem = 4;
                 Assert.Equal(4, mapModel.SelectedGeneration); Assert.Equal(4, movie.SelectedGeneration);
                 Assert.Equal(4, movie.Visits.Counts[new Point(13, 51)]);
                 slider.Value = 2;
                 Assert.Equal(8, mapModel.SelectedGeneration); Assert.Equal(8, movie.SelectedGeneration);
-                ((ComboBox)histogram.FindName("PoolSelector")).SelectedItem = movie.PoolOptions.First(pool => pool.Index == 1);
+                mapModel.SelectPoolCommand.Execute(mapModel.At(1, 0));
+                Assert.Equal(new int?[] { null, 1 }, poolSelector.Items.Cast<HistogramPoolOption>().Select(pool => pool.Index));
+                Assert.Same(movie.SelectedPool, poolSelector.SelectedItem);
                 Assert.Equal(PoolId(1), mapModel.SelectedCell!.Id);
                 var play = (Button)page.FindName("SharedPlayPauseButton");
                 play.Command.Execute(null);
@@ -155,8 +160,11 @@ public sealed partial class ToroidalLatticeTests
                 Assert.Equal(8, movie.SelectedGeneration); Assert.False(mapModel.IsPlaying);
                 play.Command.Execute(null); slider.Value = 1;
                 Assert.Equal(4, movie.SelectedGeneration); Assert.False(mapModel.IsPlaying);
-                movie.SelectedPool = movie.PoolOptions[0];
-                Assert.Null(mapModel.SelectedCell); Assert.Equal(1024, movie.Visits.Counts.Values.Sum());
+                poolSelector.SelectedItem = movie.PoolOptions[0];
+                Assert.Equal(PoolId(1), mapModel.SelectedCell!.Id); Assert.Equal(1024, movie.Visits.Counts.Values.Sum());
+                Assert.Equal(new int?[] { null, 1 }, poolSelector.Items.Cast<HistogramPoolOption>().Select(pool => pool.Index));
+                poolSelector.SelectedItem = movie.PoolOptions[1];
+                Assert.Equal(4, movie.Visits.Counts.Values.Sum());
                 mapModel.SelectPoolCommand.Execute(mapModel.At(1, 1));
                 page.UpdateLayout();
                 var descendants = Descendants(page).ToArray();
@@ -276,13 +284,16 @@ public sealed partial class ToroidalLatticeTests
         Assert.InRange(view.ActualHeight, height, height + 350);
     });
 
-    [Fact]
-    public void Shared_playback_preserves_the_pool_and_generation_during_backfill_and_extension() => Sta(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Shared_playback_preserves_the_pool_and_generation_during_backfill_and_extension(bool allPools) => Sta(() =>
     {
         using var lattice = new ToroidalLatticeViewModel(Summary(0, 20));
         using var movie = new SorterBinMovieViewModel(Summary(0, 20));
         using var synchronization = new GridSelectionSynchronization(lattice, movie);
         lattice.SelectPoolCommand.Execute(lattice.At(3, 0));
+        if (allPools) movie.SelectedPool = movie.PoolOptions[0];
         lattice.PlayPauseCommand.Execute(null);
         synchronization.BeginUpdate();
         movie.UpdateSummary(Summary(0, 5, 20, 40));
@@ -292,10 +303,14 @@ public sealed partial class ToroidalLatticeTests
         Assert.True(lattice.IsPlaying);
         lattice.AdvanceFrame();
         Assert.Equal(5, lattice.SelectedGeneration); Assert.Equal(5, movie.SelectedGeneration);
-        Assert.Equal(1, movie.SelectedPool.Index); Assert.Equal(PoolId(1), lattice.SelectedCell!.Id);
+        Assert.Equal(allPools ? null : (int?)1, movie.SelectedPool.Index); Assert.Equal(PoolId(1), lattice.SelectedCell!.Id);
+        Assert.Equal(new int?[] { null, 1 }, movie.PoolOptions.Select(pool => pool.Index));
         movie.SelectedGeneration = 20;
         Assert.Equal(20, lattice.SelectedGeneration); Assert.False(lattice.IsPlaying);
+        movie.SelectedPool = movie.PoolOptions[1];
+        Assert.Equal(1, movie.SelectedPool.Index); Assert.Equal(PoolId(1), lattice.SelectedCell!.Id);
         synchronization.Dispose();
+        Assert.Equal(new int?[] { null, 0, 1, 2 }, movie.PoolOptions.Select(pool => pool.Index));
         lattice.SelectedGeneration = 40;
         Assert.Equal(20, movie.SelectedGeneration);
     });
@@ -321,6 +336,7 @@ public sealed partial class ToroidalLatticeTests
         Assert.Equal("No sample for this pool.", movie.EmptyMessage); Assert.Empty(movie.Visits.Counts);
         lattice.SelectPoolCommand.Execute(lattice.At(1, 1));
         Assert.Equal("Pool at (1, 1)", movie.SelectedPool.Label);
+        Assert.Equal(new int?[] { null, -1 }, movie.PoolOptions.Select(pool => pool.Index));
         Assert.Empty(movie.Visits.Counts);
         lattice.SelectedGeneration = 0;
         Assert.Equal("No sample for this pool.", movie.EmptyMessage); Assert.Empty(movie.Visits.Counts);

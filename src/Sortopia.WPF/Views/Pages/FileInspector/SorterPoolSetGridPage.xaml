@@ -48,7 +48,7 @@
                     <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="{StaticResource Workspace.Stroke}"
                                   ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" AutomationProperties.Name="Resize heat map upper and lower sections" />
                     <Border x:Name="HeatMapLowerPane" Grid.Row="2" Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="10">
-                        <local:GridNetworkPane x:Name="PoolNetworks" DataContext="{Binding GridPoolNetworks}" />
+                        <local:GridNetworkPane x:Name="PoolNetworks" DataContext="{Binding GridPoolNetworks}" ShowEmptyStatus="True" />
                     </Border>
                 </Grid>
                 <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="{StaticResource Workspace.Stroke}"

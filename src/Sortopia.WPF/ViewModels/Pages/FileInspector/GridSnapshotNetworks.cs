@@ -107,7 +107,7 @@ public sealed partial class FileInspectorPageViewModel
         if (!gridSnapshotFiles.TryGetValue(generation, out var file))
         {
             CancelGridSnapshotLoading();
-            ClearGridNetworkPanes($"Generation {generation:N0} has summaries only. Select a red generation to inspect saved models.");
+            ClearGridNetworkPanes($"No sorterModels are available for generation {generation:N0}.");
             return;
         }
         if (gridLoadedSnapshotFile != file || gridSnapshot is null)
@@ -119,7 +119,7 @@ public sealed partial class FileInspectorPageViewModel
                 ClearGridNetworkPanes($"Generation {generation:N0} has saved models. Release the slider to load them.");
                 return;
             }
-            ClearGridNetworkPanes($"Loading saved models for generation {generation:N0}…");
+            ClearGridNetworkPanes($"Loading sorterModels for generation {generation:N0}…");
             PendingGridSnapshot = LoadGridSnapshotAsync(file);
             return;
         }
