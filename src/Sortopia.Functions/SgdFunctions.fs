@@ -14,9 +14,9 @@ open FunctionParameters
 
 module SgdFunctions =
     type private modelFamily = Msuf4 | Msrs
-    type private populationSource = ModelSource | SelectedPoolSource | ToroidalPoolSource | ToroidalScanSource
+    type private populationSource = ModelSource | SelectedPoolSource | ToroidalPoolSource | ToroidalScanSource | ToroidalDiffuseSource
 
-    let private usesLattice = function ToroidalPoolSource | ToroidalScanSource -> true | _ -> false
+    let private usesLattice = function ToroidalPoolSource | ToroidalScanSource | ToroidalDiffuseSource -> true | _ -> false
 
     let private familyName = function Msuf4 -> "MSUF4" | Msrs -> "MSRS"
 
@@ -176,6 +176,11 @@ module SgdFunctions =
                             Some { Interval = required ParamKeys.migrationIntervalKey host.Parameters |> UMX.tag; Count = required ParamKeys.migrationCountKey host.Parameters |> UMX.tag }
                         else None
         let scan = if sourceMode = ToroidalScanSource then Some { DwellTime = required ParamKeys.dwellTimeKey host.Parameters |> UMX.tag } else None
+        let diffuse =
+            if sourceMode = ToroidalDiffuseSource then
+                Some { RngType = required ParamKeys.rngTypeKey host.Parameters |> RngType.fromString
+                       GridDiffusionSeed = required ParamKeys.gridDiffusionSeedKey host.Parameters |> UMX.tag }
+            else None
         let tests = loadTests host
         let configuration = readSettings fromPools host
         let mutator = createMutator family (SortableTests.getChannelCount tests) host.Parameters
@@ -189,15 +194,17 @@ module SgdFunctions =
         match host.ResumeSnapshot with
         | Some snapshot ->
             let configuration = if fromPools then { configuration with InitialSorterModelCount = snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length) |> UMX.tag } else configuration
-            match migration, scan with
-            | Some migration, _ -> StandardSgd.resumeObservedMigratingWithSnapshots migration snapshotGenerations observe options configuration mutator snapshot tests
-            | _, Some scan -> StandardSgd.resumeObservedScanningWithSnapshots scan snapshotGenerations observe options configuration mutator snapshot tests
+            match migration, scan, diffuse with
+            | Some migration, _, _ -> StandardSgd.resumeObservedMigratingWithSnapshots migration snapshotGenerations observe options configuration mutator snapshot tests
+            | _, Some scan, _ -> StandardSgd.resumeObservedScanningWithSnapshots scan snapshotGenerations observe options configuration mutator snapshot tests
+            | _, _, Some diffuse -> StandardSgd.resumeObservedDiffusingWithSnapshots diffuse snapshotGenerations observe options configuration mutator snapshot tests
             | _ -> StandardSgd.resumeObservedWithSnapshots snapshotGenerations observe options configuration mutator snapshot tests
         | None when fromPools ->
             let source = initialPools family (usesLattice sourceMode) host configuration tests
-            match migration, scan with
-            | Some migration, _ -> StandardSgd.runObservedMigratingPoolsWithSnapshots migration snapshotGenerations observe options configuration mutator source tests
-            | _, Some scan -> StandardSgd.runObservedScanningPoolsWithSnapshots scan snapshotGenerations observe options configuration mutator source tests
+            match migration, scan, diffuse with
+            | Some migration, _, _ -> StandardSgd.runObservedMigratingPoolsWithSnapshots migration snapshotGenerations observe options configuration mutator source tests
+            | _, Some scan, _ -> StandardSgd.runObservedScanningPoolsWithSnapshots scan snapshotGenerations observe options configuration mutator source tests
+            | _, _, Some diffuse -> StandardSgd.runObservedDiffusingPoolsWithSnapshots diffuse snapshotGenerations observe options configuration mutator source tests
             | _ -> StandardSgd.runObservedPoolsWithSnapshots snapshotGenerations observe options configuration mutator source tests
         | None -> StandardSgd.runObservedPreparedWithSnapshots snapshotGenerations observe options configuration mutator (initialPopulation family host configuration tests) tests
 
@@ -298,3 +305,20 @@ module SgdFunctions =
 
     let toroidalScanMsuf4Simple = scanDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
     let toroidalScanMsrsSimple = scanDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
+
+    let private diffuseDefinition family parameters support =
+        let parameters = SgdParameterContract.diffuseParameters parameters
+        FunctionDefinition.results "1" parameters
+            [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
+            (SgdParameterContract.diffuseSupport support) (execute family ToroidalDiffuseSource)
+        |> fun definition -> { definition with Prepare = prepare family ToroidalDiffuseSource; SupportsEvolutionReporting = true }
+        |> FunctionDefinition.describe ($"Diffuse over a fully occupied two-dimensional toroidal lattice using Simple {familyName family} models and the exact source SortableTests. " +
+            "SorterPoolCount must match the source and SorterCountPerPool must accommodate its members. Axis lengths may differ. " +
+            "Each generation chooses one shared direction uniformly from +x, -x, +y and -y, using RngType and GridDiffusionSeed (nonnegative, default 0). There is no DwellTime or separate migration phase. " +
+            "Every starting member breeds mutants which compete at the chosen neighbor, with wraparound and synchronous updates. " +
+            "The receiving pool's ParentSorterFraction admits its existing members; incoming children use its CE limit before normal cutoff adjustment and survivor selection. Singleton axes send children to the same pool. " +
+            "Grid randomness is independent of mutation randomness. Directions derive from the seed and completed generation count; checkpoints and extensions preserve the sequence without replaying RNG state. " +
+            "Pool-level parallelism, CPU budgets, cross-pool genealogy, snapshots, summaries and heat maps work as for toroidal scan. Pool identities and positions stay fixed." + latticeDistinctDescription)
+
+    let toroidalDiffuseMsuf4Simple = diffuseDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
+    let toroidalDiffuseMsrsSimple = diffuseDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport

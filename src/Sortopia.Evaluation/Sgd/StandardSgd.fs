@@ -5,6 +5,7 @@ open System.Threading.Tasks
 open System.Runtime.Intrinsics
 open FSharp.UMX
 open Sortopia.Core
+open Sortopia.Permutations
 open Sortopia.Sorting
 open Sortopia.Sorting.Inputs
 open Sortopia.Sorting.Networks
@@ -42,7 +43,7 @@ type preparedSgdPopulation = private {
 // Copyright (c) 2025 Tom Patterson. See GENESORT-LICENSE.txt.
 // This is the fixed-pool Standard pipeline; scheduling, storage and UI stay outside it.
 module StandardSgd =
-    type private evolutionMode = Independent | Migrating of toroidalMigrationSettings | Scanning of toroidalScanSettings
+    type private evolutionMode = Independent | Migrating of toroidalMigrationSettings | Scanning of toroidalScanSettings | Diffusing of toroidalDiffuseSettings
 
     let private validatePopulationSettings allowEmptyPools settings =
         if settings.PoolCount < 1<sorterPoolCount> || settings.SortersPerPool < 1<sorterCount> || settings.ChildrenPerParent < 1<sorterCount> then
@@ -214,15 +215,22 @@ module StandardSgd =
         validatePopulationSettings snapshot.Lattice.IsSome settings
         let migration = match mode with Migrating value -> Some value | _ -> None
         let scan = match mode with Scanning value -> Some value | _ -> None
+        let diffuse = match mode with Diffusing value -> Some value | _ -> None
+        let neighborBreeding = scan.IsSome || diffuse.IsSome
         let populationGenealogy = mode <> Independent
         migration |> Option.iter ToroidalMigration.validate
         scan |> Option.iter ToroidalScan.validate
+        diffuse |> Option.iter ToroidalDiffuse.validate
         options.CancellationToken.ThrowIfCancellationRequested()
         SorterPoolSet.validate snapshot |> ignore
         if populationGenealogy then ToroidalMigration.validateCopies snapshot.Pools
         let neighbors = migration |> Option.map (fun _ ->
             ToroidalMigration.neighborIndices snapshot)
-        let scanIncoming = scan |> Option.map (fun _ -> ToroidalScan.prepareIncoming options.CancellationToken snapshot)
+        let incoming =
+            match mode with
+            | Scanning _ -> Some (ToroidalGrid.prepareIncoming options.CancellationToken snapshot)
+            | Diffusing _ -> Some (ToroidalDiffuse.prepareIncoming options.CancellationToken snapshot)
+            | _ -> None
         if snapshot.Generation > settings.Generations || snapshot.TestsId <> SortableTests.getId tests
            || snapshot.Pools.Length <> int settings.PoolCount
            || (snapshot.Generation = 0<generation> && (snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length)) <> int settings.InitialSorterModelCount)
@@ -273,25 +281,27 @@ module StandardSgd =
             if settings.TrackGenealogy && snapshotGenerations.Contains generation && generation < settings.Generations then
                 pools <- startTracking generation pools
         report startGeneration
-        let mutable scanAxis = -1
+        let mutable previousDirection = None
         let mutable incomingIndices = Array.empty<int>
         for generation in startGeneration .. 1<generation> .. settings.Generations - 1<generation> do
             options.CancellationToken.ThrowIfCancellationRequested()
-            match scan, scanIncoming with
-            | Some scan, Some incoming ->
-                let axis = ToroidalScan.activeDimension scan snapshot.Lattice.Value.Dimension generation
-                if axis <> scanAxis then
-                    incomingIndices <- incoming axis
-                    scanAxis <- axis
-            | _ -> ()
+            let direction =
+                match mode with
+                | Scanning scan -> Some (ToroidalScan.activeDimension scan snapshot.Lattice.Value.Dimension generation, 1<latticeDistance>)
+                | Diffusing diffuse -> Some (ToroidalDiffuse.direction diffuse generation)
+                | _ -> None
+            if direction <> previousDirection then
+                let axis, step = direction.Value
+                incomingIndices <- incoming.Value axis step
+                previousDirection <- direction
             let adjust = int generation % int settings.AdjustCeLengthFrequency = 0
             // Read only the previous generation while building the next. Each
-            // destination owns one incoming family. Parallel scan workers retain
+            // destination owns one incoming family. Parallel neighbor workers retain
             // one pool's candidates each, never all mutants across the lattice.
             let previousPools = pools
             let evolvePool (options: ParallelOptions) destination (pool: sorterPool) =
                 options.CancellationToken.ThrowIfCancellationRequested()
-                let breedingPool = if scan.IsSome then previousPools[incomingIndices[destination]] else pool
+                let breedingPool = if neighborBreeding then previousPools[incomingIndices[destination]] else pool
                 let parents = breedingPool.Members |> Array.sortBy _.Id
                 let childMembers = Array.zeroCreate (parents.Length * int settings.ChildrenPerParent)
                 for offset in 0 .. evaluationBatchSize .. childMembers.Length - 1 do
@@ -315,7 +325,7 @@ module StandardSgd =
                 // Base the limit on pool capacity, including when the population is smaller.
                 let parentCandidateCount = int (Math.Floor(settings.ParentSorterFraction * float settings.SortersPerPool))
                 // Residents compete with incoming children. Every resident also
-                // breeds toward +1, so advance its cursor even when its children
+                // breeds toward the chosen neighbor, so advance its cursor even when its children
                 // compete elsewhere. Child evaluations use the receiving cutoff.
                 let parentCandidates = pool.Members |> Array.sortBy (fun m -> score settings m, m.Id) |> Array.truncate parentCandidateCount
                                                |> Array.map (fun m -> { m with MutationIndex = m.MutationIndex + UMX.tag (int settings.ChildrenPerParent) })
@@ -343,7 +353,7 @@ module StandardSgd =
                         | _ -> ()
                 selected
             pools <-
-                if scan.IsSome && previousPools.Length > 1 then
+                if neighborBreeding && previousPools.Length > 1 then
                     // Lease once for the entire synchronous pool phase. Inner
                     // mutation/evaluation uses ordinary single-worker options:
                     // no nested parallel loops or additional CPU-budget leases.
@@ -394,6 +404,9 @@ module StandardSgd =
 
     let resumeObservedScanningWithSnapshots scan snapshotGenerations observe options settings mutator snapshot tests =
         evolve (Scanning scan) snapshotGenerations observe options settings mutator snapshot tests
+
+    let resumeObservedDiffusingWithSnapshots diffuse snapshotGenerations observe options settings mutator snapshot tests =
+        evolve (Diffusing diffuse) snapshotGenerations observe options settings mutator snapshot tests
 
     /// Explicitly reconstruct detail for one selected member against the original
     /// inputs. This never changes or retains detail in the evolving population.
@@ -473,6 +486,9 @@ module StandardSgd =
 
     let runObservedScanningPoolsWithSnapshots scan snapshotGenerations observe options settings mutator source tests =
         runPools (Scanning scan) snapshotGenerations observe options settings mutator source tests
+
+    let runObservedDiffusingPoolsWithSnapshots diffuse snapshotGenerations observe options settings mutator source tests =
+        runPools (Diffusing diffuse) snapshotGenerations observe options settings mutator source tests
 
     let runObservedWithSnapshots snapshotGenerations observe (options: ParallelOptions) settings mutator models tests =
         let evaluationTests = prepareTests options.CancellationToken tests

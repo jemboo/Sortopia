@@ -26,6 +26,8 @@ public sealed partial class ToroidalLatticeTests
     [InlineData("sorter-sgd.toroidal-standard.msrs.simple", true)]
     [InlineData("sorter-sgd.toroidal-scan.msuf4.simple", true)]
     [InlineData("sorter-sgd.toroidal-scan.msrs.simple", true)]
+    [InlineData("sorter-sgd.toroidal-diffuse.msuf4.simple", true)]
+    [InlineData("sorter-sgd.toroidal-diffuse.msrs.simple", true)]
     [InlineData("sorter-sgd.standard.msuf4.simple", false)]
     public async Task Only_toroidal_summary_results_choose_the_grid_viewer(string function, bool grid)
     {

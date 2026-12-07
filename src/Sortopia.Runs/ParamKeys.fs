@@ -109,6 +109,7 @@ module ParamKeys =
     let migrationIntervalKey = ParamKey.integer "MigrationInterval"
     let migrationCountKey = ParamKey.integer "MigrationCount"
     let dwellTimeKey = ParamKey.integer "DwellTime"
+    let gridDiffusionSeedKey = ParamKey.integer "GridDiffusionSeed"
     let mutationRateKey = ParamKey.floating "MutationRate"
     let mutatorParamsKey = ParamKey.text "MutatorParams"
     let mutatorVariantKey = ParamKey.text "MutatorVariantKey"
@@ -216,6 +217,7 @@ module ParamKeys =
         ParamKey.describe migrationIntervalKey
         ParamKey.describe migrationCountKey
         ParamKey.describe dwellTimeKey
+        ParamKey.describe gridDiffusionSeedKey
         ParamKey.describe mutationRateKey
         ParamKey.describe mutatorParamsKey
         ParamKey.describe mutatorVariantKey

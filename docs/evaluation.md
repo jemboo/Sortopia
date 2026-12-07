@@ -339,11 +339,49 @@ Library entry points are `StandardSgd.runObservedScanningPoolsWithSnapshots` and
 `StandardSgd.resumeObservedScanningWithSnapshots`, accepting
 `toroidalScanSettings` with `DwellTime: int<generation>` before the usual arguments.
 
+## Toroidal diffusion evolution
+
+Use `sorter-sgd.toroidal-diffuse.msuf4.simple` or
+`sorter-sgd.toroidal-diffuse.msrs.simple` with `sorter-pool.source` setup and the
+source population's exact `SortableTests`. The source must be a fully occupied
+**2D** toroidal lattice; the two axis lengths may differ. Empty pools are allowed,
+but every grid point must have a pool. Pool count and capacity requirements match
+toroidal scan.
+
+Each generation chooses one direction uniformly from right (`+x`), left (`-x`),
+down (`+y`), or up (`-y`). All pools use that same direction for the generation.
+Their starting members produce mutants that compete with the receiving
+neighbor's resident candidates, wrapping at each boundary. A singleton axis
+sends children to the same pool. Evaluation, cutoff adjustment, parent admission,
+survivor selection, and whole-grid hash uniqueness follow the scan rules above.
+There is no `DwellTime`, `MigrationInterval`, or `MigrationCount` parameter.
+
+The existing `RngType` chooses the RNG implementation for both mutation and grid
+directions. The new integer parameter `GridDiffusionSeed` controls only grid
+directions, defaults to **0**, and accepts values from 0 through `Int32.MaxValue`.
+Each direction uses an independent RNG initialized from a stable hash of this
+seed and the number of completed generations. Direction selection is independent
+of pool iteration order, worker count, and mutation RNG consumption. A resumed or
+extended run gets the same direction at every generation without saving RNG
+state or replaying earlier generations. Both parameters participate in saved
+output identities.
+
+Diffusion uses the same synchronous pool-level parallelism and CPU budget as
+scan. Coordinates are indexed once and incoming indices are rebuilt only when
+the chosen direction changes. Each worker retains one pool's candidates; no
+grid-wide mutant buffer is needed. Snapshots, summaries, the Grid viewer, and
+optional cross-pool genealogy are supported. Result contracts start at version 1.
+
+Library entry points are `StandardSgd.runObservedDiffusingPoolsWithSnapshots` and
+`StandardSgd.resumeObservedDiffusingWithSnapshots`. They accept
+`toroidalDiffuseSettings` containing `RngType: rngType` and
+`GridDiffusionSeed: int<gridDiffusionSeed>` before the usual arguments.
+
 ## Distinct hashes across a toroidal population
 
 For any evolution population with a lattice, `DistinctSorterHashes=true`
 retains at most one surviving member per evaluated `SequenceHash` across the
-**entire SorterPoolSet**. This includes both toroidal evolution families and
+**entire SorterPoolSet**. This includes all toroidal evolution families and
 pool-seeded evolution that retains a lattice. Without a lattice, the existing
 per-pool policy applies. `false` permits equal hashes in different pools.
 
@@ -364,7 +402,7 @@ round-robin lattice initializer has no `DistinctSorterHashes` parameter and
 continues assigning every source model once.
 
 Deduplication may reduce pool sizes to zero. Empty pools keep their IDs, lattice
-positions, and CE limits. They generate no children, but scan neighbors or
+positions, and CE limits. They generate no children, but scan/diffusion neighbors or
 migration can provide members later. Discarded local candidates are not retained
 for backfilling: holes are filled by later evolution. The extra storage is one
 representative per surviving hash, with linear passes over the population;

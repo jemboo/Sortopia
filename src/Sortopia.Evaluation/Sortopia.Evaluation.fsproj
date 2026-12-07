@@ -25,7 +25,9 @@
     <Compile Include="Sgd/InitialSorterSelection.fs" />
     <Compile Include="Sgd/InitialPoolSelection.fs" />
     <Compile Include="Sgd/ToroidalMigration.fs" />
+    <Compile Include="Sgd/ToroidalGrid.fs" />
     <Compile Include="Sgd/ToroidalScan.fs" />
+    <Compile Include="Sgd/ToroidalDiffuse.fs" />
     <Compile Include="Sgd/StandardSgd.fs" />
     <Compile Include="Sgd/ToroidalPoolSet.fs" />
   </ItemGroup>

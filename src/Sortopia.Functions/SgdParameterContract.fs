@@ -178,3 +178,18 @@ module internal SgdParameterContract =
             EditorRules = ParameterRules.combine [original.EditorRules; Map.ofList [
                 ParameterRules.create ParamKeys.dwellTimeKey [] "Positive number of generations per dimension. Start with the first dimension and cycle in order; resuming preserves the scan phase." (fun value -> value > 0)
                 ParameterRules.create ParamKeys.sorterPoolCountKey [] "Must equal the number of pools in the source lattice, with a pool at every point." (fun count -> count > 0) ]] }
+
+    let diffuseParameters parameters =
+        poolParameters parameters |> List.filter (fun key -> key.Name <> ParamKeys.initialPoolSelectionKey.Name)
+        |> fun keys -> keys @ [ParamKey.describe ParamKeys.gridDiffusionSeedKey]
+
+    let diffuseSupport original =
+        let original = poolSupport original
+        { original with
+            Defaults = fun context ->
+                original.Defaults context @ [ParameterBinding.create ParamKeys.gridDiffusionSeedKey 0]
+                |> ParameterDefaults.select context
+            Guidance = fun _ _ -> "Diffuse over the entire fully occupied 2D toroidal lattice. Each synchronous generation sends mutants one step in a shared random direction: up, down, left or right. RngType and GridDiffusionSeed determine the direction sequence."
+            EditorRules = ParameterRules.combine [original.EditorRules; Map.ofList [
+                ParameterRules.create ParamKeys.gridDiffusionSeedKey [] "Nonnegative seed for grid directions (default 0), independent of mutation randomness. Together with RngType and the generation number, this reproduces the same directions when resuming or extending a run." (fun value -> value >= 0)
+                ParameterRules.create ParamKeys.sorterPoolCountKey [] "Must equal the number of pools in the source 2D lattice, with a pool at every point." (fun count -> count > 0) ]] }

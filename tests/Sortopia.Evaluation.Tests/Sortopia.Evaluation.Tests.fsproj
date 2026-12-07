@@ -15,6 +15,7 @@
     <Compile Include="ToroidalPoolSetTests.fs" />
     <Compile Include="ToroidalMigrationTests.fs" />
     <Compile Include="ToroidalScanTests.fs" />
+    <Compile Include="ToroidalDiffuseTests.fs" />
     <Compile Include="ToroidalDistinctHashesTests.fs" />
     <Compile Include="SorterPoolGenealogyTests.fs" />
     <Compile Include="EvolutionReportsTests.fs" />

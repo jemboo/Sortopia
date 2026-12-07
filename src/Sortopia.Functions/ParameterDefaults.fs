@@ -39,7 +39,7 @@ module internal ParameterDefaults =
                 | "StageLength" -> Some "1"
                 | "SorterSuccessFraction" -> Some "99%"
                 | "SorterCount" -> Some "100"
-                | "Repl" | "InitialPoolSeed" -> Some "0"
+                | "Repl" | "InitialPoolSeed" | "GridDiffusionSeed" -> Some "0"
                 | "InitialSorterSelection" | "InitialPoolSelection" -> Some "Random(rng=SplitMix64, seed=0)"
                 | "SortableDataFormat" -> Some "Bools"
                 | "RngType" -> Some "SplitMix64"

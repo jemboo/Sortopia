@@ -21,7 +21,8 @@ public sealed record GridFileInfo(string FullPath, string ProjectName, string Fu
         if (!data.TryGetProperty("FunctionName", out var function)) return null;
         var name = function.GetString() ?? "";
         if (!name.StartsWith("sorter-sgd.toroidal-standard.", StringComparison.Ordinal)
-            && !name.StartsWith("sorter-sgd.toroidal-scan.", StringComparison.Ordinal)) return null;
+            && !name.StartsWith("sorter-sgd.toroidal-scan.", StringComparison.Ordinal)
+            && !name.StartsWith("sorter-sgd.toroidal-diffuse.", StringComparison.Ordinal)) return null;
         var parameters = inspection.Kind == "Run parameters";
         if (!parameters && (inspection.Kind != "Results data"
             || !data.TryGetProperty("DataType", out var type) || type.GetString() != "SorterPoolSummarySet")) return null;
@@ -29,7 +30,7 @@ public sealed record GridFileInfo(string FullPath, string ProjectName, string Fu
             .ToDictionary(value => value.GetProperty("Key").GetString()!, value => value.GetProperty("Value").GetString()!);
         var labels = new List<string>();
         foreach (var (key, label) in new[] { ("SorterCountPerPool", "Capacity/pool"), ("MutationMod", "MutationMod"),
-            ("DwellTime", "Dwell"), ("MigrationCount", "Migrants/neighbor"), ("MigrationInterval", "Migration interval") })
+            ("DwellTime", "Dwell"), ("GridDiffusionSeed", "Diffusion seed"), ("MigrationCount", "Migrants/neighbor"), ("MigrationInterval", "Migration interval") })
             if (values.TryGetValue(key, out var value)) labels.Add($"{label} {value}");
         var generations = "";
         if (values.TryGetValue("GenerationCurrent", out var last))

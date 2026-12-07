@@ -20,6 +20,8 @@ module ResultsFunctionCatalog =
             ResultsFunctionNames.toroidalStandardMsrsSimpleSgd, SgdFunctions.toroidalStandardMsrsSimple
             ResultsFunctionNames.toroidalScanMsuf4SimpleSgd, SgdFunctions.toroidalScanMsuf4Simple
             ResultsFunctionNames.toroidalScanMsrsSimpleSgd, SgdFunctions.toroidalScanMsrsSimple
+            ResultsFunctionNames.toroidalDiffuseMsuf4SimpleSgd, SgdFunctions.toroidalDiffuseMsuf4Simple
+            ResultsFunctionNames.toroidalDiffuseMsrsSimpleSgd, SgdFunctions.toroidalDiffuseMsrsSimple
             ResultsFunctionNames.standardSortableTests, ResultsFunctions.standardSortableTests
             yield! ModelGenerationCatalog.results () |> List.map (fun (name, definition) -> UMX.tag name, definition)
             ResultsFunctionNames.mutantEval, ResultsFunctions.evaluateMutants
