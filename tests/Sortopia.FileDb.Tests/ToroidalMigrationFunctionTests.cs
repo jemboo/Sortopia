@@ -58,7 +58,7 @@ public sealed partial class PreparedExecutionTests
             var definition = ResultsFunctionCatalog.require(name);
             defaults = [..defaults, ..definition.ParameterSupport.Defaults.Invoke(new([], [], definition.RequiredParameters))
                 .Where(binding => !defaults.Any(existing => existing.KeyName == binding.KeyName) && binding.KeyName != "ToroidalMode"),
-                ParameterBinding.create(ParamKeys.toroidalModeKey, diffuse ? toroidalMode.Diffuse : scan ? toroidalMode.Scan : toroidalMode.Standard)];
+                ParameterBinding.create(ParamKeys.toroidalModeKey, diffuse ? toroidalModeKind.Diffuse : scan ? toroidalModeKind.Scan : toroidalModeKind.Standard)];
         }
         var consumer = Project("Migration", new("Migration", Results(name, defaults), FSharpOption<setupConfig>.Some(setup)));
         var run = RunDto.fromDomain(consumer.ResolvedRuns()[0]);

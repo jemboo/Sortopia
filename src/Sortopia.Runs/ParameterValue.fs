@@ -43,7 +43,7 @@ type parameterValue =
     | InitialSorterSelectionValue of initialSorterSelection
     | InitialPoolSelectionValue of initialPoolSelection
     | DistinctSorterHashesValue of distinctSorterHashes
-    | ToroidalModeValue of toroidalMode
+    | ToroidalModeValue of toroidalModeKind
 
 module ParameterValue =
     let private invariant = CultureInfo.InvariantCulture
@@ -82,7 +82,7 @@ module ParameterValue =
         elif value = typeof<initialSorterSelection> then parameterValueType.InitialSorterSelection
         elif value = typeof<initialPoolSelection> then parameterValueType.InitialPoolSelection
         elif value = typeof<distinctSorterHashes> then parameterValueType.DistinctSorterHashes
-        elif value = typeof<toroidalMode> then parameterValueType.ToroidalMode
+        elif value = typeof<toroidalModeKind> then parameterValueType.ToroidalMode
         else invalidArg "value" $"Unsupported parameter type: {value.Name}."
     let label = function
         | parameterValueType.Text -> "Text"
@@ -105,7 +105,7 @@ module ParameterValue =
         | _ -> "Unknown type"
     let choices = function
         | parameterValueType.DistinctSorterHashes -> DistinctSorterHashes.all |> List.map DistinctSorterHashes.toString |> List.toArray
-        | parameterValueType.ToroidalMode -> ToroidalMode.all |> List.map ToroidalMode.toString |> List.toArray
+        | parameterValueType.ToroidalMode -> ToroidalModeKind.all |> List.map ToroidalModeKind.toString |> List.toArray
         | parameterValueType.SorterSuccessFraction -> SorterSuccessFraction.all |> List.map SorterSuccessFraction.toString |> List.toArray
         | _ -> [||]
 
@@ -176,7 +176,7 @@ module ParameterValue =
             | parameterValueType.InitialSorterSelection -> InitialSorterSelectionValue (unbox<initialSorterSelection> boxed)
             | parameterValueType.InitialPoolSelection -> InitialPoolSelectionValue (unbox<initialPoolSelection> boxed)
             | parameterValueType.DistinctSorterHashes -> DistinctSorterHashesValue (unbox<distinctSorterHashes> boxed)
-            | parameterValueType.ToroidalMode -> ToroidalModeValue (unbox<toroidalMode> boxed)
+            | parameterValueType.ToroidalMode -> ToroidalModeValue (unbox<toroidalModeKind> boxed)
             | _ -> invalidArg "value" "Unsupported parameter type."
         validate result
         result
@@ -238,7 +238,7 @@ module ParameterValue =
             | parameterValueType.InitialSorterSelection -> catalog InitialSorterSelection.fromString InitialSorterSelectionValue text
             | parameterValueType.InitialPoolSelection -> catalog InitialPoolSelection.fromString InitialPoolSelectionValue text
             | parameterValueType.DistinctSorterHashes -> catalog DistinctSorterHashes.fromString DistinctSorterHashesValue text
-            | parameterValueType.ToroidalMode -> catalog ToroidalMode.fromString ToroidalModeValue text
+            | parameterValueType.ToroidalMode -> catalog ToroidalModeKind.fromString ToroidalModeValue text
             | _ -> None
     let format = function
         | TextValue value -> value
@@ -257,7 +257,7 @@ module ParameterValue =
         | InitialSorterSelectionValue value -> InitialSorterSelection.toString value
         | InitialPoolSelectionValue value -> InitialPoolSelection.toString value
         | DistinctSorterHashesValue value -> DistinctSorterHashes.toString value
-        | ToroidalModeValue value -> ToroidalMode.toString value
+        | ToroidalModeValue value -> ToroidalModeKind.toString value
     let validationError kind text =
         if tryParse kind text |> Option.isSome then "" else hint kind
     let parse kind text =

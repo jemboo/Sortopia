@@ -118,6 +118,7 @@ public sealed class WorkspaceParameterBinding : WorkspaceFormItem
     }
     public string[] KeyChoices => keyChoices;
     public bool HasRestrictedKeys => requirements() is not null;
+    public string ToroidalCaseLabel => WorkspaceToroidalModeEditor.CaseLabel(Key);
     public string? SelectedKey
     {
         get => KeyChoices.Contains(Key, StringComparer.Ordinal) ? Key : null;
@@ -160,6 +161,7 @@ public sealed record WorkspaceParameterValueSource(string SourceLabel, Workspace
 public sealed record WorkspaceParameterBindingPreview(string Key, string TypeLabel, string Value, string Usage,
     WorkspaceParameterValueSource Source, RelayCommand? OverrideCommand, RelayCommand? ExcludeCommand = null)
 {
+    public string ToroidalCaseLabel => WorkspaceToroidalModeEditor.CaseLabel(Key);
     public bool CanOverride => OverrideCommand is not null;
     public bool CanExclude => ExcludeCommand is not null;
 }

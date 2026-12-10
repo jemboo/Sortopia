@@ -233,6 +233,20 @@ and remain part of saved identities. They do not affect evolution or invoke the
 other modes' range restrictions. This fixed schema also supports copying source
 queries without losing settings when modes change.
 
+Execution converts each expanded parameter set into a `toroidalMode` DU:
+`Standard of toroidalMigrationSettings`, `Scan of toroidalScanSettings`, or
+`Diffuse of gridDiffusionSeed`. The empty-case `toroidalModeKind` is the persisted
+selector. `ToroidalModeParameters` adapts between the two without changing saved
+types, text, function versions, or identities; legacy aliases supply their
+implicit kind. Shared `RngType` stays outside the DU and also configures diffusion.
+
+The editor places the mode first and labels the case-specific fields in defaults,
+inherited settings, and spans. Its defaults summary omits inactive fields too.
+Spans retain their existing Cartesian product, order, and multiplicity: for
+example, two modes, two dwell times, and two diffusion seeds still create eight
+parameter sets. Each expanded set uses only its selected case's fields; no
+combinations are silently removed or merged. No saved-workspace migration is needed.
+
 Permanent snapshots, temporary checkpoints, and summaries include `ToroidalMode`
 in their identity even when it is not a project query/display key. A saved run
 continues with its frozen mode; extending the generation target preserves its

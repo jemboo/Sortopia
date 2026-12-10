@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Numerics;
 using Microsoft.FSharp.Collections;
+using Microsoft.FSharp.Core;
 using Sortopia.Functions;
 using Sortopia.Runs;
 using Sortopia.Workspaces.Serialization;
@@ -79,6 +80,7 @@ public sealed class WorkspaceParameterSpan : WorkspaceFormItem
         return true;
     }
     public bool IsRepair => isRepair();
+    public string ToroidalCaseLabel => WorkspaceToroidalModeEditor.CaseLabel(Key);
     public string Key { get => key; internal set { if (SetProperty(ref key, value)) ValuesChanged(); } }
     public ObservableCollection<WorkspaceTypedValue> Values { get; } = [];
     public RelayCommand AddValueCommand { get; }
@@ -263,6 +265,16 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     private bool reportingEnabled;
     private string snapshotInterval = "100", snapshotCount = "1", tempSnapshotInterval = "10";
     private sgdRunConfig? frozenSnapshotControls;
+    private FSharpOption<sgdRunConfig>? loadedSnapshotControls;
+    private FSharpOption<sgdReportingConfig>? loadedReporting;
+    // Saving an unrelated draft must retain controls owned by an older function.
+    // The installed editor cannot reinterpret that version's reporting contract.
+    private bool PreserveSavedReporting => SupportsReporting && !PhaseVersionCurrent(false);
+    public bool CanEditReporting => IsEditable && !PreserveSavedReporting;
+    private static FSharpOption<sgdRunConfig>? CopySnapshotControls(FSharpOption<sgdRunConfig>? value) => value is { Value: var saved }
+        ? FSharpOption<sgdRunConfig>.Some(new(saved.SnapshotInterval, saved.SnapshotCount, saved.TempSnapshotInterval)) : null;
+    private static FSharpOption<sgdReportingConfig>? CopyReporting(FSharpOption<sgdReportingConfig>? value) => value is { Value: var saved }
+        ? FSharpOption<sgdReportingConfig>.Some(new(saved.SnapshotSchedule, saved.SummarySchedule)) : null;
     public bool UsesSnapshotControls => SupportsReporting && PhaseVersionCurrent(false);
     public bool ShowUnsupportedReporting => ShowReportingConfiguration && !UsesSnapshotControls;
     public bool CanEditSnapshotInterval => UsesSnapshotControls && IsEditable && frozenSnapshotControls is null;
@@ -296,7 +308,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     public WorkspaceReportingSchedule SummaryReporting { get; }
     public bool SupportsReporting => IsRun && ResultsFunctionCatalog.functions.TryGetValue(ResultsFunctionName, out var definition) && definition.SupportsEvolutionReporting;
     public bool ShowReportingConfiguration => IsRun && (SupportsReporting || ReportingEnabled);
-    public bool ReportingEnabled { get => UsesSnapshotControls || reportingEnabled; set { if (IsEditable && !UsesSnapshotControls && SetProperty(ref reportingEnabled, value)) NotifyChanged(); } }
+    public bool ReportingEnabled { get => UsesSnapshotControls || reportingEnabled; set { if (CanEditReporting && !UsesSnapshotControls && SetProperty(ref reportingEnabled, value)) NotifyChanged(); } }
     public string ReportingError
     {
         get
@@ -351,8 +363,8 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
         this.childEditors = childEditors ?? (() => []);
         IsProject = kind == WorkspaceEntityKind.Project; IsModule = kind == WorkspaceEntityKind.Module;
         IsBranch = isBranch; this.parent = parent; this.name = name;
-        SnapshotReporting = new("Full snapshots", "100", () => IsEditable, NotifyChanged);
-        SummaryReporting = new("Pool summaries", "1", () => IsEditable, NotifyChanged);
+        SnapshotReporting = new("Full snapshots", "100", () => CanEditReporting, NotifyChanged);
+        SummaryReporting = new("Pool summaries", "1", () => CanEditReporting, NotifyChanged);
         var owner = kind.ToString().ToLowerInvariant();
         WorkspaceOverrideField Field(string key, string title, bool required, Func<string> inherited, bool canOverride = true, string[]? choices = null)
         {
@@ -441,7 +453,8 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     private string RequirementsHint(bool setup) => setup && SetupParametersFromSources && SourceSetupKeys.Length == 0
         ? "Choose source projects for SorterModelSet and SortableTests. Their results query keys determine the setup parameters; no models or tests are generated."
         : Requirements(setup) is { } required
-        ? "Required parameters: " + string.Join(", ", required.Select(key => $"{key.Name} ({ParameterValue.label(key.ValueType)})")) + ". Project query keys require run spans. All other required parameters need fixed defaults. Defaults and spans cannot share keys."
+        ? "Required parameters: " + string.Join(", ", required.Where(key => IsParameterActive(setup, key.Name) || QueryKeys(setup).Contains(key.Name))
+            .OrderBy(key => ParameterEditorOrder(setup, key.Name)).Select(key => $"{key.Name} ({ParameterValue.label(key.ValueType)})")) + ". Project query keys require run spans. All other required parameters need fixed defaults. Defaults and spans cannot share keys."
         : "Select a catalog function on a module to define the required parameter keys.";
     private parameterBindingDto[] InheritedDefaults(bool setup)
     {
@@ -514,7 +527,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     public IEnumerable<WorkspaceParameterBinding> LocalResultsParameterDefaults => ActiveLocalDefaults(false);
     public IEnumerable<WorkspaceParameterBinding> LocalSetupParameterDefaults => ActiveLocalDefaults(true);
     private WorkspaceParameterBinding[] editableResultsDefaults = [], editableSetupDefaults = [];
-    public IEnumerable<WorkspaceParameterBinding> EditableResultsParameterDefaults => StableRows(LocalResultsParameterDefaults.Where(row => !excludedResultsDefaults.Contains(row.Key) && ShowParameterDefault(false, row.Key, row.ValueType, row.Value.Text)).OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref editableResultsDefaults);
+    public IEnumerable<WorkspaceParameterBinding> EditableResultsParameterDefaults => StableRows(LocalResultsParameterDefaults.Where(row => !excludedResultsDefaults.Contains(row.Key) && ShowParameterDefault(false, row.Key, row.ValueType, row.Value.Text)).OrderBy(row => ParameterEditorOrder(false, row.Key)).ThenBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref editableResultsDefaults);
     public IEnumerable<WorkspaceParameterBinding> EditableSetupParameterDefaults => StableRows(LocalSetupParameterDefaults.Where(row => !excludedSetupDefaults.Contains(row.Key) && ShowParameterDefault(true, row.Key, row.ValueType, row.Value.Text)).OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref editableSetupDefaults);
     private static parameterBindingDto[] MergeDefaults(parameterBindingDto[] inherited, IEnumerable<WorkspaceParameterBinding> rows)
     {
@@ -572,7 +585,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     {
         var defaults = setup ? EffectiveSetupDefaults : EffectiveOutputDefaults;
         var spans = setup ? SetupParameters : ResultsParameters;
-        foreach (var value in defaults.OrderBy(value => value.keyName, StringComparer.OrdinalIgnoreCase))
+        foreach (var value in defaults.OrderBy(value => ParameterEditorOrder(setup, value.keyName)).ThenBy(value => value.keyName, StringComparer.OrdinalIgnoreCase))
         {
             if (!ShowParameterDefault(setup, value.keyName, (parameterValueType)value.valueType, value.value)) continue;
             var source = ParameterSource(value.keyName, setup);
@@ -619,7 +632,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     public IEnumerable<WorkspaceParameterSpan> RepairSetupParameters => StableRows(SetupParameters.Where(row => row.IsRepair).OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref repairSetupSpans);
     public bool HasResultsParameterRepairs => RepairResultsParameters.Any();
     public bool HasSetupParameterRepairs => RepairSetupParameters.Any();
-    private IEnumerable<WorkspaceParameterSpan> DeclaredParameters(bool setup) => ParameterSpans(setup).Where(row => !row.IsRepair).OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase);
+    private IEnumerable<WorkspaceParameterSpan> DeclaredParameters(bool setup) => ParameterSpans(setup).Where(row => !row.IsRepair).OrderBy(row => ParameterEditorOrder(setup, row.Key)).ThenBy(row => row.Key, StringComparer.OrdinalIgnoreCase);
     private bool IsRepairSpan(ObservableCollection<WorkspaceParameterSpan> rows, WorkspaceParameterSpan span) =>
         !QueryKeys(ReferenceEquals(rows, SetupParameters)).Contains(span.Key, StringComparer.Ordinal)
         || !ReferenceEquals(rows.FirstOrDefault(row => row.Key == span.Key), span);
@@ -894,6 +907,8 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
         Quietly(() =>
         {
             linkedParameterKeys = value.linkedParameterKeys?.ToArray() ?? [];
+            loadedSnapshotControls = CopySnapshotControls(value.sgd);
+            loadedReporting = CopyReporting(value.reporting);
             DescriptionOverride.Load(value.descriptionOverride);
             reportingEnabled = value.reporting is not null;
             snapshotInterval = (value.sgd?.Value.SnapshotInterval ?? SgdRun.defaults.SnapshotInterval).ToString();
@@ -966,7 +981,9 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
         descriptionOverride = DescriptionOverride.OverrideValue, resultsParameterSpans = ResultsParameters.Select(span => span.ToDto()).ToArray(),
         setupParameterSpans = IsBranch ? SetupParameters.Select(span => span.ToDto()).ToArray() : [],
         linkedParameterKeys = linkedParameterKeys.ToArray(),
-        reporting = ReportingEnabled ? Microsoft.FSharp.Core.FSharpOption<sgdReportingConfig>.Some(new(UsesSnapshotControls ? $"Constant({SnapshotControls().SnapshotInterval})" : SnapshotReporting.Schedule, SummaryReporting.Schedule)) : null,
-        sgd = UsesSnapshotControls ? Microsoft.FSharp.Core.FSharpOption<sgdRunConfig>.Some(SnapshotControls()) : null
+        reporting = PreserveSavedReporting ? CopyReporting(loadedReporting)
+            : ReportingEnabled ? FSharpOption<sgdReportingConfig>.Some(new(UsesSnapshotControls ? $"Constant({SnapshotControls().SnapshotInterval})" : SnapshotReporting.Schedule, SummaryReporting.Schedule)) : null,
+        sgd = PreserveSavedReporting ? CopySnapshotControls(loadedSnapshotControls)
+            : UsesSnapshotControls ? FSharpOption<sgdRunConfig>.Some(SnapshotControls()) : null
     };
 }

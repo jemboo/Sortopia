@@ -102,13 +102,13 @@
                                 <DataTrigger Binding="{Binding HasSnapshotMembers}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
                             </Style.Triggers></Style></TextBlock.Style>
                         </TextBlock>
-                        <Button x:Name="BranchSnapshotButton" Content="Branch from this snapshot" Command="{Binding BranchFromSnapshotCommand}"
-                                ToolTip="{Binding BranchSnapshotHint}" HorizontalAlignment="Left" Margin="0,0,0,8"
-                                Visibility="{Binding HasSnapshotMembers, Converter={StaticResource BoolVisibility}}" />
-                        <Border Visibility="{Binding HasSnapshotMembers, Converter={StaticResource BoolVisibility}}"
-                                Height="{Binding ViewportHeight, ElementName=DetailsViewport}" MinHeight="480">
-                            <local:SnapshotMembersView x:Name="SnapshotMembersPanel" DataContext="{Binding SnapshotMembers}" />
-                        </Border>
+                        <Grid Visibility="{Binding HasSnapshotMembers, Converter={StaticResource BoolVisibility}}"
+                              Height="{Binding ViewportHeight, ElementName=DetailsViewport}" MinHeight="480">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                            <Button x:Name="BranchSnapshotButton" Content="Branch from this snapshot" Command="{Binding BranchFromSnapshotCommand}"
+                                    ToolTip="{Binding BranchSnapshotHint}" HorizontalAlignment="Left" Margin="0,0,0,8" />
+                            <local:SnapshotMembersView x:Name="SnapshotMembersPanel" Grid.Row="1" DataContext="{Binding SnapshotMembers}" />
+                        </Grid>
                         <Border x:Name="LatticePanel" Visibility="{Binding HasLattice, Converter={StaticResource BoolVisibility}}" Margin="0,0,0,18">
                             <local:ToroidalLatticeView x:Name="PoolLatticeView" DataContext="{Binding Lattice}" />
                         </Border>

@@ -39,12 +39,12 @@ public sealed partial class PreparedExecutionTests
         var definition = ResultsFunctionCatalog.require(name);
         var defaults = definition.ParameterSupport.Defaults.Invoke(new([], [], definition.RequiredParameters));
         var parameters = parameterSet.fromBindings(defaults.Select(binding => original.Parameters.TryFind(binding.KeyName)?.Value ?? binding))
-            .WithBinding(ParameterBinding.create(ParamKeys.toroidalModeKey, ToroidalMode.fromString(mode)));
+            .WithBinding(ParameterBinding.create(ParamKeys.toroidalModeKey, ToroidalModeKind.fromString(mode)));
         var unified = new runParameters(Guid.NewGuid(), original.ProjectId, original.RunId, Results(name, []), parameters,
             original.SetupInputs, original.SetNumber, original.SetupSetNumber, original.SetupSuffixStages, original.ResultsSuffixStages, original.Reporting, original.Sgd);
         var id = RunParameterFiles.saveWorkItem(branch.Folder, unified, Token);
         unified = RunParameterFiles.loadWorkItem(branch.Folder, id);
-        Assert.Equal(ToroidalMode.fromString(mode), unified.Parameters.TryFind(ParamKeys.toroidalModeKey).Value);
+        Assert.Equal(ToroidalModeKind.fromString(mode), unified.Parameters.TryFind(ParamKeys.toroidalModeKey).Value);
         var path = Path.Combine(branch.Folder, "runParameters", id + ".msgpack");
         List<int> progress = [];
         Completed(ExecuteWithGenerations(path, progress, Token));
@@ -60,7 +60,7 @@ public sealed partial class PreparedExecutionTests
 
         var ids = new HashSet<Guid>();
         var temporaryIds = new HashSet<Guid>();
-        foreach (var choice in ToroidalMode.all)
+        foreach (var choice in ToroidalModeKind.all)
         {
             var values = parameters.WithBinding(ParameterBinding.create(ParamKeys.toroidalModeKey, choice));
             // Evolution includes the mode even if a project omits it from its display/query projection.
@@ -113,19 +113,19 @@ public sealed class UnifiedToroidalContractTests
         Assert.Equal(parameterValueType.ToroidalMode, definition.RequiredParameters.Single(key => key.Name == "ToroidalMode").ValueType);
         Assert.Equal(!msrs, definition.RequiredParameters.Any(key => key.Name == "SeedModificationRate"));
         var parameters = parameterSet.fromBindings(definition.ParameterSupport.Defaults.Invoke(new([], [], definition.RequiredParameters)));
-        Assert.Equal(toroidalMode.Standard, parameters.TryFind(ParamKeys.toroidalModeKey).Value);
+        Assert.Equal(toroidalModeKind.Standard, parameters.TryFind(ParamKeys.toroidalModeKey).Value);
         Assert.Equal(10, parameters.TryFind(ParamKeys.migrationIntervalKey).Value);
         Assert.Equal(1, parameters.TryFind(ParamKeys.migrationCountKey).Value);
         Assert.Equal(10, parameters.TryFind(ParamKeys.dwellTimeKey).Value);
         Assert.Equal(0, parameters.TryFind(ParamKeys.gridDiffusionSeedKey).Value);
         Assert.Equal(new[] { "Standard", "Scan", "Diffuse" }, ParameterValue.choices(parameterValueType.ToroidalMode));
-        foreach (var mode in ToroidalMode.all)
+        foreach (var mode in ToroidalModeKind.all)
         {
             var chosen = parameters.WithBinding(ParameterBinding.create(ParamKeys.toroidalModeKey, mode));
             FunctionValidation.validate(definition, chosen);
             foreach (var (key, bad, active) in new[] {
-                (ParamKeys.migrationIntervalKey, 0, mode == toroidalMode.Standard), (ParamKeys.migrationCountKey, -1, mode == toroidalMode.Standard),
-                (ParamKeys.dwellTimeKey, 0, mode == toroidalMode.Scan), (ParamKeys.gridDiffusionSeedKey, -1, mode == toroidalMode.Diffuse) })
+                (ParamKeys.migrationIntervalKey, 0, mode == toroidalModeKind.Standard), (ParamKeys.migrationCountKey, -1, mode == toroidalModeKind.Standard),
+                (ParamKeys.dwellTimeKey, 0, mode == toroidalModeKind.Scan), (ParamKeys.gridDiffusionSeedKey, -1, mode == toroidalModeKind.Diffuse) })
             {
                 var changed = chosen.WithBinding(ParameterBinding.create(key, bad));
                 if (active) Assert.Throws<ArgumentException>(() => FunctionValidation.validate(definition, changed));
@@ -145,11 +145,11 @@ public sealed class UnifiedToroidalContractTests
     [InlineData("Diffuse")]
     public void Toroidal_mode_round_trips_as_a_typed_canonical_value(string text)
     {
-        var binding = ParameterBinding.create(ParamKeys.toroidalModeKey, ToroidalMode.fromString(text));
+        var binding = ParameterBinding.create(ParamKeys.toroidalModeKey, ToroidalModeKind.fromString(text));
         Assert.Equal(binding, ParameterBinding.fromText("ToroidalMode", parameterValueType.ToroidalMode, " " + text.ToLowerInvariant() + " "));
         Assert.Equal(binding, ParameterBindingDto.toDomain(MessagePackSetup.deserialize<parameterBindingDto>(MessagePackSetup.serialize(ParameterBindingDto.fromDomain(binding)))));
         Assert.Equal(text, binding.FormattedValue);
-        Assert.Equal(ToroidalMode.fromString(text), ParameterValue.tryGet<toroidalMode>(binding.Value).Value);
+        Assert.Equal(ToroidalModeKind.fromString(text), ParameterValue.tryGet<toroidalModeKind>(binding.Value).Value);
         Assert.Throws<ArgumentException>(() => ParameterBinding.fromText("ToroidalMode", parameterValueType.Text, text));
         Assert.Throws<ArgumentException>(() => ParameterBinding.fromText("ToroidalMode", parameterValueType.ToroidalMode, "Other"));
     }

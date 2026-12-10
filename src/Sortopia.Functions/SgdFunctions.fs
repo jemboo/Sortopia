@@ -20,9 +20,9 @@ module SgdFunctions =
         match source with
         | UnifiedToroidalSource ->
             match required ParamKeys.toroidalModeKey parameters with
-            | toroidalMode.Standard -> ToroidalPoolSource
-            | toroidalMode.Scan -> ToroidalScanSource
-            | toroidalMode.Diffuse -> ToroidalDiffuseSource
+            | toroidalModeKind.Standard -> ToroidalPoolSource
+            | toroidalModeKind.Scan -> ToroidalScanSource
+            | toroidalModeKind.Diffuse -> ToroidalDiffuseSource
         | _ -> source
 
     let private usesLattice = function ToroidalPoolSource | ToroidalScanSource | ToroidalDiffuseSource -> true | _ -> false
@@ -183,15 +183,14 @@ module SgdFunctions =
     let private evolve family sourceMode (host: runHost) (sampler: EvolutionSampler) (plan: evolutionSamplingPlan) =
         let sourceMode = resolveSource sourceMode host.Parameters
         let fromPools = sourceMode <> ModelSource
-        let migration = if sourceMode = ToroidalPoolSource then
-                            Some { Interval = required ParamKeys.migrationIntervalKey host.Parameters |> UMX.tag; Count = required ParamKeys.migrationCountKey host.Parameters |> UMX.tag }
-                        else None
-        let scan = if sourceMode = ToroidalScanSource then Some { DwellTime = required ParamKeys.dwellTimeKey host.Parameters |> UMX.tag } else None
-        let diffuse =
-            if sourceMode = ToroidalDiffuseSource then
-                Some { RngType = required ParamKeys.rngTypeKey host.Parameters |> RngType.fromString
-                       GridDiffusionSeed = required ParamKeys.gridDiffusionSeedKey host.Parameters |> UMX.tag }
-            else None
+        let mode =
+            match sourceMode with
+            | ToroidalPoolSource -> Some toroidalModeKind.Standard
+            | ToroidalScanSource -> Some toroidalModeKind.Scan
+            | ToroidalDiffuseSource -> Some toroidalModeKind.Diffuse
+            | _ -> None
+            |> Option.map (fun kind -> ToroidalModeParameters.fromKind kind host.Parameters)
+        let diffuse seed = { RngType = required ParamKeys.rngTypeKey host.Parameters |> RngType.fromString; GridDiffusionSeed = seed }
         let tests = loadTests host
         let configuration = readSettings fromPools host
         let mutator = createMutator family (SortableTests.getChannelCount tests) host.Parameters
@@ -205,18 +204,18 @@ module SgdFunctions =
         match host.ResumeSnapshot with
         | Some snapshot ->
             let configuration = if fromPools then { configuration with InitialSorterModelCount = snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length) |> UMX.tag } else configuration
-            match migration, scan, diffuse with
-            | Some migration, _, _ -> StandardSgd.resumeObservedMigratingWithSnapshots migration snapshotGenerations observe options configuration mutator snapshot tests
-            | _, Some scan, _ -> StandardSgd.resumeObservedScanningWithSnapshots scan snapshotGenerations observe options configuration mutator snapshot tests
-            | _, _, Some diffuse -> StandardSgd.resumeObservedDiffusingWithSnapshots diffuse snapshotGenerations observe options configuration mutator snapshot tests
-            | _ -> StandardSgd.resumeObservedWithSnapshots snapshotGenerations observe options configuration mutator snapshot tests
+            match mode with
+            | Some (toroidalMode.Standard migration) -> StandardSgd.resumeObservedMigratingWithSnapshots migration snapshotGenerations observe options configuration mutator snapshot tests
+            | Some (toroidalMode.Scan scan) -> StandardSgd.resumeObservedScanningWithSnapshots scan snapshotGenerations observe options configuration mutator snapshot tests
+            | Some (toroidalMode.Diffuse seed) -> StandardSgd.resumeObservedDiffusingWithSnapshots (diffuse seed) snapshotGenerations observe options configuration mutator snapshot tests
+            | None -> StandardSgd.resumeObservedWithSnapshots snapshotGenerations observe options configuration mutator snapshot tests
         | None when fromPools ->
             let source = initialPools family (usesLattice sourceMode) host configuration tests
-            match migration, scan, diffuse with
-            | Some migration, _, _ -> StandardSgd.runObservedMigratingPoolsWithSnapshots migration snapshotGenerations observe options configuration mutator source tests
-            | _, Some scan, _ -> StandardSgd.runObservedScanningPoolsWithSnapshots scan snapshotGenerations observe options configuration mutator source tests
-            | _, _, Some diffuse -> StandardSgd.runObservedDiffusingPoolsWithSnapshots diffuse snapshotGenerations observe options configuration mutator source tests
-            | _ -> StandardSgd.runObservedPoolsWithSnapshots snapshotGenerations observe options configuration mutator source tests
+            match mode with
+            | Some (toroidalMode.Standard migration) -> StandardSgd.runObservedMigratingPoolsWithSnapshots migration snapshotGenerations observe options configuration mutator source tests
+            | Some (toroidalMode.Scan scan) -> StandardSgd.runObservedScanningPoolsWithSnapshots scan snapshotGenerations observe options configuration mutator source tests
+            | Some (toroidalMode.Diffuse seed) -> StandardSgd.runObservedDiffusingPoolsWithSnapshots (diffuse seed) snapshotGenerations observe options configuration mutator source tests
+            | None -> StandardSgd.runObservedPoolsWithSnapshots snapshotGenerations observe options configuration mutator source tests
         | None -> StandardSgd.runObservedPreparedWithSnapshots snapshotGenerations observe options configuration mutator (initialPopulation family host configuration tests) tests
 
     /// Recreate the original mutation configuration from saved snapshot query values.

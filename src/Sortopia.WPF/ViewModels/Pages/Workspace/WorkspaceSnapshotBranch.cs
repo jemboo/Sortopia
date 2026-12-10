@@ -38,8 +38,8 @@ public sealed partial class WorkspacePageViewModel
                 ? ParameterBinding.fromText(binding.KeyName, parameterValueType.DistinctSorterHashes, bool.Parse(binding.FormattedValue) ? "Global" : "None") : binding).ToList();
         if (source.Invocation.Results.FunctionName.Contains(".toroidal-") && !parameters.Any(binding => binding.KeyName == "ToroidalMode"))
         {
-            var mode = source.Invocation.Results.FunctionName.Contains("toroidal-scan") ? toroidalMode.Scan
-                : source.Invocation.Results.FunctionName.Contains("toroidal-diffuse") ? toroidalMode.Diffuse : toroidalMode.Standard;
+            var mode = source.Invocation.Results.FunctionName.Contains("toroidal-scan") ? toroidalModeKind.Scan
+                : source.Invocation.Results.FunctionName.Contains("toroidal-diffuse") ? toroidalModeKind.Diffuse : toroidalModeKind.Standard;
             parameters.Add(ParameterBinding.create(ParamKeys.toroidalModeKey, mode));
         }
         var missing = definition.RequiredParameters.Where(key => parameters.All(binding => binding.KeyName != key.Name)).ToArray();

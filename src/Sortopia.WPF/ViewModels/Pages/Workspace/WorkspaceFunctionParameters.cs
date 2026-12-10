@@ -89,7 +89,8 @@ public sealed partial class WorkspaceConfigurationViewModel
     {
         if (setup && !IsBranch) return [];
         static string Display(string value) => value.Length == 0 ? "(empty)" : value;
-        return ParameterStates(setup).Where(state => IsParameterActive(setup, state.Key) || state.IsQuery || state.HasIssue || state.Supply == WorkspaceParameterSupply.None).Select(state =>
+        return ParameterStates(setup).Where(state => IsParameterActive(setup, state.Key) || state.IsQuery || state.HasIssue || state.Supply == WorkspaceParameterSupply.None)
+            .OrderBy(state => ParameterEditorOrder(setup, state.Key)).ThenBy(state => state.Key, StringComparer.OrdinalIgnoreCase).Select(state =>
         {
             var values = state.Spans.SelectMany(span => span.Values).Select(value => Display(value.Text)).ToArray();
             var value = state.Defaults.Length > 0 ? string.Join("; ", state.Defaults.Select(row => Display(row.value)))

@@ -928,10 +928,14 @@ public sealed class SnapshotMembersTests : IDisposable
                 var network = (ScrollViewer)snapshot.FindName("NetworkViewport");
                 var summary = (TextBox)snapshot.FindName("NetworkSummary");
                 var details = (ScrollViewer)view.FindName("DetailsViewport");
+                var branch = (Button)view.FindName("BranchSnapshotButton");
                 void Layout(int height)
                 {
                     view.Measure(new Size(width, height)); view.Arrange(new Rect(0, 0, width, height)); view.UpdateLayout();
-                    Assert.Equal(details.ViewportHeight, snapshot.ActualHeight, 1);
+                    Assert.True(branch.ActualHeight > 0);
+                    var snapshotTop = snapshot.TranslatePoint(new Point(), details).Y;
+                    Assert.True(snapshotTop >= branch.TranslatePoint(new Point(0, branch.ActualHeight), details).Y);
+                    Assert.Equal(details.ViewportHeight - snapshotTop, snapshot.ActualHeight, 1);
                     Assert.True(summary.ActualHeight > 0);
                     Assert.True(summary.TranslatePoint(new Point(), snapshot).Y >= network.TranslatePoint(new Point(0, network.ActualHeight), snapshot).Y);
                     Assert.InRange(summary.TranslatePoint(new Point(0, summary.ActualHeight), snapshot).Y, snapshot.ActualHeight - 1, snapshot.ActualHeight + 1);
@@ -953,6 +957,15 @@ public sealed class SnapshotMembersTests : IDisposable
                 var divider = (GridSplitter)snapshot.FindName("SnapshotDivider");
                 var initialOverviewHeight = overview.ActualHeight;
                 var initialNetworkHeight = network.ActualHeight;
+                // Reserve the header's measured size, including when styles or
+                // accessibility settings make the branch action taller.
+                var originalButtonMinHeight = branch.MinHeight;
+                branch.MinHeight = branch.ActualHeight + 40;
+                Layout(1100);
+                Assert.Equal(initialNetworkHeight - 40, network.ActualHeight, 1);
+                branch.MinHeight = originalButtonMinHeight;
+                Layout(1100);
+                Assert.Equal(initialNetworkHeight, network.ActualHeight, 1);
                 void Drag(double distance)
                 {
                     divider.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });

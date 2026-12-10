@@ -1,16 +1,71 @@
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Sortopia.Core.Serialization;
 using Microsoft.FSharp.Core;
 using Sortopia.FileDb;
 using Sortopia.Functions;
 using Sortopia.WPF.ViewModels.Pages.FileInspector;
+using Sortopia.WPF.ViewModels.Pages.Workspace;
+using Sortopia.WPF.Settings;
+using Sortopia.Workspaces.Serialization;
+using Sortopia.Workspaces.Persistence;
 using Xunit;
 
 namespace Sortopia.WPF.Tests;
 
 public sealed partial class ResultsExecutionSetupQueriesTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Saving_branch_reporting_preserves_snapshot_controls_on_older_generated_runs(bool hasReporting)
+    {
+        var workspace = await Generate(sgd: true, generations: 2, snapshotInterval: 2);
+        var sourceRunId = workspace.Selected!.Id;
+        var row = workspace.SelectedExecution!.Files.Rows[0];
+        Assert.Equal(runExecutionStatus.Completed, RunParameterExecution.executeFile(row.Path, null!, TestContext.Current.CancellationToken).Status);
+        var item = RunParameterFiles.loadFile(row.Path);
+        var folder = RunParameterFiles.projectFolder(Path.GetDirectoryName(row.Path)!);
+        var path = RunOutputFiles.snapshotPath(folder, item, 2);
+        workspace.Cancel();
+        // An older sealed function remains readable, while new branches use the installed version.
+        var projectPath = WorkspaceDefinitionFiles.Require(folder, "project");
+        var definition = MessagePackSetup.deserialize<projectDefinitionDto>(File.ReadAllBytes(projectPath));
+        definition.configuration.resultsFunctionVersion = "0";
+        File.WriteAllBytes(projectPath, MessagePackSetup.serialize(definition));
+        var runPath = Path.Combine(folder, "runs", sourceRunId + ".msgpack");
+        if (!hasReporting)
+        {
+            var run = MessagePackSetup.deserialize<runDto>(File.ReadAllBytes(runPath));
+            run.reporting = null;
+            File.WriteAllBytes(runPath, MessagePackSetup.serialize(run));
+        }
+        var originalFiles = Directory.GetFiles(folder, "*", SearchOption.AllDirectories).ToDictionary(file => file, File.ReadAllBytes);
+        var settings = new WorkspaceFolderSettings(Path.Combine(temporary.FullName, "settings.txt"));
+        workspace = new WorkspacePageViewModel(() => { }, _ => null, settings);
+        try
+        {
+            Assert.True(await workspace.BranchFromSnapshotAsync(path, item.RunId));
+            var branch = workspace.Selected!.Children.Single();
+            workspace.Selected = branch;
+            Assert.True(branch.Editor!.CanEditSnapshotInterval);
+            branch.Editor.SnapshotInterval = "5";
+            branch.Editor.SnapshotCount = "3";
+            branch.Editor.SummaryReporting.Interval = "2";
+            Assert.Empty(branch.Editor.ReportingError);
+            await workspace.SaveWorkspaceAsync();
+            Assert.Empty(workspace.OperationError);
+            var reloaded = new WorkspaceDocumentIndex(WorkspaceFileStore.LoadWorkspace(workspace.WorkspaceFolder).CreateEditDocument()).TryFindRun(branch.Id).Value;
+            Assert.False(reloaded.Parent.Document.Definition.isSealed);
+            Assert.Equal(5, reloaded.Document.sgd.Value.SnapshotInterval);
+            Assert.Equal(3, reloaded.Document.sgd.Value.SnapshotCount);
+            Assert.Equal("Constant(2)", reloaded.Document.reporting.Value.SummarySchedule);
+            foreach (var original in originalFiles) Assert.Equal(original.Value, File.ReadAllBytes(original.Key));
+        }
+        finally { workspace.Cancel(); }
+    }
+
     [Fact]
     public async Task Copying_a_module_keeps_exact_snapshot_sources_on_the_original_producer()
     {

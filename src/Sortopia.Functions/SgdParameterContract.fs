@@ -206,13 +206,13 @@ module internal SgdParameterContract =
         let modes defaults spans =
             try
                 match inputValues ParamKeys.toroidalModeKey defaults spans with
-                | [] -> ToroidalMode.all
+                | [] -> ToroidalModeKind.all
                 | values -> values
             // Leave fields available while an invalid mode is being repaired.
-            with :? ArgumentException -> ToroidalMode.all
+            with :? ArgumentException -> ToroidalModeKind.all
         { migration with
             Defaults = fun context ->
-                migration.Defaults context @ [ParameterBinding.create ParamKeys.toroidalModeKey toroidalMode.Standard
+                migration.Defaults context @ [ParameterBinding.create ParamKeys.toroidalModeKey toroidalModeKind.Standard
                                               ParameterBinding.create ParamKeys.dwellTimeKey 10
                                               ParameterBinding.create ParamKeys.gridDiffusionSeedKey 0]
                 |> ParameterDefaults.select context
@@ -224,7 +224,4 @@ module internal SgdParameterContract =
                     "Must match all source pools. Scan requires a full lattice; Diffuse requires a full 2D lattice. Standard also supports sparse lattices." (fun count -> count > 0) ]]
             IsActive = fun defaults spans key ->
                 let selected = modes defaults spans
-                if key = ParamKeys.migrationIntervalKey.Name || key = ParamKeys.migrationCountKey.Name then List.contains toroidalMode.Standard selected
-                elif key = ParamKeys.dwellTimeKey.Name then List.contains toroidalMode.Scan selected
-                elif key = ParamKeys.gridDiffusionSeedKey.Name then List.contains toroidalMode.Diffuse selected
-                else true }
+                ToroidalModeParameters.caseForKey key |> Option.forall (fun mode -> List.contains mode selected) }

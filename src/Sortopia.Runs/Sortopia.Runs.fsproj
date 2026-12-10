@@ -5,6 +5,7 @@
     <Compile Include="ParamKeys.fs" />
     <Compile Include="ParameterBinding.fs" />
     <Compile Include="ParameterSet.fs" />
+    <Compile Include="ToroidalModeParameters.fs" />
     <Compile Include="ParameterSpan.fs" />
     <Compile Include="PhaseParameterContract.fs" />
     <Compile Include="ParameterSets.fs" />

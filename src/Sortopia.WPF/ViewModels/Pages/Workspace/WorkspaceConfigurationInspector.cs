@@ -20,7 +20,9 @@ public sealed partial class WorkspaceConfigurationViewModel
             new(key, group, state.Title, value, State(state), error, state.InheritedSource, Locked(state.InheritedSource));
         WorkspaceItemSnapshot Defaults(bool setup)
         {
-            var values = setup ? EffectiveSetupDefaults : EffectiveOutputDefaults;
+            var values = (setup ? EffectiveSetupDefaults : EffectiveOutputDefaults)
+                .Where(value => ShowParameterDefault(setup, value.keyName, (Sortopia.Runs.parameterValueType)value.valueType, value.value))
+                .OrderBy(value => ParameterEditorOrder(setup, value.keyName)).ThenBy(value => value.keyName, StringComparer.OrdinalIgnoreCase).ToArray();
             return new(setup ? "setupDefaults" : "resultsDefaults", setup ? "Setup" : "Results", "Parameter defaults",
                 values.Length == 0 ? "None" : string.Join("; ", values.Select(value => $"{value.keyName} = {value.value}")), "",
                 setup ? SetupParameterDefaultsError : ResultsParameterDefaultsError, IsRun ? Parent : null, Locked(IsRun ? Parent : null));
@@ -36,8 +38,9 @@ public sealed partial class WorkspaceConfigurationViewModel
             yield return new("evolutionReporting", "Reporting", "Evolution reporting",
                 UsesSnapshotControls ? $"SnapshotInterval: {SnapshotInterval}; SnapshotCount: {SnapshotCount}; Temp snapshot: {TempSnapshotInterval}; {SnapshotTargetText} Pool summaries: {SummaryReporting.Schedule}"
                     : ReportingEnabled ? $"Full snapshots: {SnapshotReporting.Schedule}; Pool summaries: {SummaryReporting.Schedule}" : "Disabled",
-                "Run settings", ReportingError, IsLocked: IsReadOnly || UsesSnapshotControls && !CanEditSnapshotInterval,
-                LockHint: UsesSnapshotControls && !CanEditSnapshotInterval ? "Snapshot interval is locked; snapshot count may increase" : "");
+                "Run settings", ReportingError, IsLocked: !CanEditReporting || UsesSnapshotControls && !CanEditSnapshotInterval,
+                LockHint: PreserveSavedReporting ? "Saved reporting belongs to an older function version. Create a new project version to edit it."
+                    : UsesSnapshotControls && !CanEditSnapshotInterval ? "Snapshot interval is locked; snapshot count may increase" : "");
         if (ShowResultsConfiguration)
         {
             yield return List("resultsTypes", "Results", OutputTypesOverride, IsModule ? Types(EffectiveOutputs)

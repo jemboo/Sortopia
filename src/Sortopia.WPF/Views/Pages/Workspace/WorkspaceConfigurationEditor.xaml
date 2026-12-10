@@ -114,6 +114,13 @@
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Margin" Value="8,0" />
         </Style>
+        <DataTemplate x:Key="ToroidalCaseLabel">
+            <TextBlock Text="{Binding ToroidalCaseLabel}" FontWeight="SemiBold" Margin="0,5,0,6" Foreground="{DynamicResource Workspace.Accent}">
+                <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                    <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                </Style.Triggers></Style></TextBlock.Style>
+            </TextBlock>
+        </DataTemplate>
         <DataTemplate x:Key="ListOverrideHeader">
             <StackPanel Margin="0,10,0,4">
                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
@@ -280,6 +287,7 @@
         <DataTemplate x:Key="ParameterSpan">
             <Border BorderBrush="{DynamicResource Workspace.StrokeSubtle}" BorderThickness="0,0,0,1" Padding="0,4" Margin="0,0,0,4">
                 <StackPanel>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ToroidalCaseLabel}" />
                     <DockPanel Margin="0,0,0,4">
                         <Button x:Name="DiscardRetainedParameterButton" DockPanel.Dock="Right" Content="Discard retained values" Command="{Binding RemoveCommand}" Margin="6,0,0,0"
                                 Visibility="{Binding IsRepair, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="Discard retained parameter" />
@@ -338,6 +346,8 @@
         </DataTemplate>
         <DataTemplate x:Key="ParameterBinding">
             <Border BorderBrush="{DynamicResource Workspace.StrokeSubtle}" BorderThickness="0,0,0,1" Padding="0,4" Margin="0,0,0,4">
+                <StackPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ToroidalCaseLabel}" />
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="3*" MaxWidth="240" /><ColumnDefinition Width="2*" MaxWidth="200" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
@@ -357,6 +367,7 @@
                     </DockPanel>
                     <TextBlock Grid.Row="4" Grid.ColumnSpan="4" Text="{Binding KeyError}" Style="{StaticResource InlineError}" />
                 </Grid>
+                </StackPanel>
             </Border>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Value.UsesFullWidth}" Value="True">
@@ -368,6 +379,7 @@
         <DataTemplate x:Key="InheritedParameterDefault">
             <Border BorderBrush="{DynamicResource Workspace.StrokeSubtle}" BorderThickness="0,0,0,1" Padding="0,4" Margin="0,0,0,4">
                 <StackPanel>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ToroidalCaseLabel}" />
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="2*" /><ColumnDefinition Width="2*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                         <TextBlock Text="{Binding Key}" Foreground="{DynamicResource Workspace.TextPrimary}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="{Binding Key}" />
@@ -435,6 +447,7 @@
         </Expander>
         <Expander x:Name="ResultsDefaultsSection" Header="Results parameter defaults" Tag="{Binding ResultsParameterDefaultsError}" Style="{StaticResource EditorSection}" IsExpanded="{Binding Sections.ResultsDefaults, Mode=TwoWay}">
         <StackPanel Margin="4,6,0,0">
+        <TextBlock Text="{Binding ToroidalModeControlsHint}" Style="{StaticResource Help}" Visibility="{Binding HasToroidalModeControls, Converter={StaticResource VisibleWhen}}" />
         <TextBlock Text="{Binding ResultsRequirementsHint}" Style="{StaticResource Help}" />
         <TextBlock Text="{Binding ResultsInputGuidance}" Style="{StaticResource Help}" Visibility="{Binding HasResultsInputGuidance, Converter={StaticResource VisibleWhen}}" />
         <StackPanel Visibility="{Binding IsModule, Converter={StaticResource VisibleWhen}}" Margin="0,0,0,8">
@@ -475,7 +488,7 @@
                     </StackPanel>
                     <TextBlock Text="This saved SGD version is not supported. Create a new project version to configure snapshot controls."
                                Visibility="{Binding ShowUnsupportedReporting, Converter={StaticResource VisibleWhen}}" Style="{StaticResource Help}" />
-                    <StackPanel IsEnabled="{Binding IsEditable}" Visibility="{Binding ReportingEnabled, Converter={StaticResource VisibleWhen}}">
+                    <StackPanel IsEnabled="{Binding CanEditReporting}" Visibility="{Binding ReportingEnabled, Converter={StaticResource VisibleWhen}}">
                         <ContentControl Content="{Binding SummaryReporting}" ContentTemplate="{StaticResource ReportingSchedule}" />
                     </StackPanel>
                     <TextBlock x:Name="EvolutionReportingError" Text="{Binding ReportingError}" Style="{StaticResource InlineError}" />
@@ -485,6 +498,7 @@
         <StackPanel Visibility="{Binding IsRun, Converter={StaticResource VisibleWhen}}">
             <Expander x:Name="ResultsSpansSection" Header="Results parameter spans" Tag="{Binding ResultsParametersError}" Style="{StaticResource EditorSection}" IsExpanded="{Binding Sections.ResultsSpans, Mode=TwoWay}">
             <StackPanel Margin="4,6,0,0">
+            <TextBlock Text="{Binding ToroidalModeSpansHint}" Style="{StaticResource Help}" Visibility="{Binding HasToroidalModeControls, Converter={StaticResource VisibleWhen}}" />
             <ContentControl x:Name="ResultsRequiredInputsSummary" Content="{Binding ResultsRequiredInputs}" ContentTemplate="{StaticResource RequiredInputs}" />
             <TextBlock Text="{Binding ResultsInputGuidance}" Style="{StaticResource Help}" Visibility="{Binding HasResultsInputGuidance, Converter={StaticResource VisibleWhen}}" />
             <TextBlock Text="{Binding ResultsProjectionNotice}" Style="{StaticResource InlineError}" Margin="0,0,0,8" />
