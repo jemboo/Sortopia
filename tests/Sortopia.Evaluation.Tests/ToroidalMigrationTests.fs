@@ -1,6 +1,7 @@
 namespace Sortopia.Evaluation.Tests
 
 open System
+open System.Threading
 open System.Threading.Tasks
 open FSharp.UMX
 open MessagePack
@@ -65,13 +66,117 @@ module ToroidalMigrationTests =
         InitialSorterModelCount = source.Pools |> Array.sumBy (fun pool -> pool.Members.Length) |> UMX.tag
         InitialSorterSelection = InitialSorterSelection.defaultValue; ParentSorterFraction = 1.0; ChildrenPerParent = 1<sorterCount>
         Generations = generations; MutationMod = 0<mutationMod>; AdjustCeLengthFrequency = 1000<adjustCeLengthFrequency>; SortedFractionForSizeCutoff = 1.0
-        PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = false; TrackGenealogy = track
+        PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = distinctSorterHashes.None; TrackGenealogy = track
         SelectionMeasure = sorterEvalMeasure.UnsortedCount (unsortedCountMeasure.create false) }
     let private run migration settings source =
         StandardSgd.runObservedMigratingPoolsWithSnapshots migration Set.empty ignore options settings mutator source tests
     let private restore value = value |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize
                                      |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain
     let private withoutHistory (value: sorterPoolSet) = { value with Pools = value.Pools |> Array.map SorterPoolGenealogy.clear }
+
+    [<Theory>]
+    [<InlineData("None", false)>]
+    [<InlineData("None", true)>]
+    [<InlineData("Local", false)>]
+    [<InlineData("Local", true)>]
+    [<InlineData("Global", false)>]
+    [<InlineData("Global", true)>]
+    let ``parallel standard pools preserve every generation and resume with unequal cutoffs`` scope track =
+        let original = ring 2
+        let source = { original with Pools = original.Pools |> Array.mapi (fun index pool -> { pool with RawCeLength = UMX.tag (index + 2) }) }
+        let before = restore source
+        let configuration = { settings source 6<generation> track with
+                                SortersPerPool = 4<sorterCount>; ChildrenPerParent = 3<sorterCount>
+                                AdjustCeLengthFrequency = 2<adjustCeLengthFrequency>; DistinctSorterHashes = DistinctSorterHashes.fromString scope }
+        let mutator = SimpleSorterModelMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
+                        (UMX.tag 0.3) (UMX.tag 1.) (UMX.tag 0.) (UMX.tag 0.) mutatorVariant.V1 |> sorterModelMutator.Simple
+        let migration = { Interval = 2<generation>; Count = 2<sorterCount> }
+        let boundaries = set [0<generation>; 2<generation>; 4<generation>; 6<generation>]
+        let evolve workers =
+            let snapshots = ResizeArray<sorterPoolSet>()
+            StandardSgd.runObservedMigratingPoolsWithSnapshots migration boundaries snapshots.Add
+                (ParallelOptions(MaxDegreeOfParallelism = workers)) configuration mutator source tests |> ignore
+            snapshots.ToArray()
+        let expected = evolve 1
+        for workers in [2; 8] do
+            let actual = evolve workers
+            Assert.Equal<sorterPoolSet>(expected, actual)
+            for index = 0 to actual.Length - 1 do
+                Assert.Equal<sgdPoolStatistics>(EvolutionReports.summarize configuration.SelectionMeasure expected[index],
+                                                EvolutionReports.summarize configuration.SelectionMeasure actual[index])
+            for generation in [2; 3] do
+                let continued = StandardSgd.resumeObservedMigratingWithSnapshots migration boundaries ignore
+                                    (ParallelOptions(MaxDegreeOfParallelism = workers)) configuration mutator (restore actual[generation]) tests
+                Assert.Equal(Array.last expected, continued)
+        Assert.Equal(before, source)
+
+    [<Theory>]
+    [<InlineData(0)>]
+    [<InlineData(1)>]
+    let ``standard pool phases hold one lease and publish after local and migration joins`` (migrationCount: int) =
+        let source = ring 2
+        let configuration = settings source 3<generation> false
+        let migration = { Interval = 1<generation>; Count = UMX.tag migrationCount }
+        let requests = ResizeArray<int>()
+        let mutable active = false
+        let mutable released = 0
+        let budget = { new IEvaluationCpuBudget with
+                        member _.Acquire(requested, token) =
+                            token.ThrowIfCancellationRequested()
+                            Assert.False(active, "Inner work must not acquire another CPU lease.")
+                            active <- true
+                            requests.Add requested
+                            { new IEvaluationCpuLease with
+                                member _.WorkerCount = 1 + requests.Count % 3
+                                member _.Dispose() = active <- false; released <- released + 1 }
+                        member _.Dispose() = () }
+        let observe (snapshot: sorterPoolSet) =
+            Assert.False active
+            Assert.Equal(int snapshot.Generation * (if migrationCount > 0 then 2 else 1), released)
+        let actual = StandardSgd.runObservedMigratingPoolsWithSnapshots migration Set.empty observe
+                        (EvaluationScheduling.options 4 (Some budget) CancellationToken.None) configuration mutator source tests
+        Assert.Equal(run migration configuration source, actual)
+        Assert.All(requests, fun count -> Assert.Equal(4, count))
+
+    [<Fact>]
+    let ``standard retains inner parallelism when there are fewer pools than workers`` () =
+        let source = ring 8
+        let requests = ResizeArray<int>()
+        let budget = { new IEvaluationCpuBudget with
+                        member _.Acquire(requested, _) =
+                            requests.Add requested
+                            { new IEvaluationCpuLease with
+                                member _.WorkerCount = requested
+                                member _.Dispose() = () }
+                        member _.Dispose() = () }
+        let migration = { Interval = 1<generation>; Count = 0<sorterCount> }
+        let configuration = settings source 1<generation> false
+        let actual = StandardSgd.runObservedMigratingPoolsWithSnapshots migration Set.empty ignore
+                        (EvaluationScheduling.options 8 (Some budget) CancellationToken.None) configuration mutator source tests
+        Assert.Equal(run migration configuration source, actual)
+        Assert.Contains(8, requests)
+
+    [<Theory>]
+    [<InlineData(1)>]
+    [<InlineData(2)>]
+    let ``cancelled standard local or migration phase releases its lease before publication`` cancelPhase =
+        let source = ring 1
+        use cancellation = new CancellationTokenSource()
+        let mutable acquired, released = 0, 0
+        let budget = { new IEvaluationCpuBudget with
+                        member _.Acquire(_, _) =
+                            acquired <- acquired + 1
+                            if acquired = cancelPhase then cancellation.Cancel()
+                            { new IEvaluationCpuLease with
+                                member _.WorkerCount = 2
+                                member _.Dispose() = released <- released + 1 }
+                        member _.Dispose() = () }
+        let snapshots = ResizeArray<sorterPoolSet>()
+        Assert.ThrowsAny<OperationCanceledException>(fun () ->
+            StandardSgd.runObservedMigratingPoolsWithSnapshots { Interval = 1<generation>; Count = 1<sorterCount> } Set.empty snapshots.Add
+                (EvaluationScheduling.options 4 (Some budget) cancellation.Token) (settings source 1<generation> false) mutator source tests |> ignore) |> ignore
+        Assert.Equal(cancelPhase, released)
+        Assert.Equal(0<generation>, (Assert.Single snapshots).Generation)
 
     [<Fact>]
     let ``migration copies the best member only one edge including across the seam`` () =

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <DiagnosticsToolPath Condition="'$(DiagnosticsToolPath)' == ''">../artifacts/retained-memory-20261127/tools/.store/dotnet-dump/10.0.750501/dotnet-dump/10.0.750501/tools/net8.0/any</DiagnosticsToolPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="InspectRetainedHeap.cs" />
+    <Reference Include="Microsoft.Diagnostics.Runtime"><HintPath>$(DiagnosticsToolPath)/Microsoft.Diagnostics.Runtime.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Diagnostics.NETCore.Client"><HintPath>$(DiagnosticsToolPath)/Microsoft.Diagnostics.NETCore.Client.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Logging.Abstractions"><HintPath>$(DiagnosticsToolPath)/Microsoft.Extensions.Logging.Abstractions.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

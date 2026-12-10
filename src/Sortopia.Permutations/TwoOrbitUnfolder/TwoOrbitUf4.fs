@@ -71,5 +71,21 @@ type twoOrbitUf4 = private { seedType: twoOrbitPairType; twoOrbitUnfolderSteps: 
 
 module TwoOrbitUnfolder4 =
 
+    /// A collision-free index into the 3^7 conventional 16-channel stages.
+    /// Other widths and nonstandard step shapes must use the ordinary expansion.
+    let tryGet16ChannelIndex (stage: twoOrbitUf4) =
+        let steps = stage.twoOrbitUnfolderSteps
+        if steps.Length <> 2 || steps[0].Order <> 4 || steps[1].Order <> 8 then ValueNone
+        else
+            let digit = function
+                | twoOrbitPairType.Ortho -> 0
+                | twoOrbitPairType.Para -> 1
+                | twoOrbitPairType.SelfRefl -> 2
+            let mutable index = digit stage.seedType
+            for step in steps do
+                for position = 0 to step.Order / 2 - 1 do
+                    index <- index * 3 + digit (step.TypeAt position)
+            ValueSome index
+
     let getOrder (twoOrbitUnfolder: twoOrbitUf4) : int =
             4 * (MathUtils.integerPower 2 (Array.length twoOrbitUnfolder.twoOrbitUnfolderSteps))

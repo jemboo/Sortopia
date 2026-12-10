@@ -38,7 +38,7 @@ public sealed partial class PreparedExecutionTests
         var defaults = SgdParameters.Where(binding => binding.KeyName is not ("InitialSorterSelection" or "InitialSorterModelCount" or "SorterCountPerPool")
                 && (!targetMsrs || binding.KeyName != "SeedModificationRate"))
             .Concat(new[] { Bind("SorterCountPerPool", capacity.ToString()), ParameterBinding.create(ParamKeys.initialPoolSelectionKey, InitialPoolSelection.fromString(selection)) });
-        var consumer = Project("PoolBranch", new("Pool-seeded SGD", new("Results", name, "1", [new(poolType, [])], ListModule.OfSeq(defaults)), FSharpOption<setupConfig>.Some(setup)));
+        var consumer = Project("PoolBranch", new("Pool-seeded SGD", new("Results", name, ResultsFunctionCatalog.require(name).Version, [new(poolType, [])], ListModule.OfSeq(defaults)), FSharpOption<setupConfig>.Some(setup)));
         var run = RunDto.fromDomain(consumer.ResolvedRuns()[0]);
         run.sgd = FSharpOption<sgdRunConfig>.Some(new(2, snapshotCount, FSharpOption<int>.Some(1)));
         consumer = WorkspaceFixtures.WithRuns(consumer, [RunDto.toDomain(consumer.Snapshot(), run)]);

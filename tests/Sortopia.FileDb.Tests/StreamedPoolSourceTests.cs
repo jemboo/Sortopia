@@ -59,11 +59,14 @@ public sealed partial class PreparedExecutionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Empty_lattice_pools_stream_copy_select_and_require_the_real_lattice_footer(bool allEmpty)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Empty_pools_stream_copy_and_select_with_or_without_a_lattice(bool allEmpty, bool mapped)
     {
-        var original = WithLattice(PoolBranch(false, "Random(rng=LCG, seed=17)").Source);
+        var original = PoolBranch(false, "Random(rng=LCG, seed=17)").Source;
+        if (mapped) original = WithLattice(original);
         var pools = new sorterPoolSet(original.Generation, original.TestsId,
             original.Pools.Select((pool, index) => index == 0 || allEmpty
                 ? new sorterPool(pool.Id, pool.RawCeLength, [], pool.Genealogy) : pool).ToArray(), original.Lattice);
@@ -78,18 +81,20 @@ public sealed partial class PreparedExecutionTests
         Assert.Equal(DataCodec.encode(sortopiaStorageData.NewSorterPoolSet(pools)), DataCodec.encode(loaded.ResultValue.Value));
         var selected = source.Store.SelectPoolSource(source.Key.Reference, InitialPoolSelection.defaultValue, pools.Pools.Length, Token);
         Assert.Equal(pools.Pools.Sum(pool => pool.Members.Length), selected.Pools.Sum(pool => pool.Members.Length));
-        Assert.Equal(pools.Pools.Length, selected.Lattice.Value.Positions.Count);
+        if (mapped) Assert.Equal(pools.Pools.Length, selected.Lattice.Value.Positions.Count);
+        else Assert.Null(selected.Lattice);
 
-        // A valid per-pool record cannot bypass the required real lattice footer.
+        // Invalid lattice metadata is still rejected after streamed pool validation.
         var dto = SorterPoolSetDto.fromDomain(pools);
-        var raw = MessagePackSetup.serialize(new sorterPoolSetDto(dto.Version, dto.Generation, dto.TestsId, dto.Pools, null));
+        var invalidLattice = FSharpOption<sorterPoolLatticeDto>.Some(new(1, [new(Guid.NewGuid(), [0])], [1]));
+        var raw = MessagePackSetup.serialize(new sorterPoolSetDto(dto.Version, dto.Generation, dto.TestsId, dto.Pools, invalidLattice));
         var chunks = raw.Chunk(37).Select(chunk => MessagePackSerializer.Serialize(chunk, DataCodec.chunkOptions, Token)).ToArray();
         var payload = storedPayload.NewChunked(chunks);
         var header = new dataEnvelopeDto(2, source.Header.ProjectId, source.Header.Id, source.Header.QueryId, false, "SorterPoolSet", "",
             source.Header.QueryBytes, source.Header.IdentityBytes, DataCodec.compression(payload), raw.Length, ChunkedStorage.hash(chunks), []);
         using (var stream = File.Create(source.Path)) DataEnvelope.write(stream, header, payload, Token);
-        Assert.Throws<InvalidOperationException>(() => source.Store.SelectPoolSource(source.Key.Reference, InitialPoolSelection.defaultValue, 1, Token));
-        Assert.Throws<InvalidOperationException>(() => target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference, pools.TestsId, 8, pools.Generation, Token));
+        Assert.Throws<ArgumentException>(() => source.Store.SelectPoolSource(source.Key.Reference, InitialPoolSelection.defaultValue, 1, Token));
+        Assert.Throws<ArgumentException>(() => target.Store.CopyPoolSource(target.Key, source.Path, source.Key.Reference, pools.TestsId, 8, pools.Generation, Token));
     }
 
     [Theory]

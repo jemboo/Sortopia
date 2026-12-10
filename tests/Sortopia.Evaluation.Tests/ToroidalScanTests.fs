@@ -48,7 +48,7 @@ module ToroidalScanTests =
         InitialSorterModelCount = UMX.tag source.Pools.Length
         InitialSorterSelection = InitialSorterSelection.defaultValue; ParentSorterFraction = 0.0; ChildrenPerParent = 1<sorterCount>
         Generations = generations; MutationMod = 0<mutationMod>; AdjustCeLengthFrequency = 1000<adjustCeLengthFrequency>; SortedFractionForSizeCutoff = 1.0
-        PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = false; TrackGenealogy = track
+        PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = distinctSorterHashes.None; TrackGenealogy = track
         SelectionMeasure = sorterEvalMeasure.UnsortedCount (unsortedCountMeasure.create false) }
     let private run dwell configuration source =
         StandardSgd.runObservedScanningPoolsWithSnapshots { DwellTime = dwell } Set.empty ignore options configuration mutator source tests
@@ -149,7 +149,7 @@ module ToroidalScanTests =
         let before = restore source
         let configuration = { settings source 6<generation> track with
                                 SortersPerPool = 4<sorterCount>; ParentSorterFraction = 1.0; ChildrenPerParent = 3<sorterCount>
-                                DistinctSorterHashes = distinct; AdjustCeLengthFrequency = 2<adjustCeLengthFrequency> }
+                                DistinctSorterHashes = (if distinct then distinctSorterHashes.Global else distinctSorterHashes.None); AdjustCeLengthFrequency = 2<adjustCeLengthFrequency> }
         let mutator = SimpleSorterModelMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
                         (UMX.tag 0.3) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.Simple
         let scan = { DwellTime = 2<generation> }
@@ -258,3 +258,28 @@ module ToroidalScanTests =
         let incoming = ToroidalScan.prepareIncoming cancellation.Token source
         cancellation.Cancel()
         Assert.Throws<OperationCanceledException>(fun () -> incoming 0 |> ignore) |> ignore
+
+    [<Fact>]
+    let ``cached directions handle reordered grids short axes and independent public arrays`` () =
+        for lengths in [ [|1; 2|]; [|3; 4|]; [|2; 3; 2|] ] do
+            let original = fixture lengths
+            let source = { original with Pools = Array.rev original.Pools }
+            let lattice = source.Lattice.Value
+            let incoming = ToroidalScan.prepareIncoming CancellationToken.None source
+            let expected axis step = source.Pools |> Array.map (fun pool ->
+                let point = Array.copy lattice.Positions[pool.Id].Coords
+                point[axis] <- UMX.tag ((int point[axis] - step + lengths[axis]) % lengths[axis])
+                source.Pools |> Array.findIndex (fun other -> lattice.Positions[other.Id].Coords = point))
+            for axis = 0 to lengths.Length - 1 do
+                let first = incoming axis
+                Assert.Equal<int>(expected axis 1, first)
+                first[0] <- -99
+                Assert.Equal<int>(expected axis 1, incoming axis)
+            if lengths.Length = 2 then
+                let diffuse = ToroidalDiffuse.prepareIncoming CancellationToken.None source
+                for axis = 0 to 1 do
+                    for step in [-1; 1] do
+                        let first = diffuse axis (UMX.tag step)
+                        Assert.Equal<int>(expected axis step, first)
+                        first[0] <- -99
+                        Assert.Equal<int>(expected axis step, diffuse axis (UMX.tag step))

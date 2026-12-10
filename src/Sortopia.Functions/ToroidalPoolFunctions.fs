@@ -52,6 +52,39 @@ module ToroidalPoolFunctions =
                     initialize options host.Parameters models tests
                     |> sortopiaStorageData.SorterPoolSet))
 
+    let toroidal =
+        let countKey = ParamKeys.sorterCountPerPoolKey
+        let initialCountKey = ParamKeys.initialSorterCountKey
+        let selectionKey = ParamKeys.initialSorterSelectionKey
+        let allParameters = parameters @ [ParamKey.describe countKey; ParamKey.describe initialCountKey; ParamKey.describe selectionKey]
+        let unifiedSupport =
+            { support with
+                Defaults = fun context ->
+                    ParameterDefaults.select context [ParameterBinding.create widthKey 2; ParameterBinding.create heightKey 2
+                                                      ParameterBinding.create countKey 8; ParameterBinding.create initialCountKey 32
+                                                      ParameterBinding.create selectionKey InitialSorterSelection.defaultValue]
+                EditorRules = support.EditorRules
+                              |> Map.add countKey.Name (snd (ParameterRules.minimum countKey 1))
+                              |> Map.add initialCountKey.Name (snd (ParameterRules.minimum initialCountKey 1))
+                CombinationError = fun defaults spans ->
+                    match support.CombinationError defaults spans with
+                    | error when error <> "" -> error
+                    | _ ->
+                        match inputValues widthKey defaults spans, inputValues heightKey defaults spans, inputValues countKey defaults spans with
+                        | [], _, _ | _, [], _ | _, _, [] -> ""
+                        | widths, heights, counts ->
+                            let pools = int64 (List.max widths) * int64 (List.max heights)
+                            if pools * int64 (List.max counts) > int64 Array.MaxLength then "The lattice capacity is too large." else ""
+                Guidance = fun _ _ ->
+                    "Select up to InitialSorterCount eligible models, capped at width * height * SorterCountPerPool. Assign each once, round-robin in selection order; unused slots and empty pools remain. InOrder uses model-ID order; Best uses rank order." }
+        definition allParameters unifiedSupport (fun options values models tests ->
+            ToroidalPoolSet.createToroidal options (required widthKey values |> UMX.tag) (required heightKey values |> UMX.tag)
+                (required countKey values |> UMX.tag) (required initialCountKey values |> UMX.tag) (required selectionKey values) models tests)
+        |> FunctionDefinition.describe (
+            "Create a generation-zero SorterPoolSet on a rectangular 2D torus. InitialSorterSelection chooses InOrder, seeded Random, or Best. " +
+            "Select up to InitialSorterCount eligible source models, stopping at the lattice capacity (width * height * SorterCountPerPool). " +
+            "Assign each selected model once, round-robin with x advancing first. Unused slots stay empty. Best reuses candidate evaluations. No evolution is performed.")
+
     let toroidal2d =
         definition parameters support (fun options values models tests ->
             ToroidalPoolSet.create options (required widthKey values |> UMX.tag) (required heightKey values |> UMX.tag) models tests)

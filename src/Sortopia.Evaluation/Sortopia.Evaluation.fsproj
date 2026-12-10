@@ -28,6 +28,8 @@
     <Compile Include="Sgd/ToroidalGrid.fs" />
     <Compile Include="Sgd/ToroidalScan.fs" />
     <Compile Include="Sgd/ToroidalDiffuse.fs" />
+    <Compile Include="Sgd/DistinctSorterHashes.fs" />
+    <Compile Include="Sgd/ToroidalMode.fs" />
     <Compile Include="Sgd/StandardSgd.fs" />
     <Compile Include="Sgd/ToroidalPoolSet.fs" />
   </ItemGroup>

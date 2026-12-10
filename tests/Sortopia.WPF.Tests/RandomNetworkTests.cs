@@ -3318,6 +3318,9 @@ public sealed class RandomNetworkTests
             vm.Selected = vm.Roots.Single().Children.Single(node => node.Name == "Sorting");
             LayoutWorkspace();
             var cut = (Button)page.FindName("CutEntityButton");
+            var copy = (Button)page.FindName("CopyEntityButton");
+            Assert.True(copy.IsEnabled);
+            Assert.Same(vm.CopyCommand, copy.Command);
             var paste = (Button)page.FindName("PasteEntityButton");
             Assert.True(cut.IsEnabled);
             cut.Command.Execute(null);
@@ -3328,6 +3331,9 @@ public sealed class RandomNetworkTests
             Assert.True(paste.IsEnabled);
             var workspaceTree = (TreeView)page.FindName("WorkspaceTree");
             Assert.Contains(workspaceTree.InputBindings.OfType<KeyBinding>(), binding => binding.Key == Key.X && binding.Modifiers == ModifierKeys.Control && binding.Command == vm.CutCommand);
+            Assert.Contains(workspaceTree.InputBindings.OfType<KeyBinding>(), binding => binding.Key == Key.C && binding.Modifiers == ModifierKeys.Control && binding.Command == vm.CopyCommand);
+            workspaceTree.ContextMenu.PlacementTarget = workspaceTree;
+            Assert.Contains(workspaceTree.ContextMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "Copy") && item.Command == vm.CopyCommand);
             Assert.Contains(workspaceTree.InputBindings.OfType<KeyBinding>(), binding => binding.Key == Key.V && binding.Modifiers == ModifierKeys.Control && binding.Command == vm.PasteCommand);
             Assert.Empty(newName.InputBindings);
             CompleteRun(vm.PasteAsync);

@@ -50,7 +50,7 @@ module SorterPoolSummarySet =
         let mutable previous = -1<generation>, -1<sorterPoolIndex>
         for row in value.Rows do
             if isNull (box row) || %row.PoolId = Guid.Empty || row.Generation < 0<generation> || row.PoolIndex < 0<sorterPoolIndex>
-               || row.MemberCount < 0<sorterCount> || (row.MemberCount = 0<sorterCount> && value.Lattice.IsNone)
+               || row.MemberCount < 0<sorterCount>
                || row.SuccessfulCount < 0<sorterCount> || row.SuccessfulCount > row.MemberCount
                || (row.Generation, row.PoolIndex) <= previous then invalidArg "summary" "Invalid or unordered pool summary."
             if [row.SuccessFraction; float row.MeanCeLength; float row.StdDevCeLength; float row.MeanStageLength; float row.StdDevStageLength;

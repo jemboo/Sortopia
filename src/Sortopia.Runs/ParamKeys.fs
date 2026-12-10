@@ -81,7 +81,8 @@ module ParamKeys =
     let codeModKey = ParamKey.text "CodeModKey"
     let collectSortableTestsKey = ParamKey.boolean "CollectSortableTests"
     let deletionRateKey = ParamKey.floating "DeletionRate"
-    let distinctSorterHashesKey = ParamKey.boolean "DistinctSorterHashes"
+    let distinctSorterHashesKey = ParamKey.create "DistinctSorterHashes" DistinctSorterHashes.tryParse DistinctSorterHashes.toString
+    let toroidalModeKey = ParamKey.create "ToroidalMode" ToroidalMode.tryParse ToroidalMode.toString
     let elapsedTimeKey = ParamKey.text "ElapsedTime"
     let excludeSelfCeKey = ParamKey.boolean "ExcludeSelfCe"
     let generationCurrentKey = ParamKey.integer "GenerationCurrent"
@@ -97,6 +98,7 @@ module ParamKeys =
     let initialPoolSelectionKey = ParamKey.create "InitialPoolSelection" InitialPoolSelection.tryParse InitialPoolSelection.toString
     let initialSorterEvalMeasureKey = ParamKey.text "InitialSorterEvalMeasure"
     let initialSorterModelCountKey = ParamKey.integer "InitialSorterModelCount"
+    let initialSorterCountKey = ParamKey.integer "InitialSorterCount"
     let insertionRateKey = ParamKey.floating "InsertionRate"
     let latticeDistanceKey = ParamKey.integer "LatticeDistance"
     let maxOrbitKey = ParamKey.integer "MaxOrbit"
@@ -190,6 +192,7 @@ module ParamKeys =
         ParamKey.describe collectSortableTestsKey
         ParamKey.describe deletionRateKey
         ParamKey.describe distinctSorterHashesKey
+        ParamKey.describe toroidalModeKey
         ParamKey.describe elapsedTimeKey
         ParamKey.describe excludeSelfCeKey
         ParamKey.describe generationCurrentKey
@@ -205,6 +208,7 @@ module ParamKeys =
         ParamKey.describe initialPoolSelectionKey
         ParamKey.describe initialSorterEvalMeasureKey
         ParamKey.describe initialSorterModelCountKey
+        ParamKey.describe initialSorterCountKey
         ParamKey.describe insertionRateKey
         ParamKey.describe latticeDistanceKey
         ParamKey.describe maxOrbitKey

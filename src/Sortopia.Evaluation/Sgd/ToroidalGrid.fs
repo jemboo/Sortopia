@@ -6,7 +6,8 @@ open Sortopia.Permutations
 open Sortopia.Evaluation
 
 module internal ToroidalGrid =
-    /// Index occupied sites once; retain only the current direction's incoming edges.
+    /// Precompute both directions on every axis once per run. The private arrays
+    /// are read-only to the evolution engine (four index arrays for a 2D grid).
     /// A destination receives children from the neighbor opposite the movement step.
     let prepareIncoming (token: CancellationToken) (value: sorterPoolSet) =
         let lattice = value.Lattice |> Option.defaultWith (fun () -> invalidArg "source" "Toroidal neighbor evolution requires a lattice mapping.")
@@ -18,10 +19,9 @@ module internal ToroidalGrid =
             let point = lattice.Positions[pool.Id].Coords
             occupied.Add(point, index)
             point)
-        fun axis step ->
-            if axis < 0 || axis >= int lattice.Dimension then invalidArg "axis" "Unknown lattice dimension."
-            if step <> 1<latticeDistance> && step <> -1<latticeDistance> then invalidArg "step" "Movement must be one lattice step."
-            let last = lattice.Lengths[axis] - 1<latticeDistance>
+        let lengths = lattice.Lengths
+        let build axis step =
+            let last = lengths[axis] - 1<latticeDistance>
             points |> Array.map (fun point ->
                 token.ThrowIfCancellationRequested()
                 let incoming = Array.copy point
@@ -31,3 +31,10 @@ module internal ToroidalGrid =
                     else
                         if point[axis] = last then 0<latticeDistance> else point[axis] + 1<latticeDistance>
                 occupied[incoming])
+        let directions = lengths |> Array.mapi (fun axis _ ->
+            [| build axis 1<latticeDistance>; build axis -1<latticeDistance> |])
+        fun axis step ->
+            if axis < 0 || axis >= directions.Length then invalidArg "axis" "Unknown lattice dimension."
+            if step <> 1<latticeDistance> && step <> -1<latticeDistance> then invalidArg "step" "Movement must be one lattice step."
+            token.ThrowIfCancellationRequested()
+            directions[axis][if step = 1<latticeDistance> then 0 else 1]

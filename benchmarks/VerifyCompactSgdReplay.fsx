@@ -71,7 +71,7 @@ for kind in [simpleSorterModelType.Msce; simpleSorterModelType.Msrs; simpleSorte
             PoolCount = 2; SortersPerPool = 129; InitialSorterModelCount = 2 * 129; ParentSorterFraction = 1.0; ChildrenPerParent = 3
             InitialSorterSelection = if best then (initialSorterSelection.Best (SorterEvalMeasure.stageBiased_UnsortedCount, distinct)) else (initialSorterSelection.Random (rngType.Smx, 7))
             Generations = 5; MutationMod = 3; AdjustCeLengthFrequency = 2; SortedFractionForSizeCutoff = 0.8
-            PrioritizeNewMutants = distinct; DistinctSorterHashes = distinct
+            PrioritizeNewMutants = distinct; DistinctSorterHashes = (if distinct then distinctSorterHashes.Local else distinctSorterHashes.None)
             SelectionMeasure = if best then SorterEvalMeasure.stageBiased_UnsortedCount else SorterEvalMeasure.stageBiasedFilterUnsorted }
         let name = $"{kind}-{variant}-best{best}-distinct{distinct}"
         let snapshots = ResizeArray<_>()

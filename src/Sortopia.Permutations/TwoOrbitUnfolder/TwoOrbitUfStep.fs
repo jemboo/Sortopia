@@ -35,6 +35,8 @@ type twoOrbitUfStep = private { twoOrbitPairTypes: twoOrbitPairType array; order
     member this.TwoOrbitPairTypes
         with get () = Array.copy this.twoOrbitPairTypes
 
+    member internal this.TypeAt index = this.twoOrbitPairTypes[index]
+
     /// Internal mutation keeps immutable storage when no transition changes a value.
     /// Every transition still runs, preserving the random stream for later stages.
     member internal this.MapTypes(mapping: twoOrbitPairType -> twoOrbitPairType) =

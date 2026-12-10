@@ -166,45 +166,86 @@ save again. No axis lengths are inferred and existing files are not rewritten.
 
 ## Creating a toroidal pool population
 
-The branch results function `sorter-pool-set.toroidal-2d` creates a generation-zero
-pool set from a saved `SorterModelSet` and matching `SortableTests`. Use
-`sorter-eval.source` as the setup function to select and copy those inputs from
-their source projects. The results parameters are `SorterPoolLatticeWidth` and
-`SorterPoolLatticeHeight`, both positive integers with suggested defaults of 2.
-The function saves one ordinary `SorterPoolSet` result; it does not need SGD
-snapshot or reporting settings.
+Use `sorter-pool-set.toroidal` to create a generation-zero pool set from a saved
+`SorterModelSet` and matching `SortableTests`. Use `sorter-eval.source` to copy
+those inputs. The function saves one ordinary `SorterPoolSet` and requires no
+SGD snapshot or reporting settings.
 
-There is one pool at every lattice site. Pool index `p` has coordinates
-`[|p % width; p / width|]`, so x advances first. Models are read in the source's
-`SorterModels` order (ascending model ID). Model `i` goes to pool
-`i % (width * height)`, and each model is assigned exactly once. For six pools and
-14 models, the pools receive model indices `[0; 6; 12]`, `[1; 7; 13]`, `[2; 8]`,
-`[3; 9]`, `[4; 10]`, and `[5; 11]`. No shuffle, ranking, deduplication, or truncation
-is applied. At least one source model per site is required because pools must be
-nonempty.
+Its parameters are:
 
-Members receive compact V1 evaluations against the selected tests using the same
-CE evaluation limit as initial SGD pools. Pools retain the source `RawCeLength`;
-generation, birthdays, mutation cursors, and mutation mods start at zero, with no
-parent links or genealogy. Pool and member IDs are deterministic for the source,
-tests, and grid shape. The resulting pool set can be used as a source for the
-existing pool-seeded evolution functions.
+- `SorterPoolLatticeWidth` and `SorterPoolLatticeHeight`: positive axis lengths, default 2.
+- `SorterCountPerPool`: positive capacity per site, default 8.
+- `InitialSorterCount`: positive upper limit on the number of selected models, default 32.
+- `InitialSorterSelection`: `InOrder`, seeded `Random`, or `Best`; default `Random(rng=SplitMix64, seed=0)`.
 
-For direct library use, call
-`ToroidalPoolSet.create parallelOptions width height models tests`.
+Selection stops at the smaller of `InitialSorterCount` and the total lattice
+capacity (`width * height * SorterCountPerPool`). Fewer available or eligible
+models leave unused slots. Each model is assigned once, without cycling or
+padding. There is a pool at every site, including sites with no members.
 
-For a fixed population drawn from a larger source, use
-`sorter-pool-set.toroidal-2d.selected` with the same setup inputs. In addition to
-the dimensions it requires `SorterCountPerPool` (positive, default 8) and
-`InitialSorterSelection` (the existing Best or seeded Random policy). It selects
-exactly `width * height * SorterCountPerPool` models and assigns them round-robin
-in selection order; Best therefore distributes successive ranks across the grid.
-Best evaluates all candidates with the supplied tests and reuses the selected
-evaluations. Its score, success filter, and duplicate policy come from the saved
-selection value. Too few eligible models is an error. Each selected model appears
-once, every site has the requested size, and the source model set is unchanged.
-Pool IDs also include the selection policy and population size. The library entry
-point is `ToroidalPoolSet.createSelected parallelOptions width height membersPerPool selection models tests`.
+Pool index `p` has coordinates `[|p % width; p / width|]`, so x advances first.
+Selected model `i` goes to pool `i % (width * height)`. For four pools, capacity
+four per pool, and `InitialSorterCount = 6`, the populations are `[2; 2; 1; 1]`.
+`InOrder` takes ascending model IDs. `Random` samples without replacement using
+the saved RNG and seed. `Best` ranks eligible models by score, breaking ties by
+model ID; its saved filters and duplicate policy apply before taking the limit.
+Best evaluates all candidates and reuses the chosen evaluations.
+
+Members receive compact V1 evaluations against the selected tests using the
+source CE limit. Generation, birthdays, mutation cursors, and mutation mods
+start at zero, with no parent links or genealogy. The source set is unchanged.
+Call `ToroidalPoolSet.createToroidal parallelOptions width height membersPerPool initialCount selection models tests`
+for direct library use.
+
+The old `sorter-pool-set.toroidal-2d` and
+`sorter-pool-set.toroidal-2d.selected` names remain available with their original
+contracts for compatibility. The first assigns every source model in ID order
+and requires at least one model per site; the second requires exactly a full
+lattice of eligible models. Equivalent unified configurations preserve their
+pool and member IDs, ordering, and evaluations. `InOrder` preserves the first
+initializer; the same Random or Best policy and full capacity preserve the second.
+
+## Unified toroidal evolution
+
+Use `sorter-sgd.toroidal.msuf4.simple` or `sorter-sgd.toroidal.msrs.simple`
+(version **1**) to choose the interaction policy through the typed parameter
+`ToroidalMode = Standard | Scan | Diffuse`. The default is **Standard**.
+These functions consume the entire mapped source pool population and its exact
+`SortableTests`, using the same evolution engine as the original toroidal functions.
+
+| Mode | Interaction | Active controls | Lattice requirement |
+| --- | --- | --- | --- |
+| Standard | Local breeding, then periodic copies of the best members to occupied neighbors | `MigrationInterval` (10), `MigrationCount` (1; zero disables exchange) | Any supported dimension; sparse sites allowed |
+| Scan | Mutants compete at the next site along the active axis, cycling through axes | `DwellTime` (10) | Fully occupied, any supported dimension |
+| Diffuse | Mutants compete at the neighbor in one shared seeded random direction | `GridDiffusionSeed` (0), plus `RngType` | Fully occupied, two dimensions |
+
+Common mutation, selection, capacity, hash scope, genealogy, snapshot, and summary
+controls retain their existing behavior. `RngType` remains a mutation setting in
+every mode. The workspace editor shows the applicable mode controls and retains
+their values when switching modes. A mode sweep activates the controls needed by
+any selected mode; query/span rows and malformed typed values remain available
+for editing. Mode-specific range rules apply only when that mode participates.
+
+The saved parameter schema includes the mode and **all four mode-specific
+settings** (`MigrationInterval`, `MigrationCount`, `DwellTime`, and
+`GridDiffusionSeed`). Inactive settings still need typed values, receive defaults,
+and remain part of saved identities. They do not affect evolution or invoke the
+other modes' range restrictions. This fixed schema also supports copying source
+queries without losing settings when modes change.
+
+Permanent snapshots, temporary checkpoints, and summaries include `ToroidalMode`
+in their identity even when it is not a project query/display key. A saved run
+continues with its frozen mode; extending the generation target preserves its
+direction phase and genealogy. Changing mode creates separate output and temporary
+checkpoint identities and cannot resume another mode's checkpoints.
+
+The six `sorter-sgd.toroidal-standard.*`, `sorter-sgd.toroidal-scan.*`, and
+`sorter-sgd.toroidal-diffuse.*` functions remain available with their original
+versions, schemas, defaults, and saved identities. Existing runs resume through
+their original function names. Their files need no migration. Selecting a unified
+function starts a separate run; to branch from old results, use a saved population
+as the source and select its exact tests. The grid viewer supports both naming
+forms and labels unified runs with their selected mode.
 
 ## Toroidal migration evolution
 
@@ -238,6 +279,14 @@ own comparator limit, and applies the usual survivor selection and capacity.
 Exported members remain candidates in their source pool, but survival is not
 guaranteed at either endpoint. Pool-local comparator limits remain in place.
 
+When there are at least as many pools as configured workers, both the local
+evolution phase and the migration destination phase run across pools under one
+CPU-budget lease per phase. Inner mutation/evaluation uses one worker, and every
+destination joins before global filtering or observation. With fewer pools than
+workers, standard retains parallel evaluation within each pool. This preserves
+available evaluation concurrency for a few large pools. Independent non-toroidal
+SGD retains its existing scheduling.
+
 Migration happens before observing the completed generation. Both permanent
 and temporary snapshots therefore contain the completed exchange, and resuming
 does not repeat it. `TrackGenealogy` supports cross-pool ancestry using a shared
@@ -248,9 +297,9 @@ The library entry points are `StandardSgd.runObservedMigratingPoolsWithSnapshots
 and `StandardSgd.resumeObservedMigratingWithSnapshots`, taking
 `toroidalMigrationSettings` (`Interval` and `Count`) before the usual arguments.
 
-Both toroidal-standard evolution functions retain **version 2**. Delivered-copy
+Both toroidal-standard evolution functions use **version 3**. Delivered-copy
 event logging has been removed. Genealogy still tracks surviving members across
-pools. With `DistinctSorterHashes=true`, survivor uniqueness now spans the grid,
+pools. With `DistinctSorterHashes=Global`, survivor uniqueness now spans the grid,
 as described below.
 
 Snapshot **version 7** stores generation, test identity, pools, and optional
@@ -317,11 +366,13 @@ A branch starts at generation zero. Temporary/permanent checkpoints and run
 extensions continue the scan phase using the saved generation. Normal reporting,
 summary heat maps, and optional cross-pool genealogy are supported. The scan
 family has no `MigrationInterval`, `MigrationCount`, or initial pool-selection
-parameters. Its result contract starts at version 1; snapshot formats are shared
+parameters. Its result contract is version 2; snapshot formats are shared
 with the existing evolution families.
 
-The implementation indexes coordinates once and retains neighbor indices only
-for the active axis, rebuilding those indices when the axis changes. For scans
+The implementation precomputes incoming indices for both directions on every
+axis once per run. A 64×64 grid uses 64 KiB of index data for four directions;
+changing direction selects an existing array. Public neighbor helpers return
+independent arrays, while the engine reads its private cached arrays. For scans
 with multiple pools, destinations run in parallel under one CPU-budget lease per
 generation. Each worker processes one destination's candidates in sequential
 mutation/evaluation batches of 128, with no nested worker leases. Every worker
@@ -332,8 +383,16 @@ scan retains parallel evaluation within its pool.
 Memory holds the old and new populations plus one pool's candidates per active
 worker, rather than all of the grid's mutants. Populations and saved genealogy
 still reside in memory. Worker count changes scheduling only: results, tie-breaks,
-scan phase, and checkpoint continuation are unchanged, so the function contract
-remains version 1.
+scan phase, and checkpoint continuation are unchanged by worker count. Version 2
+adds the typed hash scope.
+
+For 16-channel MSUF4 models, construction, checkpoint loading, and mutation share
+equal immutable stages through a bounded table of 2,187 possible conventional
+stage values. Comparator expansions are computed lazily once per shared value
+and stay private to materialization. This applies to all SGD families, including
+toroidal standard, scan, and diffuse. Other channel counts and nonstandard
+unfolding shapes use ordinary expansion. Random draws, model IDs, comparator
+order, prefixes, selection, genealogy, and checkpoint encoding are unchanged.
 
 Library entry points are `StandardSgd.runObservedScanningPoolsWithSnapshots` and
 `StandardSgd.resumeObservedScanningWithSnapshots`, accepting
@@ -367,25 +426,30 @@ state or replaying earlier generations. Both parameters participate in saved
 output identities.
 
 Diffusion uses the same synchronous pool-level parallelism and CPU budget as
-scan. Coordinates are indexed once and incoming indices are rebuilt only when
-the chosen direction changes. Each worker retains one pool's candidates; no
+scan. Incoming indices for all four directions are precomputed once per run.
+Each worker retains one pool's candidates; no
 grid-wide mutant buffer is needed. Snapshots, summaries, the Grid viewer, and
-optional cross-pool genealogy are supported. Result contracts start at version 1.
+optional cross-pool genealogy are supported. Result contracts use version 2 with the typed hash scope.
 
 Library entry points are `StandardSgd.runObservedDiffusingPoolsWithSnapshots` and
 `StandardSgd.resumeObservedDiffusingWithSnapshots`. They accept
 `toroidalDiffuseSettings` containing `RngType: rngType` and
 `GridDiffusionSeed: int<gridDiffusionSeed>` before the usual arguments.
 
-## Distinct hashes across a toroidal population
+## Distinct sorter hash scopes
 
-For any evolution population with a lattice, `DistinctSorterHashes=true`
-retains at most one surviving member per evaluated `SequenceHash` across the
-**entire SorterPoolSet**. This includes all toroidal evolution families and
-pool-seeded evolution that retains a lattice. Without a lattice, the existing
-per-pool policy applies. `false` permits equal hashes in different pools.
+Every `sorter-sgd.*` function uses the typed `distinctSorterHashes` choice:
 
-After ordinary local survivor selection, duplicates across pools are removed.
+- `Local` retains one representative per evaluated `SequenceHash` within each pool. Equal hashes may survive in different pools.
+- `Global` retains one representative across the entire `SorterPoolSet`, with or without a lattice.
+- `None` (the default) allows duplicate hashes within and across pools.
+
+The separate Boolean inside `InitialSorterSelection.Best` still controls source
+model selection. Local hash selection begins with the first survivor selection, preserving the legacy
+initial-selection behavior. Global additionally filters the seeds after distribution
+to pools. Neither scope invalidates prepared seed caches.
+
+With `Global`, duplicates across pools are removed after ordinary local survivor selection.
 The oldest birthday wins, followed by the lowest member ID and then the lowest
 pool ID. This extends the local oldest-representative policy and makes the
 outcome independent of array ordering and evaluation parallelism. A second pass
@@ -394,16 +458,23 @@ only one destination, including the original pool. Hashes reflect each member's
 saved evaluation at its pool's CE limit. Equality is hash equality, including
 the existing possibility of a fingerprint collision.
 
-A new pool-seeded branch also removes duplicate seeds before saving generation
-zero and anchoring genealogy. Existing checkpoints are read unchanged so their
+Selection caches scores and uses one candidate ranking buffer, retaining the
+same birthday, member-ID, score, recovery and mutation-cursor rules. Small pools
+find local hash representatives without a hash-table allocation. Global filtering
+reuses a run-owned dictionary, clears member references after every pass, and
+preserves member arrays in pools where no member is removed. Scratch state never
+participates in checkpoint serialization or output identity.
+
+Global also removes duplicate seeds before saving generation zero and anchoring
+genealogy. Local leaves generation-zero seeds to initial selection. Existing checkpoints are read unchanged so their
 ancestry anchors still match saved snapshots; the next completed generation
-uses global uniqueness. Historical files are not rewritten. The standalone
+uses the selected scope. Historical files are not rewritten. The standalone
 round-robin lattice initializer has no `DistinctSorterHashes` parameter and
 continues assigning every source model once.
 
 Deduplication may reduce pool sizes to zero. Empty pools keep their IDs, lattice
 positions, and CE limits. They generate no children, but scan/diffusion neighbors or
-migration can provide members later. Discarded local candidates are not retained
+migration can provide members later. Independent empty pools remain empty. Discarded local candidates are not retained
 for backfilling: holes are filled by later evolution. The extra storage is one
 representative per surviving hash, with linear passes over the population;
 whole-grid mutant storage is unnecessary.

@@ -55,7 +55,7 @@ public sealed partial class PreparedExecutionTests
         Assert.Equal(1, database.ModelReads);
         var initialChanged = selection == "Best"
             ? evolutionChanged.WithBinding(ParameterBinding.create(ParamKeys.initialSorterSelectionKey, InitialSorterSelection.fromString(SelectionText(selection, measure: otherMeasure))))
-            : evolutionChanged.WithBinding(ParameterBinding.create(ParamKeys.distinctSorterHashesKey, false));
+            : evolutionChanged.WithBinding(ParameterBinding.create(ParamKeys.distinctSorterHashesKey, distinctSorterHashes.None));
         definition.Prepare.Invoke(Host(initialChanged));
         Assert.Equal(selection == "Best" ? 2 : 1, database.ModelReads);
         definition.Prepare.Invoke(Host(item.Parameters));

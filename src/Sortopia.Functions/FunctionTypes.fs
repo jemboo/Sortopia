@@ -170,12 +170,20 @@ type functionParameterSupport = {
     Preview: parameterSet -> functionPreviewValue list
     EditorRules: Map<string<paramKeyName>, parameterEditorRule>
     CombinationError: parameterBinding list -> parameterSpan list -> string
+    /// Inactive inputs remain typed, stored parameters but do not apply to this mode.
+    IsActive: parameterBinding list -> parameterSpan list -> string<paramKeyName> -> bool
 }
 
 module FunctionParameterSupport =
     let empty = {
         Defaults = (fun _ -> []); Guidance = (fun _ _ -> ""); Preview = (fun _ -> [])
-        EditorRules = Map.empty; CombinationError = (fun _ _ -> "") }
+        EditorRules = Map.empty; CombinationError = (fun _ _ -> ""); IsActive = (fun _ _ _ -> true) }
+
+    /// Bind editor rules to the current defaults/spans without changing saved inputs.
+    let forInputs support defaults spans =
+        let active = support.IsActive defaults spans
+        { support with EditorRules = support.EditorRules |> Map.filter (fun key _ -> active key)
+                       IsActive = (fun _ _ key -> active key) }
 
     /// The same field check is used for editor text, defaults, and every span candidate.
     let valueError (support: functionParameterSupport) key kind text =
@@ -193,9 +201,12 @@ module FunctionParameterSupport =
     /// Missing keys are allowed; relationships run only after all supplied values pass their field rules.
     let inputError support (defaults: parameterBinding list) (spans: parameterSpan list) =
         let errors = seq {
-            for binding in defaults do yield valueError support binding.KeyName binding.ValueType binding.FormattedValue
+            for binding in defaults do
+                let rules = if support.IsActive defaults spans binding.KeyName then support else empty
+                yield valueError rules binding.KeyName binding.ValueType binding.FormattedValue
             for span in spans do
-                for text in span.Values |> List.distinct do yield valueError support span.KeyName span.ValueType text }
+                let rules = if support.IsActive defaults spans span.KeyName then support else empty
+                for text in span.Values |> List.distinct do yield valueError rules span.KeyName span.ValueType text }
         match errors |> Seq.tryFind (fun error -> error <> "") with
         | Some error -> error
         | None -> support.CombinationError defaults spans

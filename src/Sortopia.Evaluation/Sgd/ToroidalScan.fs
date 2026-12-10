@@ -20,9 +20,9 @@ module ToroidalScan =
         if generation < 0<generation> then invalidArg "generation" "Generation must be nonnegative."
         int (generation / settings.DwellTime) % int dimension
 
-    /// Index occupied sites once. Build only the active axis's incoming edges;
-    /// neither grid volume nor dimension count multiplies the retained population.
+    /// Precompute directional edges. Public callers receive independent arrays;
+    /// the evolution engine reads the private cached arrays directly.
     /// A destination receives mutants from its -1 neighbor, hence sources send +1.
     let prepareIncoming (token: CancellationToken) (value: sorterPoolSet) =
         let incoming = ToroidalGrid.prepareIncoming token value
-        fun axis -> incoming axis 1<latticeDistance>
+        fun axis -> incoming axis 1<latticeDistance> |> Array.copy

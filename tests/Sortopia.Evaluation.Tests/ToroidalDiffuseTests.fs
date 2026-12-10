@@ -48,7 +48,7 @@ module ToroidalDiffuseTests =
         InitialSorterModelCount = UMX.tag source.Pools.Length
         InitialSorterSelection = InitialSorterSelection.defaultValue; ParentSorterFraction = 0.0; ChildrenPerParent = 1<sorterCount>
         Generations = generations; MutationMod = 0<mutationMod>; AdjustCeLengthFrequency = 1000<adjustCeLengthFrequency>; SortedFractionForSizeCutoff = 1.0
-        PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = false; TrackGenealogy = track
+        PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = distinctSorterHashes.None; TrackGenealogy = track
         SelectionMeasure = sorterEvalMeasure.UnsortedCount (unsortedCountMeasure.create false) }
     let private diffusion = { RngType = rngType.Smx; GridDiffusionSeed = 123<gridDiffusionSeed> }
     let private run diffuse configuration source =
@@ -157,7 +157,7 @@ module ToroidalDiffuseTests =
         let source = { original with Pools = original.Pools |> Array.mapi (fun index pool -> { pool with RawCeLength = UMX.tag (index % 6) }) }
         let configuration = { settings source 6<generation> true with
                                 SortersPerPool = 4<sorterCount>; ParentSorterFraction = 1.0; ChildrenPerParent = 3<sorterCount>
-                                DistinctSorterHashes = distinct; AdjustCeLengthFrequency = 2<adjustCeLengthFrequency> }
+                                DistinctSorterHashes = (if distinct then distinctSorterHashes.Global else distinctSorterHashes.None); AdjustCeLengthFrequency = 2<adjustCeLengthFrequency> }
         let mutator = SimpleSorterModelMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
                         (UMX.tag 0.3) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.Simple
         let boundaries = set [0<generation>; 2<generation>; 4<generation>; 6<generation>]

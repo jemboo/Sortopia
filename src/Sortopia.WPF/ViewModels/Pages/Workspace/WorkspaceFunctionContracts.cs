@@ -45,9 +45,29 @@ public sealed partial class WorkspaceConfigurationViewModel
         catch (ArgumentException error) { return error.Message; }
     }
 
-    private functionParameterSupport? ParameterSupport(bool setup) => setup
-        ? SetupFunctionCatalog.functions.TryGetValue(SetupFunctionName, out var setupDefinition) ? setupDefinition.ParameterSupport : null
-        : ResultsFunctionCatalog.functions.TryGetValue(ResultsFunctionName, out var resultsDefinition) ? resultsDefinition.ParameterSupport : null;
+    private functionParameterSupport? ParameterSupport(bool setup)
+    {
+        var support = setup
+            ? SetupFunctionCatalog.functions.TryGetValue(SetupFunctionName, out var setupDefinition) ? setupDefinition.ParameterSupport : null
+            : ResultsFunctionCatalog.functions.TryGetValue(ResultsFunctionName, out var resultsDefinition) ? resultsDefinition.ParameterSupport : null;
+        if (support is null || ReferenceEquals(support.IsActive, FunctionParameterSupport.empty.IsActive)) return support;
+        // Incomplete editor text must remain repairable. Valid inputs determine
+        // activity; parsing and field feedback still report invalid typed values.
+        List<parameterBinding> bindings = [];
+        foreach (var value in setup ? EffectiveSetupDefaults : EffectiveOutputDefaults)
+            try { bindings.Add(ParameterBindingDto.toDomain(value)); } catch (ArgumentException) { }
+        List<parameterSpan> spans = [];
+        foreach (var span in IsRun ? ParameterSpans(setup) : [])
+            try { spans.Add(ParameterSpan.fromTexts(span.Key, span.ValueType, ListModule.OfSeq(span.Values.Select(value => value.Text)))); }
+            catch (ArgumentException) { }
+        return FunctionParameterSupport.forInputs(support, ListModule.OfSeq(bindings), ListModule.OfSeq(spans));
+    }
+
+    private bool IsParameterActive(bool setup, string key) => ParameterSupport(setup)?.IsActive
+        .Invoke(ListModule.Empty<parameterBinding>()).Invoke(ListModule.Empty<parameterSpan>()).Invoke(key) ?? true;
+
+    private bool ShowParameterDefault(bool setup, string key, parameterValueType type, string text) =>
+        IsParameterActive(setup, key) || QueryKeys(setup).Contains(key) || ParameterValue.validationError(type, text).Length > 0;
 
     private string FunctionInputGuidance(bool setup)
     {

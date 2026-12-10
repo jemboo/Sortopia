@@ -22,6 +22,8 @@ type parameterValueType =
     | SorterSuccessFraction = 12
     | InitialSorterSelection = 13
     | InitialPoolSelection = 14
+    | DistinctSorterHashes = 15
+    | ToroidalMode = 16
 
 /// A typed parameter value, independent of its key or role in a run.
 type parameterValue =
@@ -40,6 +42,8 @@ type parameterValue =
     | SorterSuccessFractionValue of sorterSuccessFraction
     | InitialSorterSelectionValue of initialSorterSelection
     | InitialPoolSelectionValue of initialPoolSelection
+    | DistinctSorterHashesValue of distinctSorterHashes
+    | ToroidalModeValue of toroidalMode
 
 module ParameterValue =
     let private invariant = CultureInfo.InvariantCulture
@@ -59,6 +63,8 @@ module ParameterValue =
         | SorterSuccessFractionValue _ -> parameterValueType.SorterSuccessFraction
         | InitialSorterSelectionValue _ -> parameterValueType.InitialSorterSelection
         | InitialPoolSelectionValue _ -> parameterValueType.InitialPoolSelection
+        | DistinctSorterHashesValue _ -> parameterValueType.DistinctSorterHashes
+        | ToroidalModeValue _ -> parameterValueType.ToroidalMode
     let typeFor (value: Type) =
         if value = typeof<string> then parameterValueType.Text
         elif value = typeof<int> then parameterValueType.Integer
@@ -75,6 +81,8 @@ module ParameterValue =
         elif value = typeof<sorterSuccessFraction> then parameterValueType.SorterSuccessFraction
         elif value = typeof<initialSorterSelection> then parameterValueType.InitialSorterSelection
         elif value = typeof<initialPoolSelection> then parameterValueType.InitialPoolSelection
+        elif value = typeof<distinctSorterHashes> then parameterValueType.DistinctSorterHashes
+        elif value = typeof<toroidalMode> then parameterValueType.ToroidalMode
         else invalidArg "value" $"Unsupported parameter type: {value.Name}."
     let label = function
         | parameterValueType.Text -> "Text"
@@ -92,8 +100,12 @@ module ParameterValue =
         | parameterValueType.SorterSuccessFraction -> "Sorter success fraction"
         | parameterValueType.InitialSorterSelection -> "Initial sorter selection"
         | parameterValueType.InitialPoolSelection -> "Initial pool selection"
+        | parameterValueType.DistinctSorterHashes -> "Distinct sorter hashes"
+        | parameterValueType.ToroidalMode -> "Toroidal mode"
         | _ -> "Unknown type"
     let choices = function
+        | parameterValueType.DistinctSorterHashes -> DistinctSorterHashes.all |> List.map DistinctSorterHashes.toString |> List.toArray
+        | parameterValueType.ToroidalMode -> ToroidalMode.all |> List.map ToroidalMode.toString |> List.toArray
         | parameterValueType.SorterSuccessFraction -> SorterSuccessFraction.all |> List.map SorterSuccessFraction.toString |> List.toArray
         | _ -> [||]
 
@@ -113,6 +125,8 @@ module ParameterValue =
         | parameterValueType.SorterSuccessFraction -> "Choose 50%, 90%, or 99% of generated networks sorting every input. The stage budget is provisional; custom weights and inactive entries can change the actual success rate."
         | parameterValueType.InitialSorterSelection -> "Choose Random with an RNG and a nonnegative seed, or Best with a scoring measure and duplicate policy."
         | parameterValueType.InitialPoolSelection -> "Choose Random with an RNG and seed, or Best with a scoring measure and Mean or BestMember aggregation. Entire pools are selected."
+        | parameterValueType.DistinctSorterHashes -> "Choose Local for unique hashes within each pool, Global for unique hashes across all pools, or None to allow duplicates."
+        | parameterValueType.ToroidalMode -> "Choose Standard for periodic migration, Scan for cyclic directions, or Diffuse for seeded random directions."
         | _ -> "Choose a supported parameter type."
 
     /// Validate the typed value without formatting or reparsing it.
@@ -125,6 +139,8 @@ module ParameterValue =
         | InitialSorterSelectionValue value -> InitialSorterSelection.validate value
         | InitialPoolSelectionValue value -> InitialPoolSelection.validate value
         | SorterSuccessFractionValue value when isNull (box value) -> nullArg "value"
+        | DistinctSorterHashesValue value when isNull (box value) -> nullArg "value"
+        | ToroidalModeValue value when isNull (box value) -> nullArg "value"
         | TextValue text when isNull text -> invalidArg "value" (hint parameterValueType.Text)
         | FloatingValue number when not (Double.IsFinite number) -> invalidArg "value" (hint parameterValueType.Floating)
         | SorterLibIdValue id ->
@@ -159,6 +175,8 @@ module ParameterValue =
             | parameterValueType.SorterSuccessFraction -> SorterSuccessFractionValue (unbox<sorterSuccessFraction> boxed)
             | parameterValueType.InitialSorterSelection -> InitialSorterSelectionValue (unbox<initialSorterSelection> boxed)
             | parameterValueType.InitialPoolSelection -> InitialPoolSelectionValue (unbox<initialPoolSelection> boxed)
+            | parameterValueType.DistinctSorterHashes -> DistinctSorterHashesValue (unbox<distinctSorterHashes> boxed)
+            | parameterValueType.ToroidalMode -> ToroidalModeValue (unbox<toroidalMode> boxed)
             | _ -> invalidArg "value" "Unsupported parameter type."
         validate result
         result
@@ -182,6 +200,8 @@ module ParameterValue =
             | SorterSuccessFractionValue value -> box value
             | InitialSorterSelectionValue value -> box value
             | InitialPoolSelectionValue value -> box value
+            | DistinctSorterHashesValue value -> box value
+            | ToroidalModeValue value -> box value
         // Payload-bearing F# cases have generated CLR subclasses; their declared
         // parameter type is the union rather than the individual case class.
         let storedType = match value with
@@ -217,6 +237,8 @@ module ParameterValue =
             | parameterValueType.SorterSuccessFraction -> catalog SorterSuccessFraction.fromString SorterSuccessFractionValue text
             | parameterValueType.InitialSorterSelection -> catalog InitialSorterSelection.fromString InitialSorterSelectionValue text
             | parameterValueType.InitialPoolSelection -> catalog InitialPoolSelection.fromString InitialPoolSelectionValue text
+            | parameterValueType.DistinctSorterHashes -> catalog DistinctSorterHashes.fromString DistinctSorterHashesValue text
+            | parameterValueType.ToroidalMode -> catalog ToroidalMode.fromString ToroidalModeValue text
             | _ -> None
     let format = function
         | TextValue value -> value
@@ -234,6 +256,8 @@ module ParameterValue =
         | SorterSuccessFractionValue value -> SorterSuccessFraction.toString value
         | InitialSorterSelectionValue value -> InitialSorterSelection.toString value
         | InitialPoolSelectionValue value -> InitialPoolSelection.toString value
+        | DistinctSorterHashesValue value -> DistinctSorterHashes.toString value
+        | ToroidalModeValue value -> ToroidalMode.toString value
     let validationError kind text =
         if tryParse kind text |> Option.isSome then "" else hint kind
     let parse kind text =

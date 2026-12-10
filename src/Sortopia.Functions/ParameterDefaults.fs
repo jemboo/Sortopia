@@ -39,6 +39,7 @@ module internal ParameterDefaults =
                 | "StageLength" -> Some "1"
                 | "SorterSuccessFraction" -> Some "99%"
                 | "SorterCount" -> Some "100"
+                | "InitialSorterCount" -> Some "32"
                 | "Repl" | "InitialPoolSeed" | "GridDiffusionSeed" -> Some "0"
                 | "InitialSorterSelection" | "InitialPoolSelection" -> Some "Random(rng=SplitMix64, seed=0)"
                 | "SortableDataFormat" -> Some "Bools"
@@ -47,6 +48,7 @@ module internal ParameterDefaults =
                 | "CollectSortableTests" -> Some "false"
                 | "MigrationInterval" | "DwellTime" -> Some "10"
                 | "MigrationCount" -> Some "1"
+                | "ToroidalMode" -> Some "Standard"
                 | "SorterPoolLatticeWidth" | "SorterPoolLatticeHeight" -> Some "2"
                 | "MergeSuffixType" -> Some "NoSuffix"
                 | _ ->

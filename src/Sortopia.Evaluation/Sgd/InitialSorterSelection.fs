@@ -12,6 +12,7 @@ open Sortopia.Evaluation
 type initialSorterSelection =
     | Random of RngType: rngType * Seed: int
     | Best of EvalMeasure: sorterEvalMeasure * DistinctSorterHashes: bool
+    | InOrder
 
 /// Shared source selection for input generators and evolution. Random selection
 /// does not evaluate candidates; Best returns evaluations for reuse by evolution.
@@ -21,6 +22,7 @@ module InitialSorterSelection =
     let validate selection =
         if isNull (box selection) then nullArg "selection"
         match selection with
+        | initialSorterSelection.InOrder -> ()
         | initialSorterSelection.Random (rng, seed) ->
             if isNull (box rng) then nullArg "rng"
             if seed < 0 then invalidArg "seed" "Seed must be a nonnegative 32-bit integer."
@@ -36,6 +38,7 @@ module InitialSorterSelection =
     let toString selection =
         validate selection
         match selection with
+        | initialSorterSelection.InOrder -> "InOrder"
         | initialSorterSelection.Random (rng, seed) -> $"Random(rng={RngType.toString rng}, seed={seed.ToString(CultureInfo.InvariantCulture)})"
         | initialSorterSelection.Best (measure, distinct) -> $"Best(distinct={string distinct |> _.ToLowerInvariant()}, measure={SorterEvalMeasure.toCompactString measure})"
 
@@ -44,7 +47,8 @@ module InitialSorterSelection =
         let random = Regex.Match(text.Trim(), @"^Random\(\s*rng\s*=\s*(LCG|Net|SplitMix64)\s*,\s*seed\s*=\s*([0-9]+)\s*\)$", RegexOptions.CultureInvariant)
         let best = Regex.Match(text.Trim(), @"^Best\(\s*distinct\s*=\s*(true|false)\s*,\s*measure\s*=\s*(.+)\)$", RegexOptions.CultureInvariant)
         let parsed =
-            if random.Success then
+            if text.Trim() = "InOrder" then initialSorterSelection.InOrder
+            elif random.Success then
                 match Int32.TryParse(random.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture) with
                 | true, seed -> initialSorterSelection.Random (RngType.fromString random.Groups[1].Value, seed)
                 | _ -> invalidArg "selection" "Seed must be a nonnegative 32-bit integer."
@@ -52,7 +56,7 @@ module InitialSorterSelection =
                 match SorterEvalMeasure.fromCompactStringOpt (best.Groups[2].Value.Trim()) with
                 | Some measure -> initialSorterSelection.Best (measure, Boolean.Parse best.Groups[1].Value)
                 | None -> invalidArg "selection" "Enter a valid scoring measure for Best selection."
-            else invalidArg "selection" "Choose Random with an RNG and seed, or Best with a scoring measure and duplicate policy."
+            else invalidArg "selection" "Choose InOrder, Random with an RNG and seed, or Best with a scoring measure and duplicate policy."
         validate parsed
         parsed
 
@@ -69,13 +73,15 @@ module InitialSorterSelection =
         validate selection
         selection
 
-    let select selection count (models: sorterModelSet) evaluate =
+    let private selectCore upTo selection count (models: sorterModelSet) evaluate =
         validate selection
         if count < 1 then invalidArg "InitialSorterModelCount" "Must be positive."
         let allModels = models.SorterModels
-        if allModels.Length < count then
+        if not upTo && allModels.Length < count then
             invalidArg "models" $"Selection needs {count} starting models; the source contains {allModels.Length}."
+        let count = min count allModels.Length
         match selection with
+        | initialSorterSelection.InOrder -> allModels |> Array.take count, None
         | initialSorterSelection.Random (kind, seed) ->
             // Partial Fisher-Yates with unbiased bounded draws; the source returns
             // a copy in canonical order, independent of insertion order.
@@ -103,7 +109,13 @@ module InitialSorterSelection =
                          |> Array.filter (fun (_, evaluation) -> Set.contains (SorterEval.getSorterId evaluation) eligible)
                          |> Array.sortBy (fun (model, evaluation) -> float (score evaluation), SorterModel.getId model)
             let ranked = if distinctHashes then ranked |> Array.distinctBy (snd >> SorterEval.getSequenceHash) else ranked
-            if ranked.Length < count then
+            if not upTo && ranked.Length < count then
                 invalidArg "models" $"Best selection needs {count} eligible models; only {ranked.Length} remain after the evaluation and duplicate filters."
-            let selected, evaluations = ranked |> Array.take count |> Array.unzip
+            let selected, evaluations = ranked |> Array.take (min count ranked.Length) |> Array.unzip
             selected, Some evaluations
+
+    /// Select an exact population; insufficient eligible models remain an error.
+    let select selection count models evaluate = selectCore false selection count models evaluate
+
+    /// Select at most count eligible models, without repeating any model.
+    let selectUpTo selection count models evaluate = selectCore true selection count models evaluate

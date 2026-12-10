@@ -1,6 +1,7 @@
 namespace Sortopia.Evaluation.Sgd
 
 open System
+open System.Collections.Generic
 open System.Threading.Tasks
 open System.Runtime.Intrinsics
 open FSharp.UMX
@@ -24,7 +25,7 @@ type standardSgdSettings = {
     AdjustCeLengthFrequency: int<adjustCeLengthFrequency>
     SortedFractionForSizeCutoff: float
     PrioritizeNewMutants: bool<prioritizeNewMutants>
-    DistinctSorterHashes: bool
+    DistinctSorterHashes: distinctSorterHashes
     SelectionMeasure: sorterEvalMeasure
     TrackGenealogy: bool
 }
@@ -46,6 +47,7 @@ module StandardSgd =
     type private evolutionMode = Independent | Migrating of toroidalMigrationSettings | Scanning of toroidalScanSettings | Diffusing of toroidalDiffuseSettings
 
     let private validatePopulationSettings allowEmptyPools settings =
+        if isNull (box settings.DistinctSorterHashes) then invalidArg "settings" "DistinctSorterHashes must be Local, Global, or None."
         if settings.PoolCount < 1<sorterPoolCount> || settings.SortersPerPool < 1<sorterCount> || settings.ChildrenPerParent < 1<sorterCount> then
             invalidArg "settings" "Pool count, sorters per pool, and children per parent must be positive."
         if int settings.InitialSorterModelCount < (if allowEmptyPools then 0 else int settings.PoolCount)
@@ -67,59 +69,141 @@ module StandardSgd =
     let validateSettings settings = validatePopulationSettings false settings
 
     let private identity values = GuidUtils.guidFromObjs values
-    let private score settings (memberValue: sorterPoolMember) =
-        SorterEvalFunctions.getFunctionForMeasure settings.SelectionMeasure memberValue.Evaluation |> float
+    [<Struct>]
+    type private rankedMember = {
+        Member: sorterPoolMember
+        Score: float
+        Recovery: int
+        Cursor: int
+        Position: int
+    }
+
+    let private compareOldest (left: sorterPoolMember) (right: sorterPoolMember) =
+        let birthday = compare left.Birthday right.Birthday
+        if birthday <> 0 then birthday else compare left.Id right.Id
+
+    let private survivorOrder = Comparer<rankedMember>.Create(fun left right ->
+        let recovery = compare left.Recovery right.Recovery
+        if recovery <> 0 then recovery else
+        let score = compare left.Score right.Score
+        if score <> 0 then score else
+        let cursor = compare left.Cursor right.Cursor
+        if cursor <> 0 then cursor else
+        let id = compare left.Member.Id right.Member.Id
+        if id <> 0 then id else
+        // Valid pools have unique member IDs. Position also gives the scratch
+        // sort a deterministic final key without depending on sort stability.
+        compare left.Position right.Position)
+
+    let private scoreOrder = Comparer<rankedMember>.Create(fun left right ->
+        let score = compare left.Score right.Score
+        if score <> 0 then score else
+        let id = compare left.Member.Id right.Member.Id
+        if id <> 0 then id else compare left.Position right.Position)
+
+    let private memberIdOrder = Comparer<sorterPoolMember>.Create(fun left right -> compare left.Id right.Id)
+
+    let private bestMembers count settings transform (members: sorterPoolMember array) =
+        if count <= 0 || members.Length = 0 then [||] else
+        let evaluate = SorterEvalFunctions.getFunctionForMeasure settings.SelectionMeasure
+        let ranked = members |> Array.mapi (fun position memberValue ->
+            { Member = memberValue; Score = float (evaluate memberValue.Evaluation); Recovery = 0; Cursor = 0; Position = position })
+        Array.Sort(ranked, scoreOrder)
+        Array.init (min count ranked.Length) (fun index -> transform ranked[index].Member)
 
     /// GeneSort retains the oldest representative of a duplicate network before ranking survivors.
     let private prunePool allowEmpty settings (pool: sorterPool) =
-        let eligible =
-            if %(SorterEvalFunctions.getFilterUnsortedFlag settings.SelectionMeasure) then
-                // Adaptive RawCeLength is an inclusive last-CE index. The general
-                // getIsShortEnough helper instead expects an exclusive length bound.
-                pool.Members |> Array.filter (fun m ->
-                    SorterEval.getIsSorted m.Evaluation
-                    && SorterEval.getLastCeIndex m.Evaluation <= pool.RawCeLength)
-            else pool.Members
-        let recovering = Array.isEmpty eligible
-        let candidates = (if recovering then pool.Members else eligible) |> Array.sortBy (fun m -> m.Birthday, m.Id)
-        let candidates = if settings.DistinctSorterHashes then candidates |> Array.distinctBy (fun m -> SorterEval.getSequenceHash m.Evaluation) else candidates
-        let members = candidates |> Array.sortBy (fun m ->
-            let recoveryRank = if recovering then int (SorterEval.getUnsortedCount m.Evaluation) else 0
-            let cursor = if %settings.PrioritizeNewMutants then m.MutationIndex else -m.MutationIndex
-            recoveryRank, score settings m, cursor, m.Id) |> Array.truncate (int settings.SortersPerPool)
+        let filter = %(SorterEvalFunctions.getFilterUnsortedFlag settings.SelectionMeasure)
+        let eligible (m: sorterPoolMember) =
+            not filter || (SorterEval.getIsSorted m.Evaluation && SorterEval.getLastCeIndex m.Evaluation <= pool.RawCeLength)
+        let recovering = not (pool.Members |> Array.exists eligible)
+        let distinct = settings.DistinctSorterHashes <> distinctSorterHashes.None
+        let evaluate = SorterEvalFunctions.getFunctionForMeasure settings.SelectionMeasure
+        let candidates = Array.zeroCreate<rankedMember> pool.Members.Length
+        // Tiny pools avoid allocating a hash table. Larger pools retain linear
+        // expected lookup cost, with one slot per surviving hash.
+        let slots = if distinct && pool.Members.Length > 16 then Dictionary<int<sequenceHash>, int>() else null
+        let mutable count = 0
+        for position = 0 to pool.Members.Length - 1 do
+            let memberValue = pool.Members[position]
+            if recovering || eligible memberValue then
+                let hash = SorterEval.getSequenceHash memberValue.Evaluation
+                let mutable slot = -1
+                if distinct then
+                    if not (isNull slots) then
+                        match slots.TryGetValue hash with true, index -> slot <- index | _ -> ()
+                    else
+                        let mutable index = 0
+                        while index < count && slot < 0 do
+                            if SorterEval.getSequenceHash candidates[index].Member.Evaluation = hash then slot <- index
+                            index <- index + 1
+                if slot < 0 || compareOldest memberValue candidates[slot].Member < 0 then
+                    if slot < 0 then
+                        slot <- count
+                        count <- count + 1
+                        if not (isNull slots) then slots.Add(hash, slot)
+                    candidates[slot] <- {
+                        Member = memberValue; Score = float (evaluate memberValue.Evaluation)
+                        Recovery = if recovering then int (SorterEval.getUnsortedCount memberValue.Evaluation) else 0
+                        Cursor = if %settings.PrioritizeNewMutants then int memberValue.MutationIndex else -int memberValue.MutationIndex
+                        Position = position }
+        Array.Sort(candidates, 0, count, survivorOrder)
+        let members = Array.init (min count (int settings.SortersPerPool)) (fun index -> candidates[index].Member)
         if not allowEmpty && Array.isEmpty members then invalidOp "SGD cannot continue with an empty pool."
         { pool with Members = members }
 
     let prune settings pool = prunePool false settings pool
 
-    /// Extend the local oldest-representative rule across the surviving grid.
+    /// Extend the local oldest-representative rule across the surviving population.
     /// Pool IDs break ties between copies of the same member. Two linear passes
     /// retain only one index per hash, without keeping a grid's worth of mutants.
-    let private distinctAcrossPools (token: System.Threading.CancellationToken) (pools: sorterPool array) =
-        let winners = System.Collections.Generic.Dictionary<_, struct (int * sorterPoolMember)>()
-        pools |> Array.iteri (fun poolIndex pool ->
-            for memberValue in pool.Members do
-                token.ThrowIfCancellationRequested()
-                let hash = SorterEval.getSequenceHash memberValue.Evaluation
-                match winners.TryGetValue hash with
-                | true, struct (previousPool, previous) when
-                    (previous.Birthday, previous.Id, pools[previousPool].Id) <= (memberValue.Birthday, memberValue.Id, pool.Id) -> ()
-                | _ -> winners[hash] <- struct (poolIndex, memberValue))
-        pools |> Array.mapi (fun poolIndex pool ->
-            token.ThrowIfCancellationRequested()
-            let members = pool.Members |> Array.filter (fun memberValue ->
-                let struct (winnerPool, winner) = winners[SorterEval.getSequenceHash memberValue.Evaluation]
-                winnerPool = poolIndex && winner.Id = memberValue.Id)
-            { pool with Members = members })
+    let private globalHashFilter (token: System.Threading.CancellationToken) (capacity: int) =
+        // A run owns this scratch dictionary; parallel pool workers never use it.
+        // Reuse its storage, but clear member references before returning a snapshot.
+        let winners = Dictionary<int<sequenceHash>, struct (int * sorterPoolMember)>(capacity)
+        fun (pools: sorterPool array) ->
+            try
+                pools |> Array.iteri (fun poolIndex pool ->
+                    for memberValue in pool.Members do
+                        token.ThrowIfCancellationRequested()
+                        let hash = SorterEval.getSequenceHash memberValue.Evaluation
+                        let keepPrevious =
+                            match winners.TryGetValue hash with
+                            | true, struct (previousPool, previous) ->
+                                let order = compareOldest previous memberValue
+                                order < 0 || (order = 0 && pools[previousPool].Id <= pool.Id)
+                            | _ -> false
+                        if not keepPrevious then winners[hash] <- struct (poolIndex, memberValue))
+                pools |> Array.mapi (fun poolIndex pool ->
+                    token.ThrowIfCancellationRequested()
+                    let isWinner (memberValue: sorterPoolMember) =
+                        let struct (winnerPool, winner) = winners[SorterEval.getSequenceHash memberValue.Evaluation]
+                        winnerPool = poolIndex && winner.Id = memberValue.Id
+                    if pool.Members |> Array.forall isWinner then pool
+                    else { pool with Members = pool.Members |> Array.filter isWinner })
+            finally winners.Clear()
+
+    let private distinctSeeds token settings pools =
+        match settings.DistinctSorterHashes with
+        | distinctSorterHashes.None -> pools
+        | distinctSorterHashes.Global -> globalHashFilter token (pools |> Array.sumBy (fun pool -> pool.Members.Length)) pools
+        // Preserve the legacy per-pool policy: initial selection owns the seeds;
+        // Local hash filtering begins with the first survivor selection.
+        | distinctSorterHashes.Local -> pools
 
     let adjustCeLength sortedFractionForSizeCutoff (pool: sorterPool) =
-        let sorted = pool.Members |> Array.filter (fun m -> SorterEval.getIsSorted m.Evaluation)
-                                |> Array.sortBy (fun m -> SorterEval.getLastCeIndex m.Evaluation)
-        if Array.isEmpty sorted then pool
+        let lengths = Array.zeroCreate<int<ceIndex>> pool.Members.Length
+        let mutable count = 0
+        for memberValue in pool.Members do
+            if SorterEval.getIsSorted memberValue.Evaluation then
+                lengths[count] <- SorterEval.getLastCeIndex memberValue.Evaluation
+                count <- count + 1
+        if count = 0 then pool
         else
-            let index = max 0 (min (sorted.Length - 1) (int (Math.Ceiling(float sorted.Length * sortedFractionForSizeCutoff)) - 1))
+            Array.Sort(lengths, 0, count)
+            let index = max 0 (min (count - 1) (int (Math.Ceiling(float count * sortedFractionForSizeCutoff)) - 1))
             // Preserve GeneSort's raw cutoff convention (last CE index, not used CE count).
-            let cutoff = SorterEval.getLastCeIndex sorted[index].Evaluation |> max 0<ceIndex>
+            let cutoff = lengths[index] |> max 0<ceIndex>
             { pool with RawCeLength = cutoff
                         Members = pool.Members |> Array.filter (fun m -> SorterEval.getLastCeIndex m.Evaluation <= cutoff) }
 
@@ -212,7 +296,7 @@ module StandardSgd =
           RawCeLength = rawCeLength; Seeds = seeds }
 
     let private evolve mode (snapshotGenerations: Set<int<generation>>) (observe: sorterPoolSet -> unit) (options: ParallelOptions) settings mutator (snapshot: sorterPoolSet) tests =
-        validatePopulationSettings snapshot.Lattice.IsSome settings
+        validatePopulationSettings true settings
         let migration = match mode with Migrating value -> Some value | _ -> None
         let scan = match mode with Scanning value -> Some value | _ -> None
         let diffuse = match mode with Diffusing value -> Some value | _ -> None
@@ -233,7 +317,10 @@ module StandardSgd =
             | _ -> None
         if snapshot.Generation > settings.Generations || snapshot.TestsId <> SortableTests.getId tests
            || snapshot.Pools.Length <> int settings.PoolCount
-           || (snapshot.Generation = 0<generation> && (snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length)) <> int settings.InitialSorterModelCount)
+           || (snapshot.Generation = 0<generation> &&
+               (let count = snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length)
+                count > int settings.InitialSorterModelCount
+                || (settings.DistinctSorterHashes = distinctSorterHashes.None && count <> int settings.InitialSorterModelCount)))
            || snapshot.Pools |> Array.exists (fun pool -> pool.Members.Length > int settings.SortersPerPool
                                                          || pool.Members |> Array.exists (fun memberValue -> memberValue.MutationMod <> settings.MutationMod)) then
             invalidArg "snapshot" "The checkpoint does not match this run's target, tests or pool settings."
@@ -249,8 +336,27 @@ module StandardSgd =
             | _ -> ()
         let testsId = snapshot.TestsId
         let lattice = snapshot.Lattice
-        let prune = prunePool lattice.IsSome settings
-        let distinct = if settings.DistinctSorterHashes && lattice.IsSome then distinctAcrossPools options.CancellationToken else id
+        let prune = prunePool true settings
+        let distinct =
+            if settings.DistinctSorterHashes = distinctSorterHashes.Global then
+                globalHashFilter options.CancellationToken (snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length))
+            else id
+        let mapPools transform (source: sorterPool array) =
+            let maximum = if options.MaxDegreeOfParallelism > 0 then options.MaxDegreeOfParallelism else Environment.ProcessorCount
+            // A few large standard pools can use more workers inside evaluation.
+            // Scan/diffuse retain their existing destination-pool scheduling.
+            let acrossPools = neighborBreeding || (populationGenealogy && source.Length >= maximum)
+            if acrossPools && source.Length > 1 then
+                // One lease for the synchronous pool phase. Inner mutation and
+                // evaluation use one worker, with no nested budget acquisition.
+                EvaluationScheduling.run source.Length options (fun leased ->
+                    let workers = if leased.MaxDegreeOfParallelism > 0 then leased.MaxDegreeOfParallelism else Environment.ProcessorCount
+                    let poolOptions = ParallelOptions(MaxDegreeOfParallelism = min source.Length workers,
+                                                      CancellationToken = leased.CancellationToken, TaskScheduler = leased.TaskScheduler)
+                    let sequential = ParallelOptions(MaxDegreeOfParallelism = 1,
+                                                     CancellationToken = leased.CancellationToken, TaskScheduler = leased.TaskScheduler)
+                    EvaluationParallel.mapIndexed poolOptions (transform sequential) source)
+            else source |> Array.mapi (transform options)
         let startGeneration = snapshot.Generation
         let evaluationTests = prepareTests options.CancellationToken tests
         let startTracking generation pools =
@@ -302,7 +408,8 @@ module StandardSgd =
             let evolvePool (options: ParallelOptions) destination (pool: sorterPool) =
                 options.CancellationToken.ThrowIfCancellationRequested()
                 let breedingPool = if neighborBreeding then previousPools[incomingIndices[destination]] else pool
-                let parents = breedingPool.Members |> Array.sortBy _.Id
+                let parents = Array.copy breedingPool.Members
+                Array.Sort(parents, memberIdOrder)
                 let childMembers = Array.zeroCreate (parents.Length * int settings.ChildrenPerParent)
                 for offset in 0 .. evaluationBatchSize .. childMembers.Length - 1 do
                     options.CancellationToken.ThrowIfCancellationRequested()
@@ -327,8 +434,8 @@ module StandardSgd =
                 // Residents compete with incoming children. Every resident also
                 // breeds toward the chosen neighbor, so advance its cursor even when its children
                 // compete elsewhere. Child evaluations use the receiving cutoff.
-                let parentCandidates = pool.Members |> Array.sortBy (fun m -> score settings m, m.Id) |> Array.truncate parentCandidateCount
-                                               |> Array.map (fun m -> { m with MutationIndex = m.MutationIndex + UMX.tag (int settings.ChildrenPerParent) })
+                let parentCandidates = pool.Members |> bestMembers parentCandidateCount settings
+                                            (fun m -> { m with MutationIndex = m.MutationIndex + UMX.tag (int settings.ChildrenPerParent) })
                 let parentCandidates =
                     if adjust then
                         reevaluateRetained options evaluationTests pool.RawCeLength parentCandidates
@@ -352,20 +459,7 @@ module StandardSgd =
                                     History = SorterPoolHistory.extend (parent.MutationIndex + UMX.tag (index % int settings.ChildrenPerParent)) child.Birthday parent.History }
                         | _ -> ()
                 selected
-            pools <-
-                if neighborBreeding && previousPools.Length > 1 then
-                    // Lease once for the entire synchronous pool phase. Inner
-                    // mutation/evaluation uses ordinary single-worker options:
-                    // no nested parallel loops or additional CPU-budget leases.
-                    EvaluationScheduling.run previousPools.Length options (fun leased ->
-                        let workers = if leased.MaxDegreeOfParallelism > 0 then leased.MaxDegreeOfParallelism else Environment.ProcessorCount
-                        let poolOptions = ParallelOptions(MaxDegreeOfParallelism = min previousPools.Length workers,
-                                                          CancellationToken = leased.CancellationToken, TaskScheduler = leased.TaskScheduler)
-                        let sequential = ParallelOptions(MaxDegreeOfParallelism = 1,
-                                                         CancellationToken = leased.CancellationToken, TaskScheduler = leased.TaskScheduler)
-                        EvaluationParallel.mapIndexed poolOptions (evolvePool sequential) previousPools)
-                else
-                    previousPools |> Array.mapi (evolvePool options)
+            pools <- mapPools evolvePool previousPools
             // Join every destination before global selection or observation.
             pools <- distinct pools
             match migration, neighbors with
@@ -373,16 +467,16 @@ module StandardSgd =
                 // All exports come from the same completed local generation. No
                 // migrant can travel more than one edge during this exchange.
                 let exports = pools |> Array.map (fun pool ->
-                    pool.Members |> Array.sortBy (fun m -> score settings m, m.Id) |> Array.truncate (int migration.Count))
-                pools <- pools |> Array.mapi (fun destination pool ->
-                    options.CancellationToken.ThrowIfCancellationRequested()
+                    pool.Members |> bestMembers (int migration.Count) settings id)
+                pools <- pools |> mapPools (fun poolOptions destination pool ->
+                    poolOptions.CancellationToken.ThrowIfCancellationRequested()
                     if neighbors[destination].Length = 0 then pool else
                     let incoming = neighbors[destination] |> Array.collect (fun source -> exports[source])
                     let candidates = Array.append pool.Members incoming |> Array.distinctBy _.Id
                     // The receiving pool owns the CE limit. Refresh evaluations
                     // where necessary before comparing local and incoming models.
                     let selected =
-                        { pool with Members = reevaluateRetained options evaluationTests pool.RawCeLength candidates }
+                        { pool with Members = reevaluateRetained poolOptions evaluationTests pool.RawCeLength candidates }
                         |> prune
                     selected) |> distinct
             | _ -> ()
@@ -444,11 +538,15 @@ module StandardSgd =
                 | initialSorterSelection.Random (rngType.Smx, seed) -> identity [box "Sortopia.StandardSgd/pool/v2"; box initial.SourceId; box seed; box poolIndex] |> UMX.tag
                 | initialSorterSelection.Random _ -> identity [box "Sortopia.StandardSgd/random-pool/v3"; box initial.SourceId; box (InitialSorterSelection.toString settings.InitialSorterSelection); box poolIndex] |> UMX.tag
                 | initialSorterSelection.Best _ -> identity [box "Sortopia.StandardSgd/best-pool/v1"; box initial.SourceId; box initial.TestsId; box initial.Configuration; box poolIndex] |> UMX.tag
+                | initialSorterSelection.InOrder -> identity [box "Sortopia.StandardSgd/ordered-pool/v1"; box initial.SourceId; box initial.TestsId; box initial.Configuration; box poolIndex] |> UMX.tag
             let members = seeds |> Array.map (fun (model, evaluation) -> {
                 Id = identity [box poolId; box (SorterModel.getId model)] |> UMX.tag<sorterPoolMemberId>
                 Model = model; MutationIndex = 0<mutationIndex>; MutationMod = settings.MutationMod; Birthday = 0<generation>; ParentId = None; Evaluation = evaluation; History = SorterPoolHistory.empty })
-            { Id = poolId; RawCeLength = initial.RawCeLength; Members = members; Genealogy = None }
-            |> (if settings.TrackGenealogy then SorterPoolGenealogy.start 0<generation> (SortableTests.getId tests) mutator settings.MutationMod else id))
+            { Id = poolId; RawCeLength = initial.RawCeLength; Members = members; Genealogy = None })
+        let pools =
+            pools |> distinctSeeds options.CancellationToken settings
+            |> Array.map (if settings.TrackGenealogy then SorterPoolGenealogy.start 0<generation> (SortableTests.getId tests) mutator settings.MutationMod else id)
+        let settings = { settings with InitialSorterModelCount = pools |> Array.sumBy (fun pool -> pool.Members.Length) |> UMX.tag }
         evolve Independent snapshotGenerations observe options settings mutator { Generation = 0<generation>; TestsId = SortableTests.getId tests; Pools = pools; Lattice = None } tests
 
     let runObservedPrepared observe options settings mutator initial tests =
@@ -461,13 +559,13 @@ module StandardSgd =
         options.CancellationToken.ThrowIfCancellationRequested()
         if source.TestsId <> SortableTests.getId tests then invalidArg "tests" "Pool-seeded evolution requires the source snapshot's exact SortableTests."
         let settings = { settings with InitialSorterModelCount = source.Pools |> Array.sumBy (fun pool -> pool.Members.Length) |> UMX.tag }
-        validatePopulationSettings source.Lattice.IsSome settings
+        validatePopulationSettings true settings
         let pools = source.Pools |> Array.map (fun pool ->
             if pool.Members.Length > int settings.SortersPerPool then invalidArg "SorterCountPerPool" "Capacity must accommodate every member of each selected source pool."
             let members = pool.Members |> Array.map (fun memberValue ->
                 { memberValue with Birthday = 0<generation>; ParentId = None; History = SorterPoolHistory.empty; MutationMod = settings.MutationMod })
             { pool with Members = members; Genealogy = None })
-        let pools = if settings.DistinctSorterHashes && source.Lattice.IsSome then distinctAcrossPools options.CancellationToken pools else pools
+        let pools = distinctSeeds options.CancellationToken settings pools
         let settings = { settings with InitialSorterModelCount = pools |> Array.sumBy (fun pool -> pool.Members.Length) |> UMX.tag }
         let initial = { source with Generation = 0<generation>; Pools = pools }
         // Anchor after removing duplicate seeds, so generation-zero fingerprints

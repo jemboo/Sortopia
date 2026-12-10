@@ -22,7 +22,7 @@ public sealed partial class PreparedExecutionTests
         var (world, consumer) = SgdWorkspace(msrs: msrs, sgd: new(2, 1, FSharpOption<int>.Some(1)),
             resultsSpans: [new() { keyName = "InitialSorterModelCount", values = ["1"] },
                 new() { keyName = "InitialSorterSelection", values = [SelectionText(selection, measure: "CeLen(fUnsorted=false, fRefl=false)", distinct: false)] },
-                new() { keyName = "DistinctSorterHashes", values = ["false"] }]);
+                new() { keyName = "DistinctSorterHashes", values = ["None"] }]);
         Completed(Prepare(world, consumer).Execution);
         var folder = Isolate(Path.Combine(Root, new WorkspaceDocumentIndex(world).FindProject(consumer.Definition.id).RelativeFolder));
         var path = Assert.Single(Directory.GetFiles(Path.Combine(folder, "runParameters"), "*.msgpack"));

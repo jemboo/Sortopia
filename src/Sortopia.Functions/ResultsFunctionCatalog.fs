@@ -7,6 +7,7 @@ open Sortopia.Runs
 module ResultsFunctionCatalog =
     let functions : Map<string<resultsFunctionName>, functionDefinition<resultsFunction>> =
         Map.ofList [
+            ResultsFunctionNames.toroidalSorterPools, ToroidalPoolFunctions.toroidal
             ResultsFunctionNames.toroidal2dSorterPools, ToroidalPoolFunctions.toroidal2d
             ResultsFunctionNames.selectedToroidal2dSorterPools, ToroidalPoolFunctions.selectedToroidal2d
             ResultsFunctionNames.mergeSortableTests, ResultsFunctions.mergeSortableTests
@@ -22,6 +23,8 @@ module ResultsFunctionCatalog =
             ResultsFunctionNames.toroidalScanMsrsSimpleSgd, SgdFunctions.toroidalScanMsrsSimple
             ResultsFunctionNames.toroidalDiffuseMsuf4SimpleSgd, SgdFunctions.toroidalDiffuseMsuf4Simple
             ResultsFunctionNames.toroidalDiffuseMsrsSimpleSgd, SgdFunctions.toroidalDiffuseMsrsSimple
+            ResultsFunctionNames.toroidalMsuf4SimpleSgd, SgdFunctions.toroidalMsuf4Simple
+            ResultsFunctionNames.toroidalMsrsSimpleSgd, SgdFunctions.toroidalMsrsSimple
             ResultsFunctionNames.standardSortableTests, ResultsFunctions.standardSortableTests
             yield! ModelGenerationCatalog.results () |> List.map (fun (name, definition) -> UMX.tag name, definition)
             ResultsFunctionNames.mutantEval, ResultsFunctions.evaluateMutants

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><GenerateDocumentationFile>false</GenerateDocumentationFile></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="ProfileMsuf4Toroidal.fs" />
+    <ProjectReference Include="../src/Sortopia.FileDb/Sortopia.FileDb.fsproj" />
+    <ProjectReference Include="ProfileMsuf4Support/ProfileMsuf4Support.csproj" />
+  </ItemGroup>
+</Project>

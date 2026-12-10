@@ -34,6 +34,9 @@ public sealed class QueryMetadataTests : IDisposable
     [InlineData(parameterValueType.Unsigned64, "18446744073709551615")]
     [InlineData(parameterValueType.Floating, "0.35")]
     [InlineData(parameterValueType.Boolean, "true")]
+    [InlineData(parameterValueType.ToroidalMode, "Standard")]
+    [InlineData(parameterValueType.ToroidalMode, "Scan")]
+    [InlineData(parameterValueType.ToroidalMode, "Diffuse")]
     [InlineData(parameterValueType.Guid, "c245f2b9-f8f6-420b-8494-b5379a4ca41d")]
     [InlineData(parameterValueType.SorterLibId, "SorterLibId(channelCount=16, Variant=VariantB)")]
     [InlineData(parameterValueType.PrefixLibId, "PrefixLibId(channelCount=16, stageLength=1, Variant=Prefix1)")]
@@ -42,6 +45,9 @@ public sealed class QueryMetadataTests : IDisposable
     [InlineData(parameterValueType.Seed6Weights, "1,1,1,1,1,1,1")]
     [InlineData(parameterValueType.UnfoldingWeights, "1,2,3;3,2,1")]
     [InlineData(parameterValueType.SorterSuccessFraction, "99%")]
+    [InlineData(parameterValueType.DistinctSorterHashes, "Local")]
+    [InlineData(parameterValueType.DistinctSorterHashes, "Global")]
+    [InlineData(parameterValueType.DistinctSorterHashes, "None")]
     [InlineData(parameterValueType.InitialSorterSelection, "Random(rng=LCG, seed=42)")]
     [InlineData(parameterValueType.InitialSorterSelection, "Best(distinct=true, measure=CeStUc(stW=1.5, ucW=100, fRefl=false))")]
     public void Reads_exact_typed_query_values_without_decoding_payloads(parameterValueType type, string text)
@@ -60,6 +66,22 @@ public sealed class QueryMetadataTests : IDisposable
     {
         var key = Key(); var store = Write(key);
         Assert.Empty(store.ReadQueryParameters(key.Reference, Token));
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    public void Historical_boolean_hash_queries_preserve_their_type_and_identity(string text)
+    {
+        var binding = ParameterBinding.fromText("DistinctSorterHashes", parameterValueType.Boolean, text);
+        var key = Key(binding); var store = Write(key);
+        var saved = Assert.Single(store.ReadQueryParameters(key.Reference, Token));
+        Assert.Equal(binding, saved);
+        var recreated = DataKey.create(key.Reference.ProjectId, "Setup", true, "copy", "1", key.Reference.DataType,
+            ListModule.Singleton("DistinctSorterHashes"), parameterSet.fromBindings([saved]), []);
+        Assert.Equal(key.QueryBytes, recreated.QueryBytes);
+        Assert.Equal(key.Id, recreated.Id);
+        Assert.Null(parameterSet.fromBindings([saved]).TryFind(ParamKeys.distinctSorterHashesKey));
     }
 
     [Theory]

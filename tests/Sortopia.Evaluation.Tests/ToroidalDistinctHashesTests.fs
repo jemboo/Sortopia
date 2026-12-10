@@ -43,7 +43,7 @@ module ToroidalDistinctHashesTests =
         PoolCount = UMX.tag value.Pools.Length; SortersPerPool = 1<sorterCount>; InitialSorterModelCount = UMX.tag value.Pools.Length
         ParentSorterFraction = 0.0; ChildrenPerParent = 1<sorterCount>; InitialSorterSelection = InitialSorterSelection.defaultValue
         Generations = generations; MutationMod = 0<mutationMod>; AdjustCeLengthFrequency = 1000<adjustCeLengthFrequency>
-        SortedFractionForSizeCutoff = 1.0; PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = distinct
+        SortedFractionForSizeCutoff = 1.0; PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = (if distinct then distinctSorterHashes.Global else distinctSorterHashes.None)
         SelectionMeasure = sorterEvalMeasure.UnsortedCount (unsortedCountMeasure.create false); TrackGenealogy = track }
     let private scan = { DwellTime = 2<generation> }
     let private migration = { Interval = 1<generation>; Count = 1<sorterCount> }
@@ -59,6 +59,60 @@ module ToroidalDistinctHashesTests =
         let hashes = value.Pools |> Array.collect _.Members |> Array.map (fun m -> SorterEval.getSequenceHash m.Evaluation)
         Assert.Equal(hashes.Length, (Array.distinct hashes).Length)
         SorterPoolSet.validate value |> ignore
+
+    [<Theory>]
+    [<InlineData("independent")>]
+    [<InlineData("migration")>]
+    [<InlineData("scan")>]
+    [<InlineData("diffuse")>]
+    let ``all pool evolution modes honor every hash scope and replay empty pools`` mode =
+        let value = duplicates ()
+        let pools = value.Pools |> Array.mapi (fun index pool ->
+            { pool with Members = [|pool.Members[0]; { pool.Members[0] with Id = UMX.tag (guid (500 + index)) }|] })
+        let value = { value with Pools = pools }
+        let value = if mode = "independent" then SorterPoolSet.withoutLattice value else value
+        let diffuse = { RngType = rngType.Smx; GridDiffusionSeed = UMX.tag 42 }
+        let boundaries = set [0<generation>; 2<generation>; 4<generation>]
+        let start, resume =
+            match mode with
+            | "migration" -> StandardSgd.runObservedMigratingPoolsWithSnapshots migration, StandardSgd.resumeObservedMigratingWithSnapshots migration
+            | "scan" -> StandardSgd.runObservedScanningPoolsWithSnapshots scan, StandardSgd.resumeObservedScanningWithSnapshots scan
+            | "diffuse" -> StandardSgd.runObservedDiffusingPoolsWithSnapshots diffuse, StandardSgd.resumeObservedDiffusingWithSnapshots diffuse
+            | _ -> StandardSgd.runObservedPoolsWithSnapshots, StandardSgd.resumeObservedWithSnapshots
+        for scope in DistinctSorterHashes.all do
+            let configuration = { settings value 4<generation> false true with
+                                    DistinctSorterHashes = scope; SortersPerPool = 3<sorterCount>
+                                    InitialSorterModelCount = 8<sorterCount>; ParentSorterFraction = 1.0; ChildrenPerParent = 2<sorterCount> }
+            let snapshots = ResizeArray<sorterPoolSet>()
+            let final = start boundaries snapshots.Add options configuration mutator value tests
+            for current in snapshots do
+                match scope with
+                | distinctSorterHashes.Global ->
+                    assertDistinct current
+                    Assert.Single(current.Pools |> Array.collect _.Members) |> ignore
+                | distinctSorterHashes.Local -> Assert.All(current.Pools, fun pool -> Assert.Equal((if current.Generation = 0<generation> then 2 else 1), pool.Members.Length))
+                | distinctSorterHashes.None -> Assert.All(current.Pools, fun pool -> Assert.Equal((if current.Generation = 0<generation> then 2 else 3), pool.Members.Length))
+                Assert.Equal(current, restore current)
+                let summary = { TestsId = current.TestsId; Lattice = current.Lattice; Rows = EvolutionReports.summarize configuration.SelectionMeasure current }
+                Assert.Equal(summary, summary |> SorterPoolSummarySetCodec.encode |> SorterPoolSummarySetCodec.decode)
+                Assert.Equal(final, resume boundaries ignore options configuration mutator (restore current) tests)
+            Assert.All(value.Pools, fun pool -> Assert.Equal(2, pool.Members.Length))
+
+    [<Fact>]
+    let ``model seeded evolution applies each scope without changing prepared seeds`` () =
+        let value = duplicates ()
+        let models = value.Pools |> Array.collect _.Members |> Array.map _.Model
+        let models = sorterModelSet.create (UMX.tag (guid 2000)) models 10<ceLength>
+        let configuration = { settings value 2<generation> false true with PoolCount = 2<sorterPoolCount>; SortersPerPool = 2<sorterCount>; ParentSorterFraction = 1.0 }
+        let prepared = StandardSgd.prepareInitialPopulation options configuration models tests
+        for scope in DistinctSorterHashes.all do
+            let configuration = { configuration with DistinctSorterHashes = scope }
+            let snapshots = ResizeArray<sorterPoolSet>()
+            let final = StandardSgd.runObservedPreparedWithSnapshots Set.empty snapshots.Add options configuration mutator prepared tests
+            for current in snapshots do
+                Assert.Equal((match scope with distinctSorterHashes.None -> 4 | distinctSorterHashes.Local -> (if current.Generation = 0<generation> then 4 else 2) | distinctSorterHashes.Global -> 1),
+                             current.Pools |> Array.sumBy (fun pool -> pool.Members.Length))
+                Assert.Equal(final, StandardSgd.resumeObservedWithSnapshots Set.empty ignore options configuration mutator (restore current) tests)
 
     [<Theory>]
     [<InlineData(false)>]
@@ -77,18 +131,17 @@ module ToroidalDistinctHashesTests =
         Assert.Equal(result, restore result)
         let reordered = run scanning Set.empty ignore configuration { value with Pools = Array.rev value.Pools }
         Assert.Equal<sorterPool>(result.Pools, Array.rev reordered.Pools)
-        let unrestricted = run scanning Set.empty ignore { configuration with DistinctSorterHashes = false } value
+        let unrestricted = run scanning Set.empty ignore { configuration with DistinctSorterHashes = distinctSorterHashes.None } value
         Assert.Equal(4, unrestricted.Pools |> Array.sumBy (fun p -> p.Members.Length))
 
     [<Fact>]
-    let ``unmapped populations retain the per-pool distinct policy`` () =
+    let ``local uniqueness permits equal hashes in different unmapped pools`` () =
         let value = duplicates () |> SorterPoolSet.withoutLattice
-        let result = StandardSgd.runObservedPoolsWithSnapshots Set.empty ignore options (settings value 1<generation> true false) mutator value tests
+        let configuration = { settings value 1<generation> true false with DistinctSorterHashes = distinctSorterHashes.Local }
+        let result = StandardSgd.runObservedPoolsWithSnapshots Set.empty ignore options configuration mutator value tests
         Assert.All(result.Pools, fun pool -> Assert.Single pool.Members |> ignore)
         let hashes = result.Pools |> Array.collect _.Members |> Array.map (fun m -> SorterEval.getSequenceHash m.Evaluation) |> Array.distinct
         Assert.Single hashes |> ignore
-        let invalid = { value with Pools = value.Pools |> Array.map (fun p -> { p with Members = [||] }) }
-        Assert.Throws<ArgumentException>(fun () -> SorterPoolSet.validate invalid |> ignore) |> ignore
 
     [<Theory>]
     [<InlineData(false, false)>]

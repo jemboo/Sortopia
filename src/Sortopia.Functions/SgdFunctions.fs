@@ -14,16 +14,25 @@ open FunctionParameters
 
 module SgdFunctions =
     type private modelFamily = Msuf4 | Msrs
-    type private populationSource = ModelSource | SelectedPoolSource | ToroidalPoolSource | ToroidalScanSource | ToroidalDiffuseSource
+    type private populationSource = ModelSource | SelectedPoolSource | ToroidalPoolSource | ToroidalScanSource | ToroidalDiffuseSource | UnifiedToroidalSource
+
+    let private resolveSource source parameters =
+        match source with
+        | UnifiedToroidalSource ->
+            match required ParamKeys.toroidalModeKey parameters with
+            | toroidalMode.Standard -> ToroidalPoolSource
+            | toroidalMode.Scan -> ToroidalScanSource
+            | toroidalMode.Diffuse -> ToroidalDiffuseSource
+        | _ -> source
 
     let private usesLattice = function ToroidalPoolSource | ToroidalScanSource | ToroidalDiffuseSource -> true | _ -> false
 
     let private familyName = function Msuf4 -> "MSUF4" | Msrs -> "MSRS"
 
-    let private latticeDistinctDescription =
-        " On a lattice, DistinctSorterHashes=true retains one survivor per evaluated sorter hash across the entire grid, including migrant copies. " +
-        "Keep the oldest birthday, then lowest member ID, then lowest pool ID. Apply this at generation zero and after survivor selection and migration. " +
-        "Pools may become empty; their positions and CE limits remain, and incoming mutants or migrants can refill them."
+    let private distinctDescription =
+        " DistinctSorterHashes=Local retains one representative per evaluated sorter hash within each pool; Global retains one across all pools, including migrant copies; None allows duplicates (default). " +
+        "Keep the oldest birthday, then lowest member ID, then lowest pool ID. Apply hash filtering after survivor selection and migration. Global also filters generation-zero seeds; Local preserves initial selection as in legacy per-pool SGD. " +
+        "Global may empty pools; pool identities, positions and CE limits remain. Interacting pools can refill from incoming mutants or migrants; independent empty pools remain empty."
 
     let private accepts family = function
         | sorterModel.Simple (simpleSorterModel.Msuf4 _) -> family = Msuf4
@@ -132,6 +141,7 @@ module SgdFunctions =
         | _ -> prepare ()
 
     let private prepare family sourceMode (host: runHost) =
+        let sourceMode = resolveSource sourceMode host.Parameters
         let fromPools = sourceMode <> ModelSource
         let configuration = readSettings fromPools host
         let sourceReference = if fromPools then inputReference host poolType else host.Database.Find modelsType
@@ -171,6 +181,7 @@ module SgdFunctions =
         |> sorterModelMutator.Simple
 
     let private evolve family sourceMode (host: runHost) (sampler: EvolutionSampler) (plan: evolutionSamplingPlan) =
+        let sourceMode = resolveSource sourceMode host.Parameters
         let fromPools = sourceMode <> ModelSource
         let migration = if sourceMode = ToroidalPoolSource then
                             Some { Interval = required ParamKeys.migrationIntervalKey host.Parameters |> UMX.tag; Count = required ParamKeys.migrationCountKey host.Parameters |> UMX.tag }
@@ -248,18 +259,18 @@ module SgdFunctions =
             "SnapshotInterval and SnapshotCount are run properties: the target is their product, with generation zero saved separately."
             "SnapshotInterval is fixed after parameter generation; increase SnapshotCount to continue from the latest complete checkpoint."
             "Temp snapshot controls the interval of replaceable resume checkpoints, including pending pool summaries; its default is 10 generations."
-            "Pool summaries use an independent schedule." ])
+            "Pool summaries use an independent schedule."; distinctDescription ])
 
     // Persisted contract versions participate in output identities.
     let standardMsuf4Simple =
-        definition Msuf4 "16" SgdParameterContract.requiredParameters SgdParameterContract.support
+        definition Msuf4 "17" SgdParameterContract.requiredParameters SgdParameterContract.support
 
     let standardMsrsSimple =
-        definition Msrs "10" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
+        definition Msrs "11" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
 
     let private poolDefinition family parameters support =
         let parameters = SgdParameterContract.poolParameters parameters
-        FunctionDefinition.results "1" parameters
+        FunctionDefinition.results "2" parameters
             [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
             (SgdParameterContract.poolSupport support) (execute family SelectedPoolSource)
         |> fun definition -> { definition with Prepare = prepare family SelectedPoolSource; SupportsEvolutionReporting = true }
@@ -268,14 +279,14 @@ module SgdFunctions =
             "Use the exact source SortableTests. Preserve member models, evaluations, mutation cursors and each pool's comparator cutoff. SorterCountPerPool must accommodate every selected member. " +
             "Generation and birthdays start at zero, parent links and genealogy are rebased, and this run's mutation settings apply. " +
             "The frozen setup dependency identifies the source snapshot; pool and starting member IDs identify their source counterparts. " +
-            "Snapshots, summaries, temporary checkpoints and extensions use this run's own generation count." + latticeDistinctDescription)
+            "Snapshots, summaries, temporary checkpoints and extensions use this run's own generation count." + distinctDescription)
 
     let fromPoolsMsuf4Simple = poolDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
     let fromPoolsMsrsSimple = poolDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
 
     let private migrationDefinition family parameters support =
         let parameters = SgdParameterContract.migrationParameters parameters
-        FunctionDefinition.results "2" parameters
+        FunctionDefinition.results "3" parameters
             [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
             (SgdParameterContract.migrationSupport support) (execute family ToroidalPoolSource)
         |> fun definition -> { definition with Prepare = prepare family ToroidalPoolSource; SupportsEvolutionReporting = true }
@@ -283,14 +294,14 @@ module SgdFunctions =
             "SorterPoolCount must match the entire source and SorterCountPerPool must accommodate its members. " +
             "Every MigrationInterval completed generations (default 10), synchronously copy up to MigrationCount best members (default 1) to each occupied one-step axis neighbor, including wraparound. " +
             "Rank exports by SorterEvalMeasure with member-ID ties; reevaluate candidates at each destination's CE limit and apply normal survivor selection. Empty sites and self-neighbors are skipped; duplicate member identities are merged. " +
-            "MigrationCount zero disables exchange. Copies retain their model, identity, mutation cursor and ancestry." + latticeDistinctDescription)
+            "MigrationCount zero disables exchange. Copies retain their model, identity, mutation cursor and ancestry." + distinctDescription)
 
     let toroidalStandardMsuf4Simple = migrationDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
     let toroidalStandardMsrsSimple = migrationDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
 
     let private scanDefinition family parameters support =
         let parameters = SgdParameterContract.scanParameters parameters
-        FunctionDefinition.results "1" parameters
+        FunctionDefinition.results "2" parameters
             [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
             (SgdParameterContract.scanSupport support) (execute family ToroidalScanSource)
         |> fun definition -> { definition with Prepare = prepare family ToroidalScanSource; SupportsEvolutionReporting = true }
@@ -301,14 +312,14 @@ module SgdFunctions =
             "The receiving pool's ParentSorterFraction admits its existing members; incoming children are evaluated at its CE limit before normal cutoff adjustment and survivor selection. " +
             "Singleton axes send children to the same pool. Pool positions and identities stay fixed. " +
             "Generation zero begins a new scan; checkpoints and extensions preserve the scan phase. Cross-pool genealogy and ordinary snapshots, summaries and heat maps are supported. " +
-            "Scan destinations run in parallel within the shared CPU budget. Each worker processes one pool's bounded mutation/evaluation batches sequentially; all workers finish before global survivor selection. Only the active axis's neighbor indices are retained." + latticeDistinctDescription)
+            "Scan destinations run in parallel within the shared CPU budget. Each worker processes one pool's bounded mutation/evaluation batches sequentially; all workers finish before global survivor selection. Directional neighbor indices are prepared once per run." + distinctDescription)
 
     let toroidalScanMsuf4Simple = scanDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
     let toroidalScanMsrsSimple = scanDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
 
     let private diffuseDefinition family parameters support =
         let parameters = SgdParameterContract.diffuseParameters parameters
-        FunctionDefinition.results "1" parameters
+        FunctionDefinition.results "2" parameters
             [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
             (SgdParameterContract.diffuseSupport support) (execute family ToroidalDiffuseSource)
         |> fun definition -> { definition with Prepare = prepare family ToroidalDiffuseSource; SupportsEvolutionReporting = true }
@@ -318,7 +329,22 @@ module SgdFunctions =
             "Every starting member breeds mutants which compete at the chosen neighbor, with wraparound and synchronous updates. " +
             "The receiving pool's ParentSorterFraction admits its existing members; incoming children use its CE limit before normal cutoff adjustment and survivor selection. Singleton axes send children to the same pool. " +
             "Grid randomness is independent of mutation randomness. Directions derive from the seed and completed generation count; checkpoints and extensions preserve the sequence without replaying RNG state. " +
-            "Pool-level parallelism, CPU budgets, cross-pool genealogy, snapshots, summaries and heat maps work as for toroidal scan. Pool identities and positions stay fixed." + latticeDistinctDescription)
+            "Pool-level parallelism, CPU budgets, cross-pool genealogy, snapshots, summaries and heat maps work as for toroidal scan. Pool identities and positions stay fixed." + distinctDescription)
 
     let toroidalDiffuseMsuf4Simple = diffuseDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
     let toroidalDiffuseMsrsSimple = diffuseDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
+
+    let private toroidalDefinition family parameters support =
+        let parameters = SgdParameterContract.toroidalParameters parameters
+        FunctionDefinition.results "1" parameters
+            [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
+            (SgdParameterContract.toroidalSupport support) (execute family UnifiedToroidalSource)
+        |> fun definition -> { definition with Prepare = prepare family UnifiedToroidalSource; SupportsEvolutionReporting = true }
+        |> FunctionDefinition.describe ($"Evolve the entire toroidal pool set using Simple {familyName family} models and the exact source SortableTests. " +
+            "ToroidalMode is Standard (default), Scan, or Diffuse. Standard uses periodic best-member migration controlled by MigrationInterval and MigrationCount, and supports sparse lattices in any supported dimension. " +
+            "Scan requires a full lattice and uses DwellTime generations per axis. Diffuse requires a full 2D lattice and uses RngType and GridDiffusionSeed to choose a shared direction each generation. " +
+            "All modes use the same capacity, selection, cutoff, mutation, genealogy, snapshot and summary controls as their original toroidal functions. Mode-specific settings apply only to that mode; all settings remain stored. " +
+            "Checkpoints and extensions retain their original mode and direction phase. Changing mode creates a separate run. Existing toroidal-standard, toroidal-scan and toroidal-diffuse functions remain available for saved configurations." + distinctDescription)
+
+    let toroidalMsuf4Simple = toroidalDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
+    let toroidalMsrsSimple = toroidalDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport

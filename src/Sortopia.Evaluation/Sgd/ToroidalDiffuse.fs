@@ -31,5 +31,7 @@ module ToroidalDiffuse =
 
     let prepareIncoming (token: CancellationToken) (value: sorterPoolSet) =
         match value.Lattice with
-        | Some lattice when lattice.Dimension = 2<latticeDimension> -> ToroidalGrid.prepareIncoming token value
+        | Some lattice when lattice.Dimension = 2<latticeDimension> ->
+            let incoming = ToroidalGrid.prepareIncoming token value
+            fun axis step -> incoming axis step |> Array.copy
         | _ -> invalidArg "source" "Toroidal diffusion requires a fully occupied two-dimensional lattice."

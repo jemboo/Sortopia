@@ -14,7 +14,7 @@ namespace Sortopia.FileDb.Tests;
 
 public sealed partial class PreparedExecutionTests
 {
-    private (string Folder, string Path) ToroidalBranch(bool msrs, bool scan, bool diffuse = false)
+    private (string Folder, string Path) ToroidalBranch(bool msrs, bool scan, bool diffuse = false, bool unified = false)
     {
         var (world, original) = SgdWorkspace(msrs: msrs, sourceCount: 8);
         var originalRun = original.ResolvedRuns()[0];
@@ -38,7 +38,7 @@ public sealed partial class PreparedExecutionTests
             new(testsType, testsProject.Definition.id, ["PrefixLibId"])], [
             ParameterBinding.create(ParamKeys.sorterPoolLatticeWidthKey, 2), ParameterBinding.create(ParamKeys.sorterPoolLatticeHeightKey, 2),
             Bind("PrefixLibId", prefix, parameterValueType.PrefixLibId)]);
-        var name = diffuse
+        var name = unified ? (msrs ? ResultsFunctionNames.toroidalMsrsSimpleSgd : ResultsFunctionNames.toroidalMsuf4SimpleSgd) : diffuse
             ? (msrs ? ResultsFunctionNames.toroidalDiffuseMsrsSimpleSgd : ResultsFunctionNames.toroidalDiffuseMsuf4SimpleSgd)
             : scan
             ? (msrs ? ResultsFunctionNames.toroidalScanMsrsSimpleSgd : ResultsFunctionNames.toroidalScanMsuf4SimpleSgd)
@@ -47,11 +47,19 @@ public sealed partial class PreparedExecutionTests
                 && (!msrs || binding.KeyName != "SeedModificationRate"))
             .Select(binding => binding.KeyName switch {
                 "SorterPoolCount" => ParameterBinding.create(ParamKeys.sorterPoolCountKey, 4),
+                "DistinctSorterHashes" => ParameterBinding.create(ParamKeys.distinctSorterHashesKey, distinctSorterHashes.Global),
                 "ParentSorterFraction" => ParameterBinding.create(ParamKeys.parentSorterFractionKey, 0.0),
                 _ => binding })
             .Concat(diffuse ? [ParameterBinding.create(ParamKeys.gridDiffusionSeedKey, 31)]
                 : scan ? [ParameterBinding.create(ParamKeys.dwellTimeKey, 2)]
                 : new[] { ParameterBinding.create(ParamKeys.migrationIntervalKey, 1), ParameterBinding.create(ParamKeys.migrationCountKey, 1) }).ToArray();
+        if (unified)
+        {
+            var definition = ResultsFunctionCatalog.require(name);
+            defaults = [..defaults, ..definition.ParameterSupport.Defaults.Invoke(new([], [], definition.RequiredParameters))
+                .Where(binding => !defaults.Any(existing => existing.KeyName == binding.KeyName) && binding.KeyName != "ToroidalMode"),
+                ParameterBinding.create(ParamKeys.toroidalModeKey, diffuse ? toroidalMode.Diffuse : scan ? toroidalMode.Scan : toroidalMode.Standard)];
+        }
         var consumer = Project("Migration", new("Migration", Results(name, defaults), FSharpOption<setupConfig>.Some(setup)));
         var run = RunDto.fromDomain(consumer.ResolvedRuns()[0]);
         run.sgd = FSharpOption<sgdRunConfig>.Some(new(2, 2, FSharpOption<int>.Some(1)));
@@ -70,9 +78,9 @@ public sealed partial class PreparedExecutionTests
     public void Toroidal_migration_branches_resume_extend_and_reconstruct_lineage(bool msrs)
         => CheckToroidalBranch(msrs, scan: false);
 
-    private void CheckToroidalBranch(bool msrs, bool scan, bool diffuse = false)
+    private void CheckToroidalBranch(bool msrs, bool scan, bool diffuse = false, bool unified = false)
     {
-        var branch = ToroidalBranch(msrs, scan, diffuse);
+        var branch = ToroidalBranch(msrs, scan, diffuse, unified);
         var folder = Isolate(branch.Folder);
         var path = Path.Combine(folder, "runParameters", Path.GetFileName(branch.Path));
         var item = RunParameterFiles.loadFile(path);
@@ -136,7 +144,7 @@ public sealed partial class PreparedExecutionTests
     {
         var name = msrs ? ResultsFunctionNames.toroidalStandardMsrsSimpleSgd : ResultsFunctionNames.toroidalStandardMsuf4SimpleSgd;
         var definition = ResultsFunctionCatalog.require(name);
-        Assert.Equal("2", definition.Version);
+        Assert.Equal("3", definition.Version);
         Assert.True(definition.SupportsEvolutionReporting);
         Assert.DoesNotContain(definition.RequiredParameters, key => key.Name is "InitialPoolSelection" or "InitialSorterSelection" or "InitialSorterModelCount");
         var defaults = definition.ParameterSupport.Defaults.Invoke(new([], [], definition.RequiredParameters));

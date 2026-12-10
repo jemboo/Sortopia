@@ -23,6 +23,21 @@ public sealed class InitialSorterSelectionEditorTests
         () => parameterValueType.InitialSorterSelection, key: () => "InitialSorterSelection", canEdit: () => editable);
 
     [Fact]
+    public void InOrder_can_be_selected_and_reopened_without_random_or_measure_fields()
+    {
+        var value = Value();
+        value.Selection.Mode = "InOrder";
+        Assert.Equal("InOrder", value.Text);
+        Assert.Empty(value.Error);
+        var reopened = Value(value.Text);
+        Assert.Equal("InOrder", reopened.Selection.Mode);
+        Assert.False(reopened.Selection.IsRandom);
+        Assert.False(reopened.Selection.IsBest);
+        var pools = new WorkspaceTypedValue(Random, () => parameterValueType.InitialPoolSelection, key: () => "InitialPoolSelection");
+        Assert.DoesNotContain("InOrder", pools.Selection.Modes);
+    }
+
+    [Fact]
     public void Pool_selection_editor_round_trips_modes_aggregation_and_invalid_drafts()
     {
         WorkspaceTypedValue Pool(string text) => new(text, () => parameterValueType.InitialPoolSelection, key: () => "InitialPoolSelection");
@@ -48,6 +63,7 @@ public sealed class InitialSorterSelectionEditorTests
     }
 
     [Theory]
+    [InlineData("InOrder")]
     [InlineData("Random(rng=SplitMix64, seed=2147483647)")]
     [InlineData("Random(rng=LCG, seed=42)")]
     [InlineData("Random(rng=Net, seed=7)")]

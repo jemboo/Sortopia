@@ -152,21 +152,15 @@ module internal PoolSourceFile =
         let count = reader.ReadArrayHeaderAsync(token).GetAwaiter().GetResult()
         if count < 1 then invalidOp "A pool snapshot needs pools."
         let ids = HashSet<Guid>()
-        let mutable hasEmptyPools = false
         use content = IncrementalHash.CreateHash(HashAlgorithmName.SHA256)
         content.AppendData(MessagePackSetup.serialize (generation, identity, count))
         let validatePool () =
             token.ThrowIfCancellationRequested()
             let dto = nextValue<sorterPoolDto> reader token
             if isNull (box dto) || not (ids.Add dto.Id) then invalidOp "Invalid or duplicate pool identity."
-            let empty = not (isNull dto.Members) && dto.Members.Length = 0
-            hasEmptyPools <- hasEmptyPools || empty
             if shouldRead dto.Id then
-                // Placement follows the pools on the wire. Validate an empty pool
-                // using a temporary singleton placement, then require and validate
-                // the real lattice below. The temporary placement is never stored.
-                let placement = if empty && version >= 5 then Some { Dimension = 1; Lengths = [|1|]; Positions = [|{ PoolId = dto.Id; Coordinates = [|0|] }|] } else None
-                let value = SorterPoolSetDto.toDomain { Version = version; Generation = generation; TestsId = identity; Pools = [|dto|]; Lattice = placement }
+                // Global hash selection may empty pools, with or without a lattice.
+                let value = SorterPoolSetDto.toDomain { Version = version; Generation = generation; TestsId = identity; Pools = [|dto|]; Lattice = None }
                 if channelCount |> Option.exists (fun width -> value.Pools[0].Members |> Array.exists (fun memberValue -> int (SorterModel.getChannelCount memberValue.Model) <> width)) then
                     invalidArg "source" "Source pool members and tests must have matching channel counts."
                 visit value.Pools[0]
@@ -181,7 +175,6 @@ module internal PoolSourceFile =
         let lattice =
             SorterPoolLatticeDto.fromSnapshot version latticeDto
             |> Option.map (SorterPoolLattice.validate (ids |> Seq.map UMX.tag))
-        if hasEmptyPools && lattice.IsNone then invalidOp "Only mapped lattice pools may be empty."
         if normalize then
             lattice |> Option.iter (fun value -> content.AppendData(MessagePackSetup.serialize (SorterPoolLatticeDto.fromDomain value)))
         // Version 6 carried an obsolete sixth field; consume it without retaining it.

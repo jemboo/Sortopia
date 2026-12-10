@@ -371,7 +371,7 @@ public sealed class WorkspaceEditingTests : IDisposable
         {
             page.Selected = node;
             foreach (var command in new[] { page.AddModuleCommand, page.AddBranchModuleCommand, page.AddProjectCommand,
-                page.AddRunCommand, page.AddExistingModuleCommand, page.AddExistingProjectCommand, page.CutCommand,
+                page.AddRunCommand, page.AddExistingModuleCommand, page.AddExistingProjectCommand, page.CutCommand, page.CopyCommand,
                 page.PasteCommand, page.RemoveCommand, page.CreateProjectVersionCommand, page.ResumeProjectEditingCommand,
                 page.GenerateRunParametersCommand, page.ExecutePageCommand })
                 Assert.False(command.CanExecute(null));

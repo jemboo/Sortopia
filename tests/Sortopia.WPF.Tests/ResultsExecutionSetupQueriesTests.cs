@@ -48,7 +48,7 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
                 ["InitialSorterSelection"] = "Random(rng=SplitMix64, seed=0)",
                 ["TrackGenealogy"] = "true",
                 ["SorterChildCount"] = "1", ["MutationMod"] = "0", ["AdjustCeLengthFrequency"] = "2", ["SortedFractionForSizeCutoff"] = "0.99",
-                ["PrioritizeNewMutants"] = "true", ["DistinctSorterHashes"] = "true", ["RngType"] = "LCG", ["MutatorVariantKey"] = "V2",
+                ["PrioritizeNewMutants"] = "true", ["DistinctSorterHashes"] = "Local", ["RngType"] = "LCG", ["MutatorVariantKey"] = "V2",
                 ["SorterEvalMeasure"] = Sortopia.Evaluation.SorterEvalMeasure.toCompactString(Sortopia.Evaluation.SorterEvalMeasure.stageBiasedFilterUnsorted),
                 ["SeedModificationRate"] = "0.02", ["ModificationRate"] = "0.035", ["OrthoRate"] = "1", ["ParaRate"] = "1.15", ["SelfSymRate"] = "0.025" };
             foreach (var row in module.ResultsParameterDefaults) row.Value.Text = values[row.Key];

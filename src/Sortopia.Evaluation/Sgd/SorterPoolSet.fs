@@ -251,8 +251,8 @@ module SorterPoolSet =
         value.Lattice |> Option.iter (fun lattice ->
             SorterPoolLattice.validate (value.Pools |> Seq.map _.Id) lattice |> ignore)
         for pool in value.Pools do
-            if pool.RawCeLength < 0<ceIndex> || isNull pool.Members || (pool.Members.Length = 0 && value.Lattice.IsNone) then
-                invalidArg "value" "Invalid SGD pool. Only mapped lattice pools may be empty."
+            if pool.RawCeLength < 0<ceIndex> || isNull pool.Members then
+                invalidArg "value" "Invalid SGD pool."
             unique "member" (pool.Members |> Array.map (fun memberValue -> %memberValue.Id))
             for memberValue in pool.Members do
                 if memberValue.MutationIndex < 0<mutationIndex> || memberValue.Birthday < 0<generation> || memberValue.Birthday > value.Generation then

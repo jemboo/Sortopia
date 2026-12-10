@@ -81,7 +81,7 @@ module DataKey =
                 | SorterLibIdValue value -> (value :> IStableSerializable).WriteStableBytes writer
                 | PrefixLibIdValue value -> (value :> IStableSerializable).WriteStableBytes writer
                 | MergeLibIdValue value -> (value :> IStableSerializable).WriteStableBytes writer
-                | OpsWeightsValue _ | Seed6WeightsValue _ | UnfoldingWeightsValue _ | SorterSuccessFractionValue _ | InitialSorterSelectionValue _ | InitialPoolSelectionValue _ -> writer.Write binding.FormattedValue)
+                | OpsWeightsValue _ | Seed6WeightsValue _ | UnfoldingWeightsValue _ | SorterSuccessFractionValue _ | InitialSorterSelectionValue _ | InitialPoolSelectionValue _ | DistinctSorterHashesValue _ | ToroidalModeValue _ -> writer.Write binding.FormattedValue)
         let dependencies = inputs |> List.distinct |> List.sortBy (fun value -> value.ProjectId, value.Phase, value.QueryId, value.Id, value.DataType)
         let identity = encode (fun writer ->
             writer.Write query
@@ -138,7 +138,7 @@ module DataKey =
                                     let dimension = reader.ReadInt32() |> UMX.tag
                                     mergeLibId.create width dimension (reader.ReadString() |> SorterLibVariant.fromString) |> MergeLibIdValue
                                 | parameterValueType.OpsWeights | parameterValueType.Seed6Weights
-                                | parameterValueType.UnfoldingWeights | parameterValueType.SorterSuccessFraction | parameterValueType.InitialSorterSelection | parameterValueType.InitialPoolSelection ->
+                                | parameterValueType.UnfoldingWeights | parameterValueType.SorterSuccessFraction | parameterValueType.InitialSorterSelection | parameterValueType.InitialPoolSelection | parameterValueType.DistinctSorterHashes | parameterValueType.ToroidalMode ->
                                     reader.ReadString() |> ParameterValue.parse valueType
                                 | _ -> invalidOp "Unknown stored query parameter type."
                             yield ParameterBinding.fromValue name value ]

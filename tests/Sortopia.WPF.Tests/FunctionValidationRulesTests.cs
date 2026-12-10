@@ -76,7 +76,7 @@ public sealed class FunctionValidationRulesTests
         var combinations = 0;
         var cross = FuncConvert.FromFunc<FSharpList<parameterBinding>, FSharpFunc<FSharpList<parameterSpan>, string>>(_ =>
             FuncConvert.FromFunc<FSharpList<parameterSpan>, string>(_ => { combinations++; return "Combination rejected."; }));
-        var support = new functionParameterSupport(empty.Defaults, empty.Guidance, empty.Preview, MapModule.OfSeq(new[] { Tuple.Create("BatchWidth", rule) }), cross);
+        var support = new functionParameterSupport(empty.Defaults, empty.Guidance, empty.Preview, MapModule.OfSeq(new[] { Tuple.Create("BatchWidth", rule) }), cross, empty.IsActive);
 
         void Check<T>(functionDefinition<T> definition, Action<runHost> execute)
         {

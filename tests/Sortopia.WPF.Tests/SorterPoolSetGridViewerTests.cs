@@ -22,12 +22,32 @@ namespace Sortopia.WPF.Tests;
 public sealed partial class ToroidalLatticeTests
 {
     [Theory]
+    [InlineData("Standard", "Migration interval", "Dwell", "Diffusion seed")]
+    [InlineData("Scan", "Dwell", "Migration interval", "Diffusion seed")]
+    [InlineData("Diffuse", "Diffusion seed", "Migration interval", "Dwell")]
+    public void Unified_grid_header_shows_the_mode_and_its_applicable_controls(string mode, string included, string excluded1, string excluded2)
+    {
+        var parameters = new Dictionary<string, string> { ["ToroidalMode"] = mode, ["MigrationInterval"] = "10",
+            ["MigrationCount"] = "1", ["DwellTime"] = "10", ["GridDiffusionSeed"] = "0" };
+        var json = System.Text.Json.JsonSerializer.Serialize(new { FunctionName = "sorter-sgd.toroidal.msuf4.simple",
+            Parameters = parameters.Select(value => new { Key = value.Key, Value = value.Value }) });
+        var info = GridFileInfo.Read(Path.Combine(temporary.FullName, "runParameters", "test.msgpack"), new("Run parameters", "", json));
+        Assert.NotNull(info);
+        Assert.Contains("Mode " + mode, info.Parameters);
+        Assert.Contains(included, info.Parameters);
+        Assert.DoesNotContain(excluded1, info.Parameters);
+        Assert.DoesNotContain(excluded2, info.Parameters);
+    }
+
+    [Theory]
     [InlineData("sorter-sgd.toroidal-standard.msuf4.simple", true)]
     [InlineData("sorter-sgd.toroidal-standard.msrs.simple", true)]
     [InlineData("sorter-sgd.toroidal-scan.msuf4.simple", true)]
     [InlineData("sorter-sgd.toroidal-scan.msrs.simple", true)]
     [InlineData("sorter-sgd.toroidal-diffuse.msuf4.simple", true)]
     [InlineData("sorter-sgd.toroidal-diffuse.msrs.simple", true)]
+    [InlineData("sorter-sgd.toroidal.msuf4.simple", true)]
+    [InlineData("sorter-sgd.toroidal.msrs.simple", true)]
     [InlineData("sorter-sgd.standard.msuf4.simple", false)]
     public async Task Only_toroidal_summary_results_choose_the_grid_viewer(string function, bool grid)
     {

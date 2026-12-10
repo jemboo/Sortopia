@@ -147,6 +147,7 @@
                     <Button x:Name="AddExistingProjectButton" Content="Add project…" Command="{Binding AddExistingProjectCommand}"
                             ToolTip="Choose a project folder anywhere on disk. Saving copies it and all contents into the selected parent's projects container." />
                     <Button x:Name="CutEntityButton" Content="Cut" Command="{Binding CutCommand}" ToolTip="Cut the selected entity (Ctrl+X in the tree). Files move when saved." />
+                    <Button x:Name="CopyEntityButton" Content="Copy" Command="{Binding CopyCommand}" ToolTip="{Binding CopyHint}" />
                     <Button x:Name="PasteEntityButton" Content="Paste" Command="{Binding PasteCommand}" ToolTip="{Binding PasteHint}" ToolTipService.ShowOnDisabled="True" />
                     <Button Content="Cancel cut" Command="{Binding CancelCutCommand}"
                             Visibility="{Binding HasCutItem, Converter={StaticResource WorkspaceBoolVisibility}}" />
@@ -201,12 +202,14 @@
                           BorderBrush="{StaticResource Workspace.StrokeSubtle}" AutomationProperties.Name="Workspace hierarchy">
                     <TreeView.InputBindings>
                         <KeyBinding Key="X" Modifiers="Control" Command="{Binding CutCommand}" />
+                        <KeyBinding Key="C" Modifiers="Control" Command="{Binding CopyCommand}" />
                         <KeyBinding Key="V" Modifiers="Control" Command="{Binding PasteCommand}" />
                         <KeyBinding Key="Escape" Command="{Binding CancelCutCommand}" />
                     </TreeView.InputBindings>
                     <TreeView.ContextMenu>
                         <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                             <MenuItem Header="Cut" Command="{Binding CutCommand}" InputGestureText="Ctrl+X" />
+                            <MenuItem Header="Copy" Command="{Binding CopyCommand}" InputGestureText="Ctrl+C" />
                             <MenuItem Header="Paste" Command="{Binding PasteCommand}" InputGestureText="Ctrl+V" />
                             <MenuItem Header="Cancel cut" Command="{Binding CancelCutCommand}" InputGestureText="Esc" />
                         </ContextMenu>

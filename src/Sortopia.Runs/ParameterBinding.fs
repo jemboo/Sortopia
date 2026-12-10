@@ -17,9 +17,10 @@ module ParameterBinding =
         ParameterValue.validate value
         let kind = ParameterValue.valueType value
         match ParamKeys.tryFind name with
-        // Preserve historical text bindings and query identities. Current function
+        // Preserve historical text selections, Boolean hash policies and query identities. Current function
         // contracts require the typed DU before allowing execution.
-        | Some key when key.ValueType <> kind && not (name = ParamKeys.initialSorterSelectionKey.Name && kind = parameterValueType.Text) ->
+        | Some key when key.ValueType <> kind && not ((name = ParamKeys.initialSorterSelectionKey.Name && kind = parameterValueType.Text)
+                                                        || (name = ParamKeys.distinctSorterHashesKey.Name && kind = parameterValueType.Boolean)) ->
             invalidArg "value" $"Parameter '{name}' requires type {ParameterValue.label key.ValueType}."
         | _ -> ()
 

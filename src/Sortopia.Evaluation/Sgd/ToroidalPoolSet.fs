@@ -80,3 +80,22 @@ module ToroidalPoolSet =
         let sourceId = GuidUtils.guidFromObjs [box "Sortopia.ToroidalPoolSet/selection/v1"; box models.Id;
                                               box count; box (InitialSorterSelection.toString selection)]
         assemble options width height sourceId (SortableTests.getId tests) rawCeLength selected evaluations
+
+    /// Fill at most the lattice capacity, using each selected model once. Empty
+    /// sites are retained when fewer models than sites are selected.
+    let createToroidal (options: ParallelOptions) width height membersPerPool (initialCount: int<sorterCount>) selection (models: sorterModelSet) tests =
+        options.CancellationToken.ThrowIfCancellationRequested()
+        if initialCount < 1<sorterCount> then invalidArg "InitialSorterCount" "Must be positive."
+        let count = min initialCount (selectionCount width height membersPerPool)
+        let evaluationTests = prepareTests options models.SorterModels tests
+        let rawCeLength = int models.RawCeLength |> UMX.tag<ceIndex>
+        let evaluate = StandardSgd.evaluateModels options evaluationTests rawCeLength
+        let selected, evaluations = InitialSorterSelection.selectUpTo selection (int count) models evaluate
+        let evaluations = evaluations |> Option.defaultWith (fun () -> evaluate selected)
+        // Preserve the identities of both historical initializers for equivalent selections.
+        let sourceId =
+            match selection with
+            | initialSorterSelection.InOrder when selected.Length = models.Count -> UMX.untag models.Id
+            | _ -> GuidUtils.guidFromObjs [box "Sortopia.ToroidalPoolSet/selection/v1"; box models.Id;
+                                          box selected.Length; box (InitialSorterSelection.toString selection)]
+        assemble options width height sourceId (SortableTests.getId tests) rawCeLength selected evaluations

@@ -4,6 +4,7 @@ open FSharp.UMX
 open Sortopia.Runs
 
 module ResultsFunctionNames =
+    let toroidalSorterPools : string<resultsFunctionName> = UMX.tag "sorter-pool-set.toroidal"
     let toroidal2dSorterPools : string<resultsFunctionName> = UMX.tag "sorter-pool-set.toroidal-2d"
     let selectedToroidal2dSorterPools : string<resultsFunctionName> = UMX.tag "sorter-pool-set.toroidal-2d.selected"
     let mergeSortableTests : string<resultsFunctionName> = UMX.tag "sortable-tests.merge"
@@ -19,6 +20,8 @@ module ResultsFunctionNames =
     let toroidalScanMsrsSimpleSgd : string<resultsFunctionName> = UMX.tag "sorter-sgd.toroidal-scan.msrs.simple"
     let toroidalDiffuseMsuf4SimpleSgd : string<resultsFunctionName> = UMX.tag "sorter-sgd.toroidal-diffuse.msuf4.simple"
     let toroidalDiffuseMsrsSimpleSgd : string<resultsFunctionName> = UMX.tag "sorter-sgd.toroidal-diffuse.msrs.simple"
+    let toroidalMsuf4SimpleSgd : string<resultsFunctionName> = UMX.tag "sorter-sgd.toroidal.msuf4.simple"
+    let toroidalMsrsSimpleSgd : string<resultsFunctionName> = UMX.tag "sorter-sgd.toroidal.msrs.simple"
     let standardSortableTests : string<resultsFunctionName> = UMX.tag "sortable-tests.standard"
     let uniformMsceSimpleSorterModels : string<resultsFunctionName> = UMX.tag "sorter-model-set.uniform.msce.simple"
     let uniformMsceSimpleRSorterModels : string<resultsFunctionName> = UMX.tag "sorter-model-set.uniform.msce.simple-r"

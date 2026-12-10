@@ -16,7 +16,7 @@ public sealed class FunctionParameterEditorTests
         var rule = new parameterEditorRule(ListModule.OfArray(new[] { "1", "3" }), "Choose an allowed batch width.",
             FuncConvert.FromFunc<string, bool>(text => text is "1" or "3"));
         var custom = new functionParameterSupport(empty.Defaults, empty.Guidance, empty.Preview,
-            MapModule.OfSeq(new[] { Tuple.Create("BatchWidth", rule) }), empty.CombinationError);
+            MapModule.OfSeq(new[] { Tuple.Create("BatchWidth", rule) }), empty.CombinationError, empty.IsActive);
         var current = custom;
         var binding = new WorkspaceParameterBinding("BatchWidth", parameterValueType.Integer, "2", _ => { }, support: () => current);
         var span = new WorkspaceParameterSpan("BatchWidth", ["2"], _ => { }, _ => null,
@@ -123,7 +123,7 @@ public sealed class FunctionParameterEditorTests
     {
         var support = SgdFunctions.standardMsuf4Simple.ParameterSupport;
         var selection = new WorkspaceTypedValue("Random(rng=SplitMix64, seed=0)", () => parameterValueType.InitialSorterSelection, key: () => "InitialSorterSelection", support: () => support);
-        Assert.Equal(new[] { "Random", "Best" }, selection.Selection.Modes); Assert.Empty(selection.Error);
+        Assert.Equal(new[] { "Random", "Best", "InOrder" }, selection.Selection.Modes); Assert.Empty(selection.Error);
         Assert.Contains("initial selection only", selection.Hint);
         selection.Text = "unknown"; Assert.NotEmpty(selection.Error);
         selection.Selection.Mode = "Random"; selection.Selection.Seed = "-1";

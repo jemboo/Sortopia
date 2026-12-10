@@ -70,7 +70,7 @@ module internal SgdParameterContract =
             ParameterBinding.create ParamKeys.adjustCeLengthFrequencyKey 1
             ParameterBinding.create ParamKeys.sortedFractionForSizeCutoffKey 0.99
             ParameterBinding.create ParamKeys.prioritizeNewMutantsKey false
-            ParameterBinding.create ParamKeys.distinctSorterHashesKey false
+            ParameterBinding.create ParamKeys.distinctSorterHashesKey distinctSorterHashes.None
             ParameterBinding.create ParamKeys.trackGenealogyKey true
             ParameterBinding.create ParamKeys.initialSorterSelectionKey InitialSorterSelection.defaultValue
             ParameterBinding.create ParamKeys.sorterEvalMeasureKey (SorterEvalMeasure.toCompactString SorterEvalMeasure.stageBiasedFilterUnsorted)
@@ -83,8 +83,8 @@ module internal SgdParameterContract =
         |> ParameterDefaults.select context
 
     let private editorRules = Map.ofList [
-        ParameterRules.create ParamKeys.distinctSorterHashesKey ["True"; "False"]
-            "Retain the oldest representative of each evaluated sorter hash. On a toroidal lattice uniqueness spans the entire pool set, including migrant copies; pools may become empty and refill from neighbors. Without a lattice, uniqueness is per pool." (fun _ -> true)
+        ParameterRules.create ParamKeys.distinctSorterHashesKey ["Local"; "Global"; "None"]
+            "Local retains the oldest representative of each evaluated sorter hash within each pool; Global retains one across all pools, including migrant copies; None allows duplicates. Applies to survivor selection; Global also filters generation-zero seeds. Local preserves initial selection. Global may empty pools; interacting pools can refill from neighbors." (fun _ -> true)
         ParameterRules.create ParamKeys.trackGenealogyKey ["True"; "False"]
             "Record survivor ancestry back to the previous permanent snapshot. False skips history tracking; snapshots still support continuation and member inspection." (fun _ -> true)
         for key in [ParamKeys.sorterPoolCountKey; ParamKeys.sorterCountPerPoolKey; ParamKeys.sorterChildCountKey; ParamKeys.adjustCeLengthFrequencyKey] do
@@ -136,7 +136,7 @@ module internal SgdParameterContract =
                 "Select whole pools without replacement. Best ranks eligible members using Mean or BestMember; pools with no members passing the measure's filters are excluded. Ties use pool ID."
                 (fun value -> InitialPoolSelection.validate value; true)
             ParameterRules.create ParamKeys.sorterCountPerPoolKey []
-                "Evolution capacity per pool. Must accommodate every source member before selection. On a lattice, DistinctSorterHashes removes duplicate seeds across the whole grid." (fun value -> value > 0) ]
+                "Evolution capacity per pool. Must accommodate every source member before selection. DistinctSorterHashes selects Local (per pool), Global (all pools), or None for duplicate seed and survivor hashes." (fun value -> value > 0) ]
         { original with
             EditorRules = ParameterRules.combine [original.EditorRules; rules]
             Defaults = fun context ->
@@ -193,3 +193,38 @@ module internal SgdParameterContract =
             EditorRules = ParameterRules.combine [original.EditorRules; Map.ofList [
                 ParameterRules.create ParamKeys.gridDiffusionSeedKey [] "Nonnegative seed for grid directions (default 0), independent of mutation randomness. Together with RngType and the generation number, this reproduces the same directions when resuming or extending a run." (fun value -> value >= 0)
                 ParameterRules.create ParamKeys.sorterPoolCountKey [] "Must equal the number of pools in the source 2D lattice, with a pool at every point." (fun count -> count > 0) ]] }
+
+    // A fixed schema keeps source-query projections and checkpoint identities
+    // independent of editor visibility. Only the selected modes' rules apply.
+    let toroidalParameters parameters =
+        migrationParameters parameters @ [ParamKey.describe ParamKeys.toroidalModeKey
+                                          ParamKey.describe ParamKeys.dwellTimeKey
+                                          ParamKey.describe ParamKeys.gridDiffusionSeedKey]
+
+    let toroidalSupport original =
+        let migration, scan, diffuse = migrationSupport original, scanSupport original, diffuseSupport original
+        let modes defaults spans =
+            try
+                match inputValues ParamKeys.toroidalModeKey defaults spans with
+                | [] -> ToroidalMode.all
+                | values -> values
+            // Leave fields available while an invalid mode is being repaired.
+            with :? ArgumentException -> ToroidalMode.all
+        { migration with
+            Defaults = fun context ->
+                migration.Defaults context @ [ParameterBinding.create ParamKeys.toroidalModeKey toroidalMode.Standard
+                                              ParameterBinding.create ParamKeys.dwellTimeKey 10
+                                              ParameterBinding.create ParamKeys.gridDiffusionSeedKey 0]
+                |> ParameterDefaults.select context
+            Guidance = fun _ _ -> "Standard evolves locally and periodically copies top members to occupied neighbors. Scan sends mutants along each axis in turn. Diffuse sends mutants in a shared seeded random direction on a full 2D grid. Changing ToroidalMode starts a separate run; checkpoints continue with their saved mode."
+            EditorRules = ParameterRules.combine [migration.EditorRules; scan.EditorRules; diffuse.EditorRules; Map.ofList [
+                ParameterRules.create ParamKeys.toroidalModeKey ["Standard"; "Scan"; "Diffuse"]
+                    "Standard uses MigrationInterval and MigrationCount; Scan uses DwellTime; Diffuse uses GridDiffusionSeed and RngType. Default: Standard." (fun _ -> true)
+                ParameterRules.create ParamKeys.sorterPoolCountKey []
+                    "Must match all source pools. Scan requires a full lattice; Diffuse requires a full 2D lattice. Standard also supports sparse lattices." (fun count -> count > 0) ]]
+            IsActive = fun defaults spans key ->
+                let selected = modes defaults spans
+                if key = ParamKeys.migrationIntervalKey.Name || key = ParamKeys.migrationCountKey.Name then List.contains toroidalMode.Standard selected
+                elif key = ParamKeys.dwellTimeKey.Name then List.contains toroidalMode.Scan selected
+                elif key = ParamKeys.gridDiffusionSeedKey.Name then List.contains toroidalMode.Diffuse selected
+                else true }

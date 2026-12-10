@@ -13,15 +13,39 @@ namespace Sortopia.FileDb.Tests;
 
 public sealed partial class PreparedExecutionTests
 {
+    [Fact]
+    public void Unified_toroidal_pool_contract_validates_population_limits()
+    {
+        var definition = ResultsFunctionCatalog.require(ResultsFunctionNames.toroidalSorterPools);
+        Assert.Equal(new[] { "SorterPoolLatticeWidth", "SorterPoolLatticeHeight", "SorterCountPerPool", "InitialSorterCount", "InitialSorterSelection" }, definition.RequiredParameters.Select(key => key.Name));
+        var defaults = definition.ParameterSupport.Defaults.Invoke(new([], [], definition.RequiredParameters));
+        FunctionValidation.validate(definition, parameterSet.fromBindings(defaults));
+        Assert.False(definition.SupportsEvolutionReporting);
+        Assert.Equal(definition.RequiredParameters.Select(key => key.Name), Assert.Single(definition.DataTypes).Value);
+        foreach (var key in new[] { ParamKeys.initialSorterCountKey, ParamKeys.sorterCountPerPoolKey })
+        {
+            var invalid = defaults.Where(binding => binding.KeyName != key.Name).Append(ParameterBinding.create(key, 0));
+            Assert.Throws<ArgumentException>(() => FunctionValidation.validate(definition, parameterSet.fromBindings(ListModule.OfSeq(invalid))));
+        }
+    }
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Toroidal_pool_branch_runs_and_replays_without_evolution_controls(bool select)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Toroidal_pool_branch_runs_and_replays_without_evolution_controls(bool select, bool unified)
     {
         var (world, _, _, original, _, _) = EvaluationCopyWorkspace(4);
         var name = select ? ResultsFunctionNames.selectedToroidal2dSorterPools : ResultsFunctionNames.toroidal2dSorterPools;
         parameterBinding[] parameters = [ParameterBinding.create(ParamKeys.sorterPoolLatticeWidthKey, 2), ParameterBinding.create(ParamKeys.sorterPoolLatticeHeightKey, 1)];
         if (select) parameters = [..parameters, ParameterBinding.create(ParamKeys.sorterCountPerPoolKey, 1), ParameterBinding.create(ParamKeys.initialSorterSelectionKey, InitialSorterSelection.defaultValue)];
+        if (unified)
+        {
+            name = ResultsFunctionNames.toroidalSorterPools;
+            if (!select) parameters = [..parameters, ParameterBinding.create(ParamKeys.sorterCountPerPoolKey, 2), ParameterBinding.create(ParamKeys.initialSorterSelectionKey, initialSorterSelection.InOrder)];
+            parameters = [..parameters, ParameterBinding.create(ParamKeys.initialSorterCountKey, select ? 2 : 3)];
+        }
         var consumer = Project("Toroidal", new("Toroidal pools", Results(name,
             parameters), original.Configuration().Setup),
             setup: [new() { keyName = "ChannelCount", values = ["4"] }]);

@@ -1,5 +1,399 @@
 # Evaluation performance
 
+## Toroidal pool scheduling, selection, and directional caches (2026-12-09)
+
+Toroidal-standard now evolves pools concurrently when the pool count is at least
+the configured worker count. Both local evolution and migration destinations
+hold one CPU lease per phase, with sequential inner evaluation and a full join
+before global filtering or observation. A few pools retain inner parallelism.
+Scan and diffuse retain their existing pool scheduling.
+
+The shared selection code uses one ranked candidate buffer, cached scores, and
+direct oldest-hash representative selection. Tiny pools avoid a local dictionary;
+larger pools use hash-to-slot lookup. A run reuses its global hash dictionary,
+clears member references after each pass, and reuses unchanged survivor arrays.
+Oldest selection remains birthday then member ID; survivor ranking remains
+recovery count, score, mutation cursor priority, then ID. Pool ID still breaks
+global-copy ties. Parent and migration export ordering remains score then ID.
+
+Scan/diffuse precompute both directions on every axis. Four 64×64 index arrays
+contain **64 KiB** of index data, plus array headers. The engine selects an
+existing array when direction changes; public helpers return independent copies.
+These optimizations share the existing engine and cover both MSUF4 and MSRS.
+
+### Full evolution benchmark
+
+The baseline already includes 16-channel MSUF4 stage sharing and expansion
+caching from the preceding benchmark below. Only `Sortopia.Evaluation.dll` and
+its symbols differ between the frozen builds. This comparison isolates the
+incremental scheduling, selection, and neighbor-cache changes.
+
+The saved 16-channel MSUF4 fixture has a 64×64 grid, capacity four, and 12,507
+initial members. Each run evolves generations 900–906 with eight workers,
+Global hash filtering, genealogy enabled, mutation mod one, one child per parent,
+parent fraction one, and cutoff adjustment every ten generations. Scan uses
+dwell ten; diffuse uses LCG/seed 42; standard migrates one member every five
+generations, exercising the exchange at generation 905. Standard and diffuse
+use the same saved population as controlled comparison workloads.
+
+The host has 32 logical processors and .NET 10.0.14. Three alternating pairs per
+mode run in fresh Release processes, each warming one generation. Timed evolution
+includes run preparation such as neighbor precomputation, but excludes fixture
+loading, input preparation, warmup, verification, and checkpoint serialization.
+Peak working set is the process peak through the end of evolution, including
+loading/warmup, sampled before final result serialization.
+
+Medians (before → after):
+
+| Mode | Elapsed seconds | Process CPU seconds | Allocated MiB | Peak working set MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Standard | 18.87 → 9.49 | 59.13 → 58.17 | 32,872 → 31,159 | 3,276 → 3,276 |
+| Scan | 6.15 → 6.23 | 36.36 → 36.58 | 26,145 → 26,072 | 3,276 → 3,292 |
+| Diffuse | 8.92 → 6.74 | 54.11 → 40.03 | 26,133 → 26,059 | 3,276 → 3,276 |
+
+| Mode | Before elapsed range | After elapsed range |
+| --- | ---: | ---: |
+| Standard | 14.67–18.96 s | 7.18–10.20 s |
+| Scan | 5.54–12.24 s | 6.03–10.18 s |
+| Diffuse | 6.22–10.98 s | 5.76–9.10 s |
+
+Standard is **1.99× faster at the median**, with **49.7% lower elapsed time**,
+**5.21% less allocation**, and essentially unchanged CPU time and peak memory.
+Every paired standard trial improves. This supports better CPU utilization from
+pool scheduling, rather than substantially less evaluation work. Scan and diffuse
+do not show a consistent runtime improvement: their ranges overlap, and two of
+three diffuse pairs are slightly slower despite the lower aggregate median.
+Their allocation savings are consistent at **73.6–74.1 MiB**, about **0.28%**.
+These measurements describe this many-small-pool, 16-channel workload; they do not
+establish a speedup for the evaluation-heavy 32-channel workload below.
+
+### Selection and direction lookup in isolation
+
+`MeasureToroidalSelection.fs` runs 100,000 prunes per case and 2,000 direction
+changes on a 64×64 grid, using identical harnesses with the frozen assemblies.
+Selection uses fixed four-channel evaluations with duplicate hashes, birthday,
+score, and cursor ties, with capacity four. The 8/64 counts below include all
+candidates before eligibility filtering. All selected IDs, their order, and
+neighbor checksums match across three alternating pairs.
+
+| Selection case | Before bytes/prune | After bytes/prune | Reduction |
+| --- | ---: | ---: | ---: |
+| 8 candidates, Local | 1,064 | 464 | 56.4% |
+| 8 candidates, None | 2,016 | 552 | 72.6% |
+| 64 candidates, Local | 17,144 | 3,024 | 82.4% |
+| 8 candidates, Local recovery | 2,784 | 544 | 80.5% |
+
+These allocation figures use the `micro-fixedjit` cohort, with tiered compilation
+disabled for both microbenchmark processes. The initial default-tiering cohort
+is retained in `micro-comparison`; its recovery timings varied substantially,
+while allocation reductions were consistent. Neither microbenchmark setting is
+applied to production or the full evolution benchmark.
+
+An internal direction change previously allocated **147,480 bytes**. The cached
+lookup has no per-call allocation after preparation; the entire 2,000-call loop
+allocates only the fixed measurement overhead. Precomputation is excluded from
+this isolated lookup measurement and included in full evolution timings. The
+six-generation scan workload does not cross its next axis switch at 910; the
+isolated measurement and direction tests cover changes across all four directions.
+
+### Compatibility verification and reproduction
+
+All **75 per-generation state/summary comparisons**, including **12 fresh-process
+checkpoint resumes**, pass. Each mode compares every generation with the frozen
+baseline and complete serialized snapshots at generations 902, 903, and 906.
+The candidate resumes both baseline and candidate permanent-boundary (903) and
+mid-interval (902) payloads; candidate-origin resumes use one worker instead of
+eight. All **18 timed final snapshots and summaries** also match. These comparisons
+include evaluations, member order, cursors, model identities, and genealogy.
+
+The Release evaluation suite passes **306/306**, including 360 randomized
+selection-policy comparisons, all hash scopes, recovery/ties, unequal cutoffs,
+worker budgets, cancellation, migration joins, and public neighbor-array isolation.
+The FileDb suite passes **385/385**, covering persisted contracts and checkpoint
+handling. The normal Release CLI builds without warnings; its evaluation DLL
+matches the measured candidate. All 13 fixture files and both 75-file frozen
+build manifests were rehashed unchanged after the benchmark.
+
+Artifacts are in `artifacts/toroidal-pool-optimization-20261209`: `summary.json`,
+`comparison/measurements.json`, `comparison/verified.json`, logs and checkpoint
+payloads, frozen builds and hash manifests, `integrity.json`, and both microbenchmark
+cohorts. `Analyze.js`, `RunMicro.ps1`, and `AnalyzeMicro.js` reproduce the summaries
+and isolated comparisons. Reproduce full evolution with a fresh output directory:
+
+```powershell
+./benchmarks/BenchmarkToroidalStages.ps1 `
+  -Baseline artifacts/toroidal-pool-optimization-20261209/baseline `
+  -Candidate artifacts/toroidal-pool-optimization-20261209/candidate `
+  -Fixture artifacts/toroidal-scan-parallel-20261205/fixture-latest `
+  -WorkItem 4031e6f2-39e4-7839-4c08-98b815305a54 `
+  -Output artifacts/toroidal-pool-optimization-20261209/repeat `
+  -Workers 8 -Generations 6 -Repetitions 3
+```
+
+## 32-channel MSUF4 toroidal CPU and memory profile (2026-12-09)
+
+Evaluation dominates this workload: **99.35% of active managed samples**. Stage
+expansion contributes **0.40% of those samples but 58.18% of allocation traffic**.
+Expansion caching therefore primarily targets allocation churn here. Substantial
+execution-time improvements would require improving evaluation. This profile
+does not introduce any production implementation changes.
+
+### Workload and measurements
+
+The representative workload is toroidal **scan**, with a 16×16 lattice, four
+members per pool, 1,024 initial models, 128 stored MSUF4 stages, and eight workers.
+It evaluates 4,194,307 fixed binary inputs in 8,193 Bitv512 blocks, including a
+partial final block. These are distinct outputs of an adjacent-pair prefix,
+reused from the model-independent 32-channel input fixture in
+`artifacts/msrs-inputs-20261127/fixtures/cc-32`. They are a subset, not exhaustive
+32-bit inputs. The 16-comparator prefix is attached to every model and already
+applied to the inputs.
+
+Generation uses deterministic IDs, LCG, and normalized Ortho:Para:Self weights
+2.5:1:0.05. Mutation uses V2, seed/modification rates 0.03, the same weights,
+mutation mod 1, one child per parent, parent fraction 1, and new-mutant priority.
+Hash scope is Global; genealogy is enabled. CE-stage selection uses stage weight
+1.1, filters unsorted candidates, and disables reflection/crossing penalties.
+The cutoff adjusts every two generations at sorted fraction 0.99. Scan dwell is
+two generations. Permanent checkpoints and summary batches occur at generations
+0, 3, and 6; temporary checkpoints occur at 2 and 4. All writes use the production
+`EvolutionSampler`, `FileRunDatabase`, and `TemporarySnapshots` implementation.
+
+This is an early-evolution workload, not an evolved saved 32-channel population.
+Membership changes from 1,024 to 706; final raw CE cutoffs range from 1,199 to
+2,063. The host is an AMD Ryzen 9 7945HX, 32 logical processors, .NET 10.0.14,
+workstation GC. Each process warms one generation. Input loading, initial
+population evaluation, warmup, verification hashes, and the diagnostic heap walk
+are outside the measured evolution interval. That interval includes checkpoint
+serialization, compression, validation, file flushes, and final sampler completion.
+
+| Trial | Elapsed seconds | Process CPU seconds | Allocated GiB | GC pause seconds | Sampled peak working set MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unprofiled 1 | 363.76 | 2,632.56 | 11.587 | 1.478 | 441.91 |
+| Unprofiled 2 | 241.04 | 1,709.47 | 11.582 | 0.985 | 535.29 |
+| Profiled | 238.22 | 1,583.25 | 11.582 | 1.045 | 409.41 |
+
+Absolute timings vary substantially across fresh processes. All trials are
+retained; no profiler speedup or overhead estimate is inferred from this order.
+The initial population was prepared separately in 61.03 elapsed / 489.23 CPU
+seconds, allocating 2.28 GiB with 0.242 seconds of GC pauses.
+
+### Execution and allocation attribution
+
+| Component | Active managed samples | Sampled allocated GiB | Allocation share |
+| --- | ---: | ---: | ---: |
+| Evaluation, preparation and metric construction | 99.355% | 2.054 | 17.65% |
+| MSUF4 stage expansion | 0.405% | 6.769 | 58.18% |
+| Mutation, including mutant IDs | 0.029% | 0.218 | 1.88% |
+| Remaining sorter materialization and identity hashing | 0.105% | 1.268 | 10.90% |
+| Checkpointing | 0.030% | 1.145 | 9.84% |
+| Other evolution/runtime work | 0.076% | 0.171 | 1.47% |
+| Measurement sampler | excluded | 0.010 | 0.09% |
+
+These are **managed thread-time sample shares, not an exact kernel CPU partition**.
+Identifiable waits, the memory sampler, and timer/gate maintenance are excluded
+from the active denominator. Evaluation is 98.08% even before those exclusions.
+The dominant stack is `CeBlockOpsBitv512.evaluateNetworks`; expansion allocations
+come from uncached unfolding, permutation/orbit construction, and suffix iteration.
+The classifier assigns each sample/allocation to one category, checks mutation
+before expansion, and restricts checkpoint attribution to its marked thread.
+Materialization outside the expansion iterator is shown separately.
+
+The trace has 298,276 active managed samples and 108,244 allocation ticks, with
+**zero lost events and zero missing sample/allocation stacks**. Allocation ticks
+estimate 11.635 GiB, 0.46% above the process allocation counter; their category
+figures are estimates of cumulative traffic, not simultaneous resident memory.
+Native CPU work is not resolved by this managed sampling method. In particular,
+native GC CPU cannot be isolated accurately from these samples.
+
+Checkpoint callbacks were also measured directly with process CPU and allocation
+counters. Across the unprofiled runs they consumed **2.06–2.23 CPU seconds**,
+**1.46–1.60 elapsed seconds**, and **1.145 GiB allocated**. This includes summary
+files, temporary checkpoints, and the sampler's final cached-output validation.
+Thus managed checkpoint samples alone understate total checkpoint cost. The
+compressed generation-six snapshot is 2.65 MiB.
+
+GC pauses total **0.985–1.478 seconds**, approximately **0.41% of elapsed time** in
+the unprofiled runs. The traced run has 677 nonconcurrent collection intervals
+totaling 0.924 seconds, three foreground intervals totaling 0.047 seconds, and
+nine background intervals totaling 0.504 seconds. These are wall-time intervals,
+not CPU seconds; background work and checkpoint costs can overlap. The additional
+12.03 seconds of `SuspendOther` in the trace are kept separate from GC pauses.
+GC is a small cost in this workload despite high allocation volume.
+
+### Retained and peak memory
+
+A suspended-process ClrMD walk counts each reachable object once, without
+invoking array-copying getters. The final live population retains:
+
+| Reachable content | MiB |
+| --- | ---: |
+| Models and their shared stages | 7.826 |
+| Compact evaluation records | 0.070 |
+| Population metadata, lattice and genealogy | 0.162 |
+| **Final population total** | **8.059** |
+| Additional original seed models still held by the driver | 42.591 |
+| Additional original seed evaluations | 0.136 |
+
+The final models have 90,368 stage references but only 28,920 distinct stage
+objects: ordinary ancestry sharing already applies to unchanged 32-channel
+stages. The prepared inputs contain approximately 16 MiB of bit data, plus
+block/array overhead. The loaded managed heap after warmup/full GC is 85.8 MiB.
+The census's whole-process managed total also includes persistence and final
+verification objects; it is not used as the population size above.
+
+Across unprofiled runs, sampled resident memory peaks at **442–535 MiB**, private
+bytes at **410–514 MiB**, and committed managed heap at **379–479 MiB**. The
+100 ms sampler can miss brief peaks. GC heap commitment includes space available
+for reuse, not just reachable objects. Checkpoint allocations are temporary
+traffic and are already included in the process totals.
+
+### Verification and reproduction
+
+The two unprofiled runs and the traced run produce identical complete final
+MessagePack payloads and summary hashes. All six permanent saved outputs match
+byte-for-byte across those runs. A fresh process resumes the production generation
+three checkpoint in an isolated copy of its completed output set; its final
+snapshot and summary match the uninterrupted runs. Each run also verifies
+the final snapshot serialization round trip. Frozen production assemblies,
+source files and input files are checked against their SHA-256 manifests.
+
+Artifacts are in `artifacts/msuf4-32-profile-20261209`: `summary.json`, each trial's
+`result.json`/`memory.json`, `trace/profile.nettrace`, `trace/analysis-final.json`,
+`trace/final.json`, frozen binaries/source, and manifests. The initial exploratory
+resume directory contains a failed harness setup with no completed measurement;
+the verified continuation is `resume-g3-verified`.
+
+Build `benchmarks/Msuf4Profile.fsproj` in Release. Run its executable from the
+repository root with `fixture <fresh-fixture-folder> <same-folder>`, then
+`measure <fresh-output-folder> <fixture-folder>`. For resume, use
+`resume <fresh-output-folder> <fixture-folder> <saved-production-checkpoint>`;
+the driver copies only earlier completed outputs into the new folder.
+
+`benchmarks/Msuf4HeapInspector.csproj` builds the external collector. Its arguments
+are `<benchmark-exe> unused <trace-output-folder> final <arguments.json> trace`.
+The JSON argument array is `["heap", "<fresh-profile-output>", "<fixture>"]`.
+It starts the child suspended for EventPipe attachment, captures CLR allocation/
+GC events and managed samples, and stops tracing before the heap census.
+`DiagnosticsToolPath` can point to another local dotnet-dump tool directory.
+
+Build `benchmarks/ProfileMsuf4Trace/ProfileMsuf4Trace.csproj` (its `TraceToolPath`
+can point to another local dotnet-trace tool directory), then pass the trace path
+and an output JSON path to its executable. Finally run
+`node benchmarks/SummarizeMsuf4Profile.js <artifact-root>` to verify hashes and
+produce the consolidated report for the named trial directories.
+
+## Bounded 16-channel MSUF4 stage sharing and expansion caching (2026-12-09)
+
+Implemented the bounded-stage prototype in production for conventional 16-channel
+MSUF4 models. A collision-free base-three index addresses at most 2,187 immutable
+stage values. Model construction, including checkpoint loading, shares equal
+stages; mutation consumes the original random draws before sharing changed stages.
+Unchanged stages keep their existing reference without another cache lookup.
+Each cached stage expands lazily once, with thread-safe publication and private
+comparator arrays. Other widths and nonstandard unfolding shapes retain ordinary
+expansion. Model identities, prefixes, comparator order, selection, genealogy,
+function versions, and serialized formats are unchanged.
+
+### Toroidal measurements
+
+The final comparison uses the frozen 64×64 scan fixture from 2026-12-05, work item
+`4031e6f2-39e4-7839-4c08-98b815305a54`: 4,096 pools, capacity four, 12,507 starting
+members, 16 channels, and generations 900–920. The same saved population, tests,
+mutation settings, Global hash filtering, and genealogy tracking feed each family.
+There is one child per parent, parent fraction 1, mutation mod 1, and cutoff
+adjustment every ten generations. Scan uses dwell time 10; standard uses migration
+interval 5/count 1; diffuse uses LCG with grid seed 42. Standard and diffuse are
+controlled workloads using this common starting population, rather than separate
+saved project configurations.
+
+Each family has three alternating baseline/candidate pairs in fresh Release
+processes, with eight workers on 32 logical processors and .NET 10.0.14. Both builds
+warm one generation. The harness DLL is identical; only the permutation and sorting
+model assemblies differ. No task-initiated build, test, profiler, or other benchmark
+runs alongside the measured trials. Values below are medians of all three trials.
+
+| Toroidal MSUF4 mode | Evolution seconds, before → after | Time reduction | Cumulative allocated GiB, before → after | Peak working set GiB, before → after |
+| --- | ---: | ---: | ---: | ---: |
+| standard | 70.08 → 49.94 | 28.7% | 171.96 → 88.01 | 5.85 → 3.20 |
+| scan | 36.70 → 18.64 | 49.2% | 144.88 → 83.98 | 5.85 → 3.20 |
+| diffuse | 31.88 → 18.85 | 40.9% | 144.70 → 83.85 | 5.85 → 3.20 |
+
+| Mode | Before seconds, min–max | After seconds, min–max | Median CPU seconds, before → after |
+| --- | ---: | ---: | ---: |
+| standard | 67.71–84.10 | 40.59–67.05 | 175.33 → 149.08 |
+| scan | 36.28–36.96 | 17.43–18.82 | 169.63 → 115.31 |
+| diffuse | 31.83–35.98 | 17.63–19.10 | 151.13 → 114.00 |
+
+Standard has substantial runtime variation. These three-trial medians describe
+this workload; they are not a universal speedup estimate. Every optimized trial
+finished faster than its paired baseline and produced the expected final hashes.
+
+The loaded live managed heap, measured after a full diagnostic GC and before
+warmup, falls from approximately **2,569.9 MiB to 93.9 MiB (96.3%)**. This includes
+the loaded population and prepared inputs, not an exclusive model-object census.
+
+Evolution timing excludes file loading, SIMD preparation, warmup, verification,
+and final serialization. The timed observer does no reporting I/O. Peak working
+set is sampled **before final serialization** and includes loading and warmup;
+it is not a bound on complete jobs with checkpoint writes. Allocation totals are
+traffic over twenty generations, not resident memory. Serialization still writes
+the complete unchanged model values, so its transient memory is not eliminated by
+stage sharing. Long-run behavior, other grid sizes, and overlapping jobs were not
+benchmarked here.
+
+### Results and checkpoint verification
+
+All three families match at every generation: **63 generation-state and summary
+comparisons**, including member/model IDs, mutation cursors, scores, cutoffs,
+lattice state, and genealogy. Complete MessagePack snapshot payloads at generation
+909 (between permanent boundaries), 910, and 920 have identical SHA-256 hashes
+between builds. All **18 timed runs** also match their expected final snapshot
+and summary hashes.
+
+All **12 fresh-process restart checks** pass. For each family, the optimized build
+loads both pre-change and newly saved checkpoints at generations 909 and 910 and
+continues to 920. Pre-change checkpoints resume with eight workers; newly saved
+checkpoints resume with one. Every resumed state and summary matches the
+uninterrupted baseline, including the permanent boundary and final snapshot:
+**138 resumed-generation comparisons**, or **201 comparisons** including the
+full-run checks. Temporary-boundary checks persist the population payload directly;
+they test unre-based history across a boundary. Production checkpoint envelopes
+and temporary-file handling are also covered by the file-storage test suite.
+
+The Release solution build passes with no warnings or errors. **977 tests pass**:
+206 model, 93 permutation, 293 evaluation, and 385 file-storage tests. New model
+tests exhaust all 2,187 stages across nine prefix/cutoff cases, verify sharing
+after serialization and mutation, exercise concurrent publication and immutable
+public accessors, and check ordinary expansion at 4/8/32 channels and unusual
+step shapes. The concurrent-publication case also passes alone in a fresh process.
+
+The frozen fixture is read-only; no existing workspace results or checkpoints are
+rewritten. Before/after fixture hashes and frozen build manifests are retained
+with the benchmark artifacts.
+
+### Artifacts and reproduction
+
+Artifacts are under `artifacts/msuf4-stage-cache-20261209`. The final comparison is
+`comparison-v2`, using `baseline` and `candidate-v2`; `summary.json` contains
+medians, ranges, CPU time, allocations, memory, and verification counts. Raw logs,
+measurements, checkpoint payloads, build hashes, fixture hashes, and test results
+are retained. An exploratory earlier candidate and its completed measurements
+remain separately in `candidate`/`comparison`; the final cohort above uses only
+the refined build that skips unchanged-stage lookups.
+
+Re-run the frozen builds with a fresh output directory:
+
+```powershell
+./benchmarks/BenchmarkToroidalStages.ps1 `
+  -Baseline artifacts/msuf4-stage-cache-20261209/baseline `
+  -Candidate artifacts/msuf4-stage-cache-20261209/candidate-v2 `
+  -Fixture artifacts/toroidal-scan-parallel-20261205/fixture-latest `
+  -WorkItem 4031e6f2-39e4-7839-4c08-98b815305a54 `
+  -Output artifacts/msuf4-stage-cache-repeat `
+  -Workers 8 -Generations 20 -Repetitions 3
+```
+
 ## Optimized genealogy with temporary checkpoints every 100 generations
 
 Retested on 2026-11-29 using the unchanged optimized Release assemblies from the

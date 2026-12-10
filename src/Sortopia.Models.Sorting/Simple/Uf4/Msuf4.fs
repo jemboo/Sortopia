@@ -1,6 +1,7 @@
 namespace Sortopia.Models.Sorting.Simple.Uf4
 
 open System
+open System.Threading
 open FSharp.UMX
 open Sortopia.Core
 open Sortopia.Permutations
@@ -8,6 +9,31 @@ open Sortopia.Sorting
 open Sortopia.Sorting.Networks
 open Sortopia.Models.Sorting
 open Sortopia.Models.Sorting.Simple
+
+/// Bounded by stage values, never by model count or mutation history. Cached
+/// arrays stay private; materialization copies their CEs into an owned suffix.
+module private Stages16 =
+    type Entry = { Stage: twoOrbitUf4; Ces: Lazy<ce array> }
+    let private entries = Array.zeroCreate<Entry> 2187
+    let private expandUncached (stage: twoOrbitUf4) = stage.MakePerm_Si |> PermSi.getTwoOrbits |> Array.map Ce.fromTwoOrbit
+
+    let private entry index stage =
+        let existing = Volatile.Read(&entries[index])
+        if not (obj.ReferenceEquals(existing, null)) then existing
+        else
+            let candidate = { Stage = stage; Ces = lazy (expandUncached stage) }
+            let previous = Interlocked.CompareExchange(&entries[index], candidate, Unchecked.defaultof<Entry>)
+            if obj.ReferenceEquals(previous, null) then candidate else previous
+
+    let share stage =
+        match TwoOrbitUnfolder4.tryGet16ChannelIndex stage with
+        | ValueSome index -> (entry index stage).Stage
+        | ValueNone -> stage
+
+    let expand stage =
+        match TwoOrbitUnfolder4.tryGet16ChannelIndex stage with
+        | ValueSome index -> (entry index stage).Ces.Value
+        | ValueNone -> expandUncached stage
 
 /// Represents a collection of TwoOrbitUnfolder4 instances with a consistent channel count.
 [<Struct; CustomEquality; NoComparison>]
@@ -34,14 +60,19 @@ type msuf4 =
         else if twoOrbitUf4s |> Array.exists (fun tou -> tou.Order <> %channelCount) then
             failwith $"All TwoOrbitUnfolder4 must have order {%channelCount}"
         else
-            { id = id; channelCount = channelCount; prefix = prefix; twoOrbitUnfolder4s = Array.copy twoOrbitUf4s }
+            let stages = if channelCount = 16<channelCount> then Array.map Stages16.share twoOrbitUf4s else Array.copy twoOrbitUf4s
+            { id = id; channelCount = channelCount; prefix = prefix; twoOrbitUnfolder4s = stages }
 
     member this.Prefix = Array.copy this.prefix
 
     /// Internal transformations own the new stage array and share the immutable prefix.
     member internal this.MapStages(id, mapping: twoOrbitUf4 -> twoOrbitUf4) =
-        let stages = Array.map mapping this.twoOrbitUnfolder4s
         let width = int this.channelCount
+        let stages = this.twoOrbitUnfolder4s |> Array.map (fun stage ->
+            let mapped = mapping stage
+            // Parent stages already passed through sharing. Preserve every
+            // random draw in mapping, then skip lookup for unchanged values.
+            if width = 16 && not (obj.ReferenceEquals(stage, mapped)) then Stages16.share mapped else mapped)
         if stages |> Array.exists (fun stage -> stage.Order <> width) then
             invalidArg "mapping" $"All TwoOrbitUnfolder4 must have order {width}"
         { id = id; channelCount = this.channelCount; prefix = this.prefix; twoOrbitUnfolder4s = stages }
@@ -75,7 +106,7 @@ type msuf4 =
 
     member private this.MakeSuffix (maxCeLength: int<ceLength> option) =
         let stages = this.twoOrbitUnfolder4s
-        let expand (stage: twoOrbitUf4) = stage.MakePerm_Si |> PermSi.getTwoOrbits |> Array.map Ce.fromTwoOrbit
+        let expand = Stages16.expand
         match maxCeLength with
         | None -> stages |> Array.collect expand
         | Some length when int length < 0 -> invalidArg "maxCeLength" "Suffix CE limit must be nonnegative."

@@ -47,7 +47,7 @@ let settings = {
     PoolCount = 1; SortersPerPool = population; InitialSorterModelCount = 1 * population; ParentSorterFraction = 1.0; ChildrenPerParent = 3
     InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 7))
     Generations = 10; MutationMod = 0; AdjustCeLengthFrequency = 2; SortedFractionForSizeCutoff = 0.99
-    PrioritizeNewMutants = false; DistinctSorterHashes = false
+    PrioritizeNewMutants = false; DistinctSorterHashes = distinctSorterHashes.None
     SelectionMeasure = SorterEvalMeasure.stageBiasedFilterUnsorted }
 let mutator = SimpleSorterModelMutator.getMsuf4ModelMutator 16<channelCount> rngFactory.LcgFactory (UMX.tag true)
                   (UMX.tag 0.05) (UMX.tag 0.05) (UMX.tag 0.3) (UMX.tag 0.3) (UMX.tag 0.4) mutatorVariant.V1

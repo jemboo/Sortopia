@@ -29,7 +29,7 @@ public sealed partial class PreparedExecutionTests
         Bind("InitialSorterSelection", SelectionText("Random"), parameterValueType.InitialSorterSelection),
         Bind("ParentSorterFraction", "1", parameterValueType.Floating), Bind("SorterChildCount", "1"), Bind("MutationMod", "0"),
         Bind("AdjustCeLengthFrequency", "2"), Bind("SortedFractionForSizeCutoff", "0.99", parameterValueType.Floating),
-        Bind("PrioritizeNewMutants", "true", parameterValueType.Boolean), Bind("DistinctSorterHashes", "true", parameterValueType.Boolean),
+        Bind("PrioritizeNewMutants", "true", parameterValueType.Boolean), Bind("DistinctSorterHashes", "Local", parameterValueType.DistinctSorterHashes),
         Bind("TrackGenealogy", "true", parameterValueType.Boolean),
         Bind("SorterEvalMeasure", SorterEvalMeasure.toCompactString(SorterEvalMeasure.stageBiasedFilterUnsorted), parameterValueType.Text),
         Bind("RngType", "LCG", parameterValueType.Text), Bind("MutatorVariantKey", "V2", parameterValueType.Text),

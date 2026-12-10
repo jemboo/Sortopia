@@ -514,8 +514,8 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     public IEnumerable<WorkspaceParameterBinding> LocalResultsParameterDefaults => ActiveLocalDefaults(false);
     public IEnumerable<WorkspaceParameterBinding> LocalSetupParameterDefaults => ActiveLocalDefaults(true);
     private WorkspaceParameterBinding[] editableResultsDefaults = [], editableSetupDefaults = [];
-    public IEnumerable<WorkspaceParameterBinding> EditableResultsParameterDefaults => StableRows(LocalResultsParameterDefaults.Where(row => !excludedResultsDefaults.Contains(row.Key)).OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref editableResultsDefaults);
-    public IEnumerable<WorkspaceParameterBinding> EditableSetupParameterDefaults => StableRows(LocalSetupParameterDefaults.Where(row => !excludedSetupDefaults.Contains(row.Key)).OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref editableSetupDefaults);
+    public IEnumerable<WorkspaceParameterBinding> EditableResultsParameterDefaults => StableRows(LocalResultsParameterDefaults.Where(row => !excludedResultsDefaults.Contains(row.Key) && ShowParameterDefault(false, row.Key, row.ValueType, row.Value.Text)).OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref editableResultsDefaults);
+    public IEnumerable<WorkspaceParameterBinding> EditableSetupParameterDefaults => StableRows(LocalSetupParameterDefaults.Where(row => !excludedSetupDefaults.Contains(row.Key) && ShowParameterDefault(true, row.Key, row.ValueType, row.Value.Text)).OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref editableSetupDefaults);
     private static parameterBindingDto[] MergeDefaults(parameterBindingDto[] inherited, IEnumerable<WorkspaceParameterBinding> rows)
     {
         var local = rows.Select(row => row.ToDto()).ToArray();
@@ -574,6 +574,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
         var spans = setup ? SetupParameters : ResultsParameters;
         foreach (var value in defaults.OrderBy(value => value.keyName, StringComparer.OrdinalIgnoreCase))
         {
+            if (!ShowParameterDefault(setup, value.keyName, (parameterValueType)value.valueType, value.value)) continue;
             var source = ParameterSource(value.keyName, setup);
             if (CanEditDefaults && ReferenceEquals(source, this)) continue;
             var origin = ReferenceEquals(source, this) ? new WorkspaceParameterValueSource("Locked while generated run parameter files exist", null)

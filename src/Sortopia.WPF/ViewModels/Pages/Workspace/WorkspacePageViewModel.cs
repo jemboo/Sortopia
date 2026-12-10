@@ -75,6 +75,7 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
         AddExistingProjectCommand = new RelayCommand(async () => await AddExistingAsync(WorkspaceEntityKind.Project), () => CanAddExisting(WorkspaceEntityKind.Project));
         RemoveCommand = new RelayCommand(Remove, () => CanModifyWorkspace && Selected?.Parent is not null && !RemovalWouldBlockSave);
         CutCommand = new RelayCommand(Cut, () => CanModifyWorkspace && !HasStructuralErrors && Selected?.Parent is not null);
+        CopyCommand = new RelayCommand(Copy, () => CanCopy);
         PasteCommand = new RelayCommand(async () => await PasteAsync(), () => CanPaste);
         CancelCutCommand = new RelayCommand(CancelCut, () => CanEdit && HasCutItem);
         SaveWorkspaceCommand = new RelayCommand(async () => await SaveWorkspaceAsync(), () => CanSaveWorkspace);
@@ -128,7 +129,9 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
     public bool ShowProjectAction => Selected?.Kind == WorkspaceEntityKind.Module;
     public bool ShowRunAction => Selected?.Kind == WorkspaceEntityKind.Project;
     public string SelectionHint => Selected?.ContainmentHint ?? "Select an item in the tree.";
-    public string PasteHint => cutNode is not null && Selected is not null && !Selected.CanContain(cutNode)
+    public string PasteHint => copiedItem is not null
+        ? CopyPasteError.Length > 0 ? CopyPasteError : $"Paste a new copy of '{copyPreview!.Name}' under the selected parent (Ctrl+V in the tree). Local overrides are copied; other settings inherit from the destination."
+        : cutNode is not null && Selected is not null && !Selected.CanContain(cutNode)
         ? $"A {cutNode.KindLabel.ToLowerInvariant()} cannot be placed in a {Selected.KindLabel.ToLowerInvariant()}. Choose a matching parent."
         : HasMoveFunctionConflicts ? MoveFunctionConflictSummary : "Paste under the selected parent (Ctrl+V in the tree).";
     public RelayCommand AddProjectCommand { get; }
@@ -157,6 +160,7 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
     public RelayCommand AddExistingProjectCommand { get; }
     public RelayCommand RemoveCommand { get; }
     public RelayCommand CutCommand { get; }
+    public RelayCommand CopyCommand { get; }
     public RelayCommand PasteCommand { get; }
     public RelayCommand CancelCutCommand { get; }
     public bool HasCutItem => cutNode is not null;
@@ -428,10 +432,12 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
             : $"Removed '{removed.Name}' from the draft. Save workspace to delete its folder and all contents. Discard changes cancels removal.";
     }
     // Incomplete configurations can be moved and saved as drafts, just like other edits.
-    private bool CanPaste => CanModifyWorkspace && !HasStructuralErrors && cutNode is not null && Selected?.CanContain(cutNode) == true
-        && !cutNode.DescendantsAndSelf().Contains(Selected) && !HasMoveFunctionConflicts;
+    private bool CanPaste => CanModifyWorkspace && !HasStructuralErrors && (copiedItem is not null
+        ? CopyPasteError.Length == 0
+        : cutNode is not null && Selected?.CanContain(cutNode) == true && !cutNode.DescendantsAndSelf().Contains(Selected) && !HasMoveFunctionConflicts);
     private void Cut()
     {
+        copiedItem = null; copyPreview = null;
         ClearCut();
         cutNode = Selected!;
         cutNode.IsCut = true;
@@ -453,6 +459,7 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
     }
     public Task PasteAsync() => !CanPaste ? Task.CompletedTask : RunAsync(async token =>
     {
+        if (copiedItem is not null) { PasteCopy(); return; }
         var node = cutNode!;
         var parent = Selected!;
         parent.ValidateChildPlacement(node);
@@ -573,7 +580,7 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
         EditProjectQueryProjectionsCommand.RaiseCanExecuteChanged();
         OpenFunctionParameterCommand.RaiseCanExecuteChanged();
         foreach (var command in new[] { ReturnHomeCommand, InspectFilesCommand, BrowseWorkspaceFolderCommand, OpenFolderCommand, AddModuleCommand, AddBranchModuleCommand, AddProjectCommand, AddRunCommand, CreateProjectVersionCommand, ResumeProjectEditingCommand, EditProjectDefaultsCommand, SelectValueSourceCommand, AddExistingModuleCommand, AddExistingProjectCommand,
-            RemoveCommand, CutCommand, PasteCommand, CancelCutCommand, SaveWorkspaceCommand, ExportWorkspaceCommand, DiscardChangesCommand, CancelCommand })
+            RemoveCommand, CutCommand, CopyCommand, PasteCommand, CancelCutCommand, SaveWorkspaceCommand, ExportWorkspaceCommand, DiscardChangesCommand, CancelCommand })
             command.RaiseCanExecuteChanged();
     }
     public void Cancel() => cancellation?.Cancel();

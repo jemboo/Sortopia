@@ -38,6 +38,49 @@ module ToroidalPoolSetTests =
         ToroidalPoolSet.create (ParallelOptions(MaxDegreeOfParallelism = 1)) width height source inputs
 
     [<Theory>]
+    [<InlineData(6, 20, 6)>]
+    [<InlineData(30, 20, 16)>]
+    [<InlineData(12, 3, 3)>]
+    let ``unified initializer caps selection and leaves remaining slots empty`` (initialCount: int) sourceCount expected =
+        let source = models sourceCount
+        let value = ToroidalPoolSet.createToroidal (ParallelOptions(MaxDegreeOfParallelism = 1)) 2<latticeDistance> 2<latticeDistance>
+                        4<sorterCount> (UMX.tag initialCount) initialSorterSelection.InOrder source (tests 4)
+        Assert.Equal(4, value.Pools.Length)
+        Assert.Equal(expected, value.Pools |> Array.sumBy (fun p -> p.Members.Length))
+        value.Pools |> Array.iteri (fun i p ->
+            Assert.Equal<sorterModel>([| for j in i .. 4 .. expected - 1 -> source.SorterModels[j] |], p.Members |> Array.map _.Model))
+        SorterPoolSet.validate value |> ignore
+
+    [<Fact>]
+    let ``unified InOrder preserves legacy complete payload and identities`` () =
+        let source, inputs = models 14, tests 4
+        let old = create 2<latticeDistance> 3<latticeDistance> source inputs
+        let next = ToroidalPoolSet.createToroidal (ParallelOptions()) 2<latticeDistance> 3<latticeDistance> 3<sorterCount> 14<sorterCount>
+                       initialSorterSelection.InOrder source inputs
+        Assert.Equal(old, next)
+
+    [<Fact>]
+    let ``unified random and Best preserve legacy selection payloads`` () =
+        let source, inputs = models 12, tests 4
+        for selection in [InitialSorterSelection.defaultValue; initialSorterSelection.Best (SorterEvalMeasure.stageBiasedFilterUnsorted, false)] do
+            let old = ToroidalPoolSet.createSelected (ParallelOptions()) 2<latticeDistance> 2<latticeDistance> 2<sorterCount> selection source inputs
+            let next = ToroidalPoolSet.createToroidal (ParallelOptions()) 2<latticeDistance> 2<latticeDistance> 2<sorterCount> 8<sorterCount> selection source inputs
+            Assert.Equal(old, next)
+
+    [<Fact>]
+    let ``unified Best uses all eligible distinct models when fewer qualify`` () =
+        let selection = initialSorterSelection.Best (SorterEvalMeasure.stageBiasedFilterUnsorted, true)
+        let value = ToroidalPoolSet.createToroidal (ParallelOptions()) 2<latticeDistance> 2<latticeDistance> 2<sorterCount> 8<sorterCount> selection (models 12) (tests 4)
+        Assert.Equal<int>([|1;0;0;0|], value.Pools |> Array.map (fun p -> p.Members.Length))
+        Assert.Equal(initialSorterSelection.InOrder, InitialSorterSelection.fromString (InitialSorterSelection.toString initialSorterSelection.InOrder))
+
+    [<Fact>]
+    let ``partial InOrder populations have distinct pool identities`` () =
+        let source, inputs = models 12, tests 4
+        let make count = ToroidalPoolSet.createToroidal (ParallelOptions()) 2<latticeDistance> 2<latticeDistance> 4<sorterCount> count initialSorterSelection.InOrder source inputs
+        Assert.NotEqual((make 5<sorterCount>).Pools[0].Id, (make 6<sorterCount>).Pools[0].Id)
+
+    [<Theory>]
     [<InlineData(2, 3, 14)>]
     [<InlineData(2, 3, 12)>]
     [<InlineData(1, 1, 3)>]

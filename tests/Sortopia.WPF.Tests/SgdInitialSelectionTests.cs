@@ -59,7 +59,7 @@ public sealed class SgdInitialSelectionTests
         Assert.Empty(tracking.Error);
         var selection = Assert.Single(editor.ResultsParameterDefaults, row => row.Key == "InitialSorterSelection");
         Assert.True(selection.Value.IsInitialSelection);
-        Assert.Equal(new[] { "Random", "Best" }, selection.Value.Selection.Modes);
+        Assert.Equal(new[] { "Random", "Best", "InOrder" }, selection.Value.Selection.Modes);
         Assert.Equal("Random", selection.Value.Selection.Mode);
         selection.Value.Selection.Mode = "Best";
         Assert.Empty(selection.Error);

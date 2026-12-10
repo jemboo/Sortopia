@@ -106,7 +106,7 @@ let main args =
             PoolCount = 2; SortersPerPool = population; InitialSorterModelCount = 2 * population; ParentSorterFraction = 1.0; ChildrenPerParent = 1
             InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 7)); Generations = generations
             MutationMod = 3; AdjustCeLengthFrequency = 1; SortedFractionForSizeCutoff = 0.8; PrioritizeNewMutants = false
-            DistinctSorterHashes = true; SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount }
+            DistinctSorterHashes = distinctSorterHashes.Local; SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount }
         let observe (snapshot: sorterPoolSet) =
             let label = $"generation-{snapshot.Generation}"
             save label (sortopiaDataType.SorterPoolSet label) (sortopiaStorageData.SorterPoolSet snapshot)

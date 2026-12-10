@@ -27,7 +27,7 @@ public sealed class FunctionBuilderTests
         var validations = 0;
         var support = new functionParameterSupport(empty.Defaults, empty.Guidance, empty.Preview, empty.EditorRules,
             FuncConvert.FromFunc<FSharpList<parameterBinding>, FSharpFunc<FSharpList<parameterSpan>, string>>(_ =>
-                FuncConvert.FromFunc<FSharpList<parameterSpan>, string>(_ => { validations++; return ""; })));
+                FuncConvert.FromFunc<FSharpList<parameterSpan>, string>(_ => { validations++; return ""; })), empty.IsActive);
         FSharpList<paramKeyDescriptor> required = [ParamKey.describe(ParamKeys.channelCountKey)];
         FSharpList<functionOutputDefinition> outputs = [new(Models, ["ChannelCount"], [])];
         Action<runHost> execute;

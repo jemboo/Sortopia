@@ -22,16 +22,23 @@ public sealed record GridFileInfo(string FullPath, string ProjectName, string Fu
         var name = function.GetString() ?? "";
         if (!name.StartsWith("sorter-sgd.toroidal-standard.", StringComparison.Ordinal)
             && !name.StartsWith("sorter-sgd.toroidal-scan.", StringComparison.Ordinal)
-            && !name.StartsWith("sorter-sgd.toroidal-diffuse.", StringComparison.Ordinal)) return null;
+            && !name.StartsWith("sorter-sgd.toroidal-diffuse.", StringComparison.Ordinal)
+            && !name.StartsWith("sorter-sgd.toroidal.", StringComparison.Ordinal)) return null;
         var parameters = inspection.Kind == "Run parameters";
         if (!parameters && (inspection.Kind != "Results data"
             || !data.TryGetProperty("DataType", out var type) || type.GetString() != "SorterPoolSummarySet")) return null;
         var values = data.GetProperty(parameters ? "Parameters" : "QueryParameters").EnumerateArray()
             .ToDictionary(value => value.GetProperty("Key").GetString()!, value => value.GetProperty("Value").GetString()!);
         var labels = new List<string>();
-        foreach (var (key, label) in new[] { ("SorterCountPerPool", "Capacity/pool"), ("MutationMod", "MutationMod"),
+        values.TryGetValue("ToroidalMode", out var mode);
+        foreach (var (key, label) in new[] { ("ToroidalMode", "Mode"), ("SorterCountPerPool", "Capacity/pool"), ("MutationMod", "MutationMod"),
             ("DwellTime", "Dwell"), ("GridDiffusionSeed", "Diffusion seed"), ("MigrationCount", "Migrants/neighbor"), ("MigrationInterval", "Migration interval") })
+        {
+            if (mode is "Standard" or "Scan" or "Diffuse"
+                && (key == "DwellTime" && mode != "Scan" || key == "GridDiffusionSeed" && mode != "Diffuse"
+                    || key is "MigrationCount" or "MigrationInterval" && mode != "Standard")) continue;
             if (values.TryGetValue(key, out var value)) labels.Add($"{label} {value}");
+        }
         var generations = "";
         if (values.TryGetValue("GenerationCurrent", out var last))
             generations = values.TryGetValue("GenerationFirst", out var first) && first != last
