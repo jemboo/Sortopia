@@ -28,7 +28,7 @@ public sealed partial class PreparedExecutionTests
                 ListModule.OfSeq(results.ParameterDefaults.Where(b => b.KeyName != key && b.KeyName != "InitialPoolSelection"))),
             FSharpOption<setupConfig>.Some(new(setup.DatabaseName, setup.FunctionName, setup.FunctionVersion,
                 ListModule.OfSeq(setup.Outputs.Select(output => output.DataType.IsSorterPoolSet
-                    ? new setupDataTypeConfig(output.DataType, output.SourceProjectId, ListModule.OfSeq(output.QueryParameterKeys.Append(key).Distinct())) : output)),
+                    ? new setupDataTypeConfig(output.DataType, output.SourceProjectId, ListModule.OfSeq(output.QueryParameterKeys.Append(key).Distinct()), null) : output)),
                 ListModule.OfSeq(setup.ParameterDefaults.Where(b => b.KeyName != key)))));
         var parent = ProjectSnapshot.create(original.ParentProjectId, original.ProjectName, changed);
         var capacities = ParameterSpan.fromTexts(key, parameterValueType.Integer, ["4", "8", "16", "32"]);

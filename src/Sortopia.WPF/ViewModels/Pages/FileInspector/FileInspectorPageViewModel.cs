@@ -27,7 +27,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
     private InspectorRunContext? producingRun;
     private readonly Func<ProducingRun, Task>? openRun;
 
-    public FileInspectorPageViewModel(Action goBack, Func<string?, string?> pickFolder, Func<ProducingRun, Task>? openRun = null)
+    public FileInspectorPageViewModel(Action goBack, Func<string?, string?> pickFolder, Func<ProducingRun, Task>? openRun = null, Func<string, Guid?, Task>? branchSnapshot = null)
     {
         this.openRun = openRun;
         OpenRunCommand = new RelayCommand(async () =>
@@ -51,6 +51,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
         FilterCommand = new RelayCommand(async () => await LoadFolderAsync(CurrentFolder, 0), () => CurrentFolder.Length > 0 && !IsBrowsing);
         OpenReferenceCommand = new RelayCommand(async value => { if (value is InspectorReference reference) await OpenReferenceAsync(reference); });
         InitializeGridViewer();
+        InitializeSnapshotBranch(branchSnapshot);
     }
 
     public string RootFolder { get => rootFolder; private set => SetProperty(ref rootFolder, value); }
@@ -226,6 +227,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
         inspectionCancellation?.Cancel();
         using var request = new CancellationTokenSource();
         inspectionCancellation = request;
+        NotifySnapshotBranch();
         OnPropertyChanged(nameof(IsInspecting));
         if (!preserveGridHistory) { BinMovie = null; Lattice = null; }
         SnapshotMembers = null;
@@ -285,7 +287,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
                 if (file is not null) Metadata = [InspectionNode.Leaf("Path", file.FullPath), InspectionNode.Leaf("Listed size", file.Size)];
             }
         }
-        finally { if (ReferenceEquals(inspectionCancellation, request)) { inspectionCancellation = null; OnPropertyChanged(nameof(IsInspecting)); NotifyGridHeader(); ScheduleHistoryRefresh(); } }
+        finally { if (ReferenceEquals(inspectionCancellation, request)) { inspectionCancellation = null; OnPropertyChanged(nameof(IsInspecting)); NotifyGridHeader(); NotifySnapshotBranch(); ScheduleHistoryRefresh(); } }
     }
 
     public async Task OpenReferenceAsync(InspectorReference reference)
@@ -308,6 +310,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
     public void Cancel() { StopHistoryMonitoring(); browseCancellation?.Cancel(); inspectionCancellation?.Cancel(); BinMovie?.Pause(); Lattice?.Pause(); SnapshotMembers?.Cancel(); }
     public void Dispose()
     {
+        snapshotBranchDisposed = true;
         Cancel(); IsGridViewer = false; BinMovie = null; Lattice = null; SnapshotMembers = null;
         ClearGridSnapshots(); GridPoolNetworks.Dispose(); GridBinNetworks.Dispose(); gridHistoryCache = null; gridDisplayedHistory = null;
     }

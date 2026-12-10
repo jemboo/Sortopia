@@ -266,6 +266,29 @@ To extend a run, increase SnapshotCount, save, update progress and execute its p
 
 ### Evolution from saved pools
 
+Open a saved evolution snapshot in the File Inspector or select a generation in
+the evolution viewer and choose **Branch from this snapshot**. The action is
+available only for generations with a saved permanent population, not summary-only
+generations. It creates a new editable branch module, project and run in Workspace.
+Standard SGD uses `sorter-sgd.from-pools.*`; toroidal SGD uses
+`sorter-sgd.toroidal.*` and retains its Standard, Scan or Diffuse mode.
+
+The extended `sorter-pool.source` setup pins the exact snapshot and its recorded
+`SortableTests` dependency by project, phase, query and data IDs. No source query
+parameters need to be duplicated. Evolution parameters are initialized from the
+producing invocation and can be edited independently before saving and generating
+run parameters. The source project, results and checkpoints remain untouched;
+the new project begins with no results or checkpoints and starts at generation
+zero. Existing pool-seeded initialization rules reset birthdays and genealogy
+while retaining models, evaluations and mutation cursors; the chosen evolution
+settings control selection, capacity and subsequent mutation.
+
+Saving and reopening preserves the exact references. Configuration-only copies
+keep these references pointing to the original saved inputs. The original inputs
+must remain accessible until setup generation copies them into the branch; after
+preparation, execution and checkpoint resume use the frozen local copies.
+
+Existing configurations remain compatible with the parameter-query workflow.
 Use `sorter-pool.source` as the setup function and either
 `sorter-sgd.from-pools.msrs.simple` or `sorter-sgd.from-pools.msuf4.simple` as the
 results function. Select a source project for `SorterPoolSet` and the project

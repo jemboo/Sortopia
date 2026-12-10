@@ -182,7 +182,7 @@ public sealed class FunctionOutputContractTests : IDisposable
             // Fetching tests from a multi-output source must not require model-only keys.
             var source = world.Modules[0].Projects[0];
             var testKeys = ListModule.OfArray(new[] { "ChannelCount", "SortableDataFormat" });
-            var entry = new setupDataTypeConfig(sortopiaDataType.NewSortableTests(""), source.Definition.id, testKeys);
+            var entry = new setupDataTypeConfig(sortopiaDataType.NewSortableTests(""), source.Definition.id, testKeys, null);
             var selected = WorkspaceData.loadScopedSource(WorkspaceRunDocument.resolveByRunId(world, source.Runs[0].id), temporary.FullName, entry,
                 Parameters([RunExecutionTests.Binding("ChannelCount", "4", parameterValueType.Integer), Format]), Token);
             Assert.Equal(tests[0].Reference, selected.Reference);

@@ -243,6 +243,12 @@ type FileRunHost(scope: RunExecutionScope, workspaceRoot: string, token: Cancell
                     source
             let definition = SetupFunctionCatalog.require setup.FunctionName
             let sources = entries |> List.map (fun entry -> findSource (entry.SourceProjectId, entry.DataType, parameters))
+            if setup.FunctionName = SetupFunctionNames.poolSource then
+                let pool = sources |> List.find (fun source -> source.Reference.DataType = sortopiaDataType.SorterPoolSet "")
+                let tests = sources |> List.find (fun source -> source.Reference.DataType = sortopiaDataType.SortableTests "")
+                let entry = entries |> List.find (fun entry -> entry.DataType = pool.Reference.DataType)
+                let sourceStore = SortopiaFileDb(WorkspaceData.scopedProjectFolder scope workspaceRoot entry.SourceProjectId, entry.SourceProjectId)
+                FilePoolSetup.validateExactTests entry (sourceStore.GetPath pool.Reference) tests.Reference token
             let inputs = sources |> List.map _.Reference
             let plan = OutputPlan.create parent.Id (string setup.DatabaseName) true (string setup.FunctionName)
                                         setup.FunctionVersion definition.Outputs

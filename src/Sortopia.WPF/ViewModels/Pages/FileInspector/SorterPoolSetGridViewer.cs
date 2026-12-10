@@ -57,7 +57,7 @@ public sealed partial class FileInspectorPageViewModel
     public bool IsGridViewer
     {
         get => isGridViewer;
-        private set { SetProperty(ref isGridViewer, value); ConfigureGridPlayback(); }
+        private set { SetProperty(ref isGridViewer, value); ConfigureGridPlayback(); NotifySnapshotBranch(); }
     }
     public object? GridPlayback => IsGridViewer ? (object?)Lattice ?? BinMovie : null;
     public GridFileInfo? GridFile { get => gridFile; private set { SetProperty(ref gridFile, value); NotifyGridHeader(); } }

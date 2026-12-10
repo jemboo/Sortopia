@@ -642,7 +642,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     public string SetupDataTypesError => DataTypesError(EffectiveSetupOutputs) is { Length: > 0 } error ? error
         : InheritedSetupDataTypes.Select(row => row.Error).FirstOrDefault(e => e.Length > 0) ?? "";
     private string[] EffectiveSetupKeys => EffectiveSetupDataTypes.SelectMany(row => row.queryParameterKeys).Distinct(StringComparer.Ordinal).ToArray();
-    private sourceQueryContract SourceContractFor(setupDataTypeConfigDto row) => WorkspaceSourceContracts.Resolve(
+    private sourceQueryContract SourceContractFor(setupDataTypeConfigDto row) => row.sourceData is not null ? SourceContracts.resolve([]) : WorkspaceSourceContracts.Resolve(
         sources().FirstOrDefault(p => p.Id == row.sourceProjectId), row.dataType.kind, row.dataType.value);
     private string[] SourceKeysFor(setupDataTypeConfigDto row) => SourceContractFor(row).QueryKeys.ToArray();
     private sourceQueryContract SourceSetupContract => SourceContracts.combine(EffectiveSetupDataTypes.Where(row => NeedsSource(row.dataType)).Select(SourceContractFor));
@@ -837,7 +837,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
         description = value.description, resultsDatabaseName = value.resultsDatabaseName, resultsParameterDefaults = value.resultsParameterDefaults,
         resultsQueries = IsProject ? value.resultsDataTypes : null, setupQueries = IsProject && IsBranch ? (value.setupDataTypes ?? []).Select(row => new resultsDataTypeConfigDto { dataType = row.dataType, queryParameterKeys = row.queryParameterKeys }).ToArray() : null,
         setupDatabaseName = IsBranch ? value.setupDatabaseName : null, setupParameterDefaults = IsBranch ? value.setupParameterDefaults : null,
-        setupSources = IsBranch ? (value.setupDataTypes ?? []).Select(row => new setupSourceConfigDto { dataType = row.dataType, sourceProjectId = row.sourceProjectId }).ToArray() : null
+        setupSources = IsBranch ? (value.setupDataTypes ?? []).Select(row => new setupSourceConfigDto { dataType = row.dataType, sourceProjectId = row.sourceProjectId, sourceData = WorkspaceSetupSourceOverride.CopyData(row.sourceData) }).ToArray() : null
         });
     }
     public void LoadModuleOverrides(moduleOverridesDto value)
@@ -925,7 +925,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
         description = Description, resultsFunctionName = ResultsFunctionName, resultsParameterDefaults = EffectiveOutputDefaults,
         setupFunctionName = IsBranch ? SetupFunctionName : "", setupParameterDefaults = IsBranch ? EffectiveSetupDefaults : [],
         setupSources = IsBranch ? EffectiveSetupDataTypes.Where(row => NeedsSource(row.dataType))
-            .Select(row => new setupSourceConfigDto { dataType = row.dataType, sourceProjectId = row.sourceProjectId }).ToArray() : []
+            .Select(row => new setupSourceConfigDto { dataType = row.dataType, sourceProjectId = row.sourceProjectId, sourceData = WorkspaceSetupSourceOverride.CopyData(row.sourceData) }).ToArray() : []
     };
     private parameterBindingDto[]? SaveDefaults(bool setup) => (setup ? SetupParameterDefaultsOverride : ResultsParameterDefaultsOverride).IsOverridden
         ? (setup ? LocalSetupParameterDefaults : LocalResultsParameterDefaults).Select(row => row.ToDto()).ToArray() : null;

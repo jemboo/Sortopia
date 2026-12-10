@@ -21,9 +21,9 @@ type internal WorkspaceImportIdentity() =
     let origin (value: inheritedFromDto) = mapNullable (fun value -> { value with moduleId = replace value.moduleId }) value
     let sources entries =
         if isNull entries then null
-        else entries |> Array.map (fun (entry: setupSourceConfigDto) -> { entry with sourceProjectId = replace entry.sourceProjectId })
+        else entries |> Array.map (fun (entry: setupSourceConfigDto) -> { entry with sourceProjectId = if isNull (box entry.sourceData) then replace entry.sourceProjectId else entry.sourceProjectId })
     let settings (value: projectSettingsDto) = mapNullable (fun value ->
-        { value with setupDataTypes = value.setupDataTypes |> mapNullable (Array.map (fun entry -> { entry with sourceProjectId = replace entry.sourceProjectId })) }) value
+        { value with setupDataTypes = value.setupDataTypes |> mapNullable (Array.map (fun entry -> { entry with sourceProjectId = if isNull (box entry.sourceData) then replace entry.sourceProjectId else entry.sourceProjectId })) }) value
     let rewriteProject (value: ProjectDocument) =
         let dto = value.Definition
         let id = replacements[dto.id]

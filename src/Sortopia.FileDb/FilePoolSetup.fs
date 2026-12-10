@@ -10,6 +10,12 @@ open Sortopia.Workspaces
 /// File-backed execution of sorter-pool.source preserves the complete saved
 /// payload while validating and copying it with bounded population memory.
 module internal FilePoolSetup =
+    let validateExactTests (entry: setupDataTypeConfig) path testsReference token =
+        if entry.SourceData.IsSome then
+            let header = DataEnvelope.readHeader path token
+            let testsReferences = DataEnvelope.dependencies header.Envelope |> List.filter (fun reference -> reference.DataType = sortopiaDataType.SortableTests "")
+            if testsReferences <> [testsReference] then invalidArg "sourceData" "Exact snapshot selection must use its saved SortableTests dependency."
+
     let prepare (scope: RunExecutionScope) workspaceRoot parameters (token: CancellationToken) =
         let run = scope.Run
         let setup = run.Setup.Value
@@ -29,9 +35,11 @@ module internal FilePoolSetup =
         let poolKey, testsKey = (output poolType).Key, (output testsType).Key
         let store = SortopiaFileDb(WorkspaceData.scopedProjectFolder scope workspaceRoot run.ParentProjectId, run.ParentProjectId)
         let sourceStore = SortopiaFileDb(WorkspaceData.scopedProjectFolder scope workspaceRoot poolEntry.SourceProjectId, poolEntry.SourceProjectId)
+        validateExactTests poolEntry (sourceStore.GetPath poolReference) testsData.Reference token
         let sourceFunction = (scope.FindProject poolEntry.SourceProjectId).Value.Snapshot.Results.FunctionName
         let generation =
-            if (ResultsFunctionCatalog.require sourceFunction).SupportsEvolutionReporting then
+            if poolEntry.SourceData.IsSome then None
+            elif (ResultsFunctionCatalog.require sourceFunction).SupportsEvolutionReporting then
                 Some (FunctionParameters.required ParamKeys.generationCurrentKey parameters)
             else None
         // The full source is validated before either input is published.

@@ -102,6 +102,9 @@
                                 <DataTrigger Binding="{Binding HasSnapshotMembers}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
                             </Style.Triggers></Style></TextBlock.Style>
                         </TextBlock>
+                        <Button x:Name="BranchSnapshotButton" Content="Branch from this snapshot" Command="{Binding BranchFromSnapshotCommand}"
+                                ToolTip="{Binding BranchSnapshotHint}" HorizontalAlignment="Left" Margin="0,0,0,8"
+                                Visibility="{Binding HasSnapshotMembers, Converter={StaticResource BoolVisibility}}" />
                         <Border Visibility="{Binding HasSnapshotMembers, Converter={StaticResource BoolVisibility}}"
                                 Height="{Binding ViewportHeight, ElementName=DetailsViewport}" MinHeight="480">
                             <local:SnapshotMembersView x:Name="SnapshotMembersPanel" DataContext="{Binding SnapshotMembers}" />

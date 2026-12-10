@@ -32,7 +32,7 @@ module FunctionConfiguration =
 
     let validateSetupSource (config: setupConfig) (entry: setupDataTypeConfig) (source: sourceProjectSnapshot) =
         match SetupFunctionCatalog.functions |> Map.tryFind config.FunctionName with
-        | Some definition when definition.ParametersFromSources && config.FunctionVersion = definition.Version ->
+        | Some definition when definition.ParametersFromSources && config.FunctionVersion = definition.Version && entry.SourceData.IsNone ->
             let contract = ResultsSourceContracts.resolve source.Results.FunctionName entry.DataType source.Results.DataTypes[entry.DataType]
             SourceContracts.requireParameters contract |> ignore
             let outside = SourceContracts.missingQueryKeys entry.QueryParameterKeys contract
@@ -43,6 +43,16 @@ module FunctionConfiguration =
 
     let validateSetup requireSources (config: setupConfig) =
         let definition = SetupFunctionCatalog.require config.FunctionName
+        let pinned = config.Outputs |> List.filter (fun entry -> entry.SourceData.IsSome)
+        if not pinned.IsEmpty then
+            if config.FunctionName <> SetupFunctionNames.poolSource then invalidArg "sourceData" "Exact snapshot sources require sorter-pool.source."
+            if pinned.Length <> config.Outputs.Length then invalidArg "sourceData" "Pin both the snapshot and its matching tests."
+            if pinned |> List.exists (fun entry -> not entry.QueryParameterKeys.IsEmpty) then invalidArg "sourceData" "Exact sources have no query parameters."
+            for entry in pinned do
+                let identity = entry.SourceData.Value
+                if identity.DataId = Guid.Empty || identity.QueryId = Guid.Empty then invalidArg "sourceData" "An exact source requires nonempty data and query IDs."
+                if entry.DataType = sortopiaDataType.SorterPoolSet "" && identity.IsSetup then
+                    invalidArg "sourceData" "Choose a saved permanent SorterPoolSet result."
         if String.IsNullOrWhiteSpace config.FunctionVersion then invalidArg "setupFunctionVersion" "A setup function version is required."
         if config.FunctionVersion = definition.Version then
             validateOutputs definition config.DataTypes
@@ -83,7 +93,7 @@ module FunctionConfiguration =
                     if executable && not resolved then invalidArg "sourceProjectId" "Resolve both source projects before executing the copy setup."
                     let contract =
                         if resolved then
-                            settings.Outputs |> List.map (fun entry ->
+                            settings.Outputs |> List.filter (fun entry -> entry.SourceData.IsNone) |> List.map (fun entry ->
                                 let source = value.ResolvedSources[entry.DataType].Results
                                 let contract = ResultsSourceContracts.resolve source.FunctionName entry.DataType source.DataTypes[entry.DataType]
                                 let outside = SourceContracts.missingQueryKeys entry.QueryParameterKeys contract

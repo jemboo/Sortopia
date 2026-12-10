@@ -103,7 +103,7 @@ public sealed class ConfigurationCleanupTests : IDisposable
         var writer = (IRunDatabase)storage;
         writer.Save(storage.Outputs.Output(dataType, ListModule.Empty<storedDataReference>()), FuncConvert.FromFunc<Unit, sortopiaStorageData>(_ => payload));
         var source = WorkspaceData.loadScopedSource(scope, temporary.FullName,
-            new setupDataTypeConfig(dataType, parent.Definition.id, ListModule.Empty<string>()), parameters, Token);
+            new setupDataTypeConfig(dataType, parent.Definition.id, ListModule.Empty<string>(), null), parameters, Token);
         Assert.Equal(storage.Outputs.Stored.Head.Reference, source.Reference);
         var currentKey = DataKey.create(parent.Definition.id, config.DatabaseName, false, config.FunctionName,
             ResultsFunctionCatalog.require(config.FunctionName).Version, dataType, config.DataTypes[dataType], parameters, ListModule.Empty<storedDataReference>());
@@ -120,7 +120,7 @@ public sealed class ConfigurationCleanupTests : IDisposable
             Assert.Null(type.GetProperty("ResultsQueryParameterKeys"));
             Assert.Null(type.GetProperty("SetupDataTypes"));
         }
-        Assert.Equal(new[] { "DataType", "SourceProjectId" }, typeof(setupSourceConfig).GetProperties().Select(p => p.Name));
+        Assert.Equal(new[] { "DataType", "SourceProjectId", "SourceData" }, typeof(setupSourceConfig).GetProperties().Select(p => p.Name));
         foreach (var name in new[] { "SourceGenerationInterval", "SourceMutationMod", "DatabaseName", "ProjectName", "RunName" })
             Assert.DoesNotContain(ParamKeys.all, key => key.Name == name);
         Assert.All(ResultsFunctionCatalog.functions.Values, definition => Assert.False(string.IsNullOrWhiteSpace(definition.Version)));

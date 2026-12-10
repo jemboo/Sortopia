@@ -176,7 +176,8 @@ public sealed partial class WorkspaceConfigurationViewModel
         if (DeclaredSetup is not { } outputs) return [];
         return outputs.Select(output => new setupDataTypeConfigDto {
             dataType = output.dataType, queryParameterKeys = SelectedQueryKeys(output.dataType, true),
-            sourceProjectId = NeedsSource(output.dataType) ? EffectiveSetupSource(output.dataType) : Guid.Empty
+            sourceProjectId = NeedsSource(output.dataType) ? EffectiveSetupSource(output.dataType) : Guid.Empty,
+            sourceData = NeedsSource(output.dataType) ? EffectiveSourceData(output.dataType) : null
         }).ToArray();
     }
     private void RefreshContractRows()

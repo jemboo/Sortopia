@@ -19,6 +19,7 @@
     <Compile Include="RunExecutionTiming.fs" />
     <Compile Include="RunDataCleanup.fs" />
     <Compile Include="FileInspection.fs" />
+    <Compile Include="SnapshotBranch.fs" />
     <Compile Include="ExecutionResources.fs" />
     <Compile Include="ExecutionTuning.fs" />
     <Compile Include="ExecutionCpuBudget.fs" />

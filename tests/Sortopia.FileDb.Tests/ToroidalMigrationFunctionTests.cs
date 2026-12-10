@@ -34,8 +34,8 @@ public sealed partial class PreparedExecutionTests
         var poolType = sortopiaDataType.NewSorterPoolSet("");
         var testsType = sortopiaDataType.NewSortableTests("");
         var setup = new setupConfig("Setup", SetupFunctionNames.poolSource, "1", [
-            new(poolType, initializer.Definition.id, ["SorterPoolLatticeWidth", "SorterPoolLatticeHeight"]),
-            new(testsType, testsProject.Definition.id, ["PrefixLibId"])], [
+            new(poolType, initializer.Definition.id, ["SorterPoolLatticeWidth", "SorterPoolLatticeHeight"], null),
+            new(testsType, testsProject.Definition.id, ["PrefixLibId"], null)], [
             ParameterBinding.create(ParamKeys.sorterPoolLatticeWidthKey, 2), ParameterBinding.create(ParamKeys.sorterPoolLatticeHeightKey, 2),
             Bind("PrefixLibId", prefix, parameterValueType.PrefixLibId)]);
         var name = unified ? (msrs ? ResultsFunctionNames.toroidalMsrsSimpleSgd : ResultsFunctionNames.toroidalMsuf4SimpleSgd) : diffuse

@@ -80,9 +80,9 @@ module internal WorkspaceSavePlan =
             | None -> id
             | Some copy -> copiedIds.GetValueOrDefault(struct (copy.Id, id), id)
         let remapSources folder (entries: setupDataTypeConfigDto array) =
-            if isNull entries then null else entries |> Array.map (fun entry -> { entry with sourceProjectId = remapSource folder entry.sourceProjectId })
+            if isNull entries then null else entries |> Array.map (fun entry -> { entry with sourceProjectId = if isNull (box entry.sourceData) then remapSource folder entry.sourceProjectId else entry.sourceProjectId })
         let remapAssignments folder (entries: setupSourceConfigDto array) =
-            if isNull entries then null else entries |> Array.map (fun entry -> { entry with sourceProjectId = remapSource folder entry.sourceProjectId })
+            if isNull entries then null else entries |> Array.map (fun entry -> { entry with sourceProjectId = if isNull (box entry.sourceData) then remapSource folder entry.sourceProjectId else entry.sourceProjectId })
         let settings folder (value: projectSettingsDto) =
             if isNull (box value) then value else { value with setupDataTypes = remapSources folder value.setupDataTypes }
         let identifyProject (value: ProjectDocument) folder : ProjectDocument =

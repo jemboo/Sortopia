@@ -34,12 +34,17 @@ with
     member this.QueryParameterKeys = this.Outputs |> List.collect (fun entry -> entry.QueryParameterKeys) |> List.distinct
 
 /// Editable source assignment; output contracts belong to the selected function.
-type setupSourceConfig = { DataType: sortopiaDataType; SourceProjectId: Guid<projectId> }
+[<CLIMutable>]
+type sourceDataIdentity = { DataId: System.Guid; QueryId: System.Guid; IsSetup: bool }
+
+/// None retains the original parameter-query selection. Some pins immutable saved data.
+type setupSourceConfig = { DataType: sortopiaDataType; SourceProjectId: Guid<projectId>; SourceData: sourceDataIdentity option }
 
 type setupDataTypeConfig = {
     DataType: sortopiaDataType
     SourceProjectId: Guid<projectId>
     QueryParameterKeys: string<paramKeyName> list
+    SourceData: sourceDataIdentity option
 }
 
 type setupConfig =
@@ -106,7 +111,11 @@ module ProjectConfiguration =
         name "setupFunctionName" (UMX.untag value.FunctionName)
         name "setupFunctionVersion" value.FunctionVersion
         outputs "setupSortopiaDataTypes" value.SortopiaDataTypes
-        for entry in value.Outputs do keys "setupQueryParameterKeys" entry.QueryParameterKeys
+        for entry in value.Outputs do
+            keys "setupQueryParameterKeys" entry.QueryParameterKeys
+            entry.SourceData |> Option.iter (fun source ->
+                if source.DataId = System.Guid.Empty || source.QueryId = System.Guid.Empty then invalidArg "sourceData" "An exact source requires nonempty data and query IDs."
+                if not entry.QueryParameterKeys.IsEmpty then invalidArg "sourceData" "An exact source has no query parameters.")
         ParameterBinding.validateUnique value.ParameterDefaults
         let conflict = ParameterSets.overlapError (value.ParameterDefaults |> List.map _.KeyName) (value.Outputs |> List.collect _.QueryParameterKeys)
         if conflict <> "" then invalidArg "setupQueryParameterKeys" ("Setup query keys require spans. " + conflict)
@@ -243,8 +252,9 @@ module RunSources =
         | Some setup, Some spans ->
             let sources = setup.Outputs |> List.filter (fun entry -> isRequired entry.DataType && UMX.untag entry.SourceProjectId <> System.Guid.Empty) |> List.map (fun entry ->
                 let source = find entry.SourceProjectId |> Option.defaultWith (fun () -> invalidArg "sourceProjectId" $"Source project '{entry.SourceProjectId}' was not found.")
-                if not (List.contains entry.DataType source.Results.SortopiaDataTypes) then invalidArg "sourceProjectId" $"Source project '{source.ProjectName}' does not provide '{entry.DataType}'."
-                RunConfiguration.sourceParameters source.Results.DataTypes[entry.DataType] setup.ParameterDefaults spans
+                if entry.SourceData.IsNone then
+                    if not (List.contains entry.DataType source.Results.SortopiaDataTypes) then invalidArg "sourceProjectId" $"Source project '{source.ProjectName}' does not provide '{entry.DataType}'."
+                    RunConfiguration.sourceParameters source.Results.DataTypes[entry.DataType] setup.ParameterDefaults spans
                 entry.DataType, source) |> Map.ofList
             { value with sources = sources }
         | _ -> invalidArg "run" "Run setup inputs must match its project."

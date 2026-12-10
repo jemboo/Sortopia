@@ -35,8 +35,8 @@ public sealed partial class PreparedExecutionTests
             [new() { keyName = testsKey, values = prefix ? prefixes : ["4", "8"] }]);
         var setup = new setupConfig("Local inputs", setupName, SetupFunctionCatalog.require(setupName).Version,
             ListModule.OfArray(new[] {
-                new setupDataTypeConfig(modelsType, modelsSource.Definition.id, ListModule.Singleton("ChannelCount")),
-                new setupDataTypeConfig(testsType, testsSource.Definition.id, ListModule.Singleton(testsKey)) }),
+                new setupDataTypeConfig(modelsType, modelsSource.Definition.id, ListModule.Singleton("ChannelCount"), null),
+                new setupDataTypeConfig(testsType, testsSource.Definition.id, ListModule.Singleton(testsKey), null) }),
             ListModule.Singleton(Bind("ChannelCount", channels.ToString())));
         var consumer = Project("Consumer", new projectConfiguration("Evaluate copied inputs",
             new resultsConfig("Results", ResultsFunctionNames.sorterEval, ResultsFunctionCatalog.require(ResultsFunctionNames.sorterEval).Version,

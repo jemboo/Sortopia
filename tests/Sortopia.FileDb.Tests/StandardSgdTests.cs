@@ -61,8 +61,8 @@ public sealed partial class PreparedExecutionTests
                 ListModule.OfArray(new[] {prefixBinding, Bind("SortableDataFormat", "Bools", parameterValueType.Text)})), null));
         var setup = new setupConfig("Setup", SetupFunctionNames.evaluationSource, SetupFunctionCatalog.require(SetupFunctionNames.evaluationSource).Version,
             ListModule.OfArray(new[] {
-                new setupDataTypeConfig(modelsType, models.Definition.id, ListModule.Singleton("PrefixLibId")),
-                new setupDataTypeConfig(testsType, tests.Definition.id, ListModule.Singleton("PrefixLibId")) }), ListModule.Singleton(prefixBinding));
+                new setupDataTypeConfig(modelsType, models.Definition.id, ListModule.Singleton("PrefixLibId"), null),
+                new setupDataTypeConfig(testsType, tests.Definition.id, ListModule.Singleton("PrefixLibId"), null) }), ListModule.Singleton(prefixBinding));
         var functionName = msrs ? ResultsFunctionNames.standardMsrsSimpleSgd : ResultsFunctionNames.standardMsuf4SimpleSgd;
         var definition = ResultsFunctionCatalog.require(functionName);
         var queryKeys = (resultsSpans?.Select(span => span.keyName) ?? []).Distinct();

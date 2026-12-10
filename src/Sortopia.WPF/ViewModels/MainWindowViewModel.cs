@@ -32,7 +32,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         networksPage = new NetworksPageViewModel(ReturnHome);
         randomNetworksPage = new RandomNetworksPageViewModel(ReturnHome);
         sgdPage = new SgdPageViewModel(ReturnHome);
-        fileInspectorPage = new FileInspectorPageViewModel(ReturnHome, pickWorkspaceFolder, OpenProducingRunAsync);
+        fileInspectorPage = new FileInspectorPageViewModel(ReturnHome, pickWorkspaceFolder, OpenProducingRunAsync, BranchFromSnapshotAsync);
         resultsExecutionPage = new ResultsExecutionPageViewModel(ReturnHome, pickWorkspaceFolder, launchSettings: new ResultsLaunchSettings(), openRun: OpenProducingRunAsync, inspectHistory: OpenEvolutionHistoryAsync);
         workspacePage = new WorkspacePageViewModel(ReturnHome, pickWorkspaceFolder, workspaceSettings ?? new WorkspaceFolderSettings(), confirmWorkspaceChanges, pickExistingWorkspaceFolder, openWorkspaceFolder,
             () => OpenFileInspector(true), OpenWorkspaceResultsExecutionAsync, confirmWorkspaceReset, () => resultsExecutionPage.IsBusy, pickWorkspaceExportFolder);
@@ -53,6 +53,10 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task OpenProducingRunAsync(ProducingRun target)
     {
         if (await workspacePage.OpenProducingRunAsync(target)) CurrentPage = workspacePage;
+    }
+    private async Task BranchFromSnapshotAsync(string path, Guid? runId)
+    {
+        if (await workspacePage.BranchFromSnapshotAsync(path, runId)) CurrentPage = workspacePage;
     }
     private void OpenResultsExecution()
     {

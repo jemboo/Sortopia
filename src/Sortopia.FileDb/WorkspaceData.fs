@@ -5,8 +5,13 @@ open System.Threading
 open Sortopia.Runs
 open Sortopia.Functions
 open Sortopia.Workspaces
+open FSharp.UMX
 
 module WorkspaceData =
+    let private pinned (entry: setupDataTypeConfig) =
+        entry.SourceData |> Option.map (fun value ->
+            { ProjectId = entry.SourceProjectId; Id = UMX.tag value.DataId; QueryId = UMX.tag value.QueryId
+              Phase = RunExecutionPhase.fromIsSetup value.IsSetup; DataType = entry.DataType })
     /// Resolve upstream results using the producer's configuration, not the
     /// consumer's setup projection. Multiple dependency variants are ambiguous.
     let private sourceKey (source: sourceProjectSnapshot) (entry: setupDataTypeConfig) parameters =
@@ -36,10 +41,18 @@ module WorkspaceData =
     let loadScopedSource (scope: RunExecutionScope) workspaceRoot (entry: setupDataTypeConfig) parameters token =
         let source = scope.FindProject entry.SourceProjectId
                      |> Option.defaultWith (fun () -> invalidOp $"Source project '{entry.SourceProjectId}' was not found.")
-        loadSourceAt (scopedProjectFolder scope workspaceRoot entry.SourceProjectId) source.Snapshot entry parameters token
+        let folder = scopedProjectFolder scope workspaceRoot entry.SourceProjectId
+        match pinned entry with
+        | Some reference ->
+            match (SortopiaFileDb(folder, entry.SourceProjectId) :> ISortopiaDb).Load(reference, token) with
+            | Ok value -> value
+            | Error error -> invalidOp error
+        | None -> loadSourceAt folder source.Snapshot entry parameters token
 
     let internal findScopedSource (scope: RunExecutionScope) workspaceRoot (entry: setupDataTypeConfig) parameters token =
         let source = scope.FindProject entry.SourceProjectId
                      |> Option.defaultWith (fun () -> invalidOp $"Required project '{entry.SourceProjectId}' was not found.")
         let store = SortopiaFileDb(scopedProjectFolder scope workspaceRoot entry.SourceProjectId, entry.SourceProjectId)
-        store.FindResultReferences(sourceKey source.Snapshot entry parameters, token) |> oneSource source.Snapshot entry
+        match pinned entry with
+        | Some reference -> reference
+        | None -> store.FindResultReferences(sourceKey source.Snapshot entry parameters, token) |> oneSource source.Snapshot entry

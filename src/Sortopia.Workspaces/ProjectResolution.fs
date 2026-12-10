@@ -34,12 +34,13 @@ module ProjectResolution =
         if UMX.untag name = "" then [] else
         SetupFunctionCatalog.outputs name |> List.map (fun (dataType, keys) ->
             let source = if FunctionConfiguration.requiresSource name dataType then sources |> List.tryFind (fun entry -> entry.DataType = dataType) |> Option.map (fun entry -> entry.SourceProjectId) |> Option.defaultValue (UMX.tag System.Guid.Empty) else UMX.tag System.Guid.Empty
-            { DataType = dataType; SourceProjectId = source; QueryParameterKeys = [] })
+            let pinned = sources |> List.tryFind (fun entry -> entry.DataType = dataType) |> Option.bind _.SourceData
+            { DataType = dataType; SourceProjectId = source; QueryParameterKeys = []; SourceData = pinned })
     let resultsVersion (name: string<resultsFunctionName>) = if UMX.untag name = "" then "" else (ResultsFunctionCatalog.require name).Version
     let setupVersion (name: string<setupFunctionName>) = if UMX.untag name = "" then "" else (SetupFunctionCatalog.require name).Version
     let sources (entries: setupDataTypeConfig list) : setupSourceConfig list =
         entries |> List.filter (fun entry -> UMX.untag entry.SourceProjectId <> System.Guid.Empty)
-        |> List.map (fun entry -> { DataType = entry.DataType; SourceProjectId = entry.SourceProjectId })
+        |> List.map (fun entry -> { DataType = entry.DataType; SourceProjectId = entry.SourceProjectId; SourceData = entry.SourceData })
 
     // Database names start on each project; the remaining defaults may come from modules.
     let configuration hasSetup : projectConfiguration = {
@@ -59,7 +60,7 @@ module ProjectResolution =
         Setup = value.Setup |> Option.map (fun setup -> {
             DatabaseName = setup.DatabaseName; ParameterDefaults = Some setup.ParameterDefaults; ExcludedDefaults = []
             Sources = Some (setup.Outputs |> List.filter (fun entry -> FunctionConfiguration.requiresSource setup.FunctionName entry.DataType)
-                            |> List.map (fun entry -> { DataType = entry.DataType; SourceProjectId = entry.SourceProjectId }))
+                            |> List.map (fun entry -> { DataType = entry.DataType; SourceProjectId = entry.SourceProjectId; SourceData = entry.SourceData }))
             Queries = setup.Outputs |> List.map (fun entry -> { DataType = entry.DataType; QueryParameterKeys = entry.QueryParameterKeys }) }) }
     let private validateDatabase value =
         if System.String.IsNullOrWhiteSpace value then invalidArg "databaseName" "Database name must not be blank."

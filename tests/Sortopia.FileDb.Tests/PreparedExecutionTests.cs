@@ -76,7 +76,7 @@ public sealed partial class PreparedExecutionTests : IDisposable
         if (branch)
         {
             var definition = SetupFunctionCatalog.functions[setupName];
-            var outputs = ListModule.OfSeq(source.ResultsSnapshot().Results.DataTypes.Select(entry => new setupDataTypeConfig(entry.Key, source.Definition.id, entry.Value)));
+            var outputs = ListModule.OfSeq(source.ResultsSnapshot().Results.DataTypes.Select(entry => new setupDataTypeConfig(entry.Key, source.Definition.id, entry.Value, null)));
             var setup = new setupConfig("Setup", setupName, definition.Version, outputs, ListModule.OfArray<parameterBinding>([.. models, .. activators, .. initial, format]));
             var results = Results(ResultsFunctionNames.sorterEval, [Bind("SorterEvalType", "V1", parameterValueType.Text), Bind("CollectSortableTests", "false", parameterValueType.Boolean)]);
             target = Project("Consumer", new projectConfiguration("Consumer", results, FSharpOption<setupConfig>.Some(setup)),
@@ -102,8 +102,8 @@ public sealed partial class PreparedExecutionTests : IDisposable
         var evalType = sortopiaDataType.NewSorterSetEval("");
         var setup = new setupConfig("Setup", SetupFunctionNames.evaluationStandardMssiSimple, SetupFunctionCatalog.require(SetupFunctionNames.evaluationStandardMssiSimple).Version,
             ListModule.OfArray(new[] {
-                new setupDataTypeConfig(testsType, Guid.Empty, ListModule.Empty<string>()),
-                new setupDataTypeConfig(modelsType, Guid.Empty, ListModule.OfArray(new[] { "Repl" })) }),
+                new setupDataTypeConfig(testsType, Guid.Empty, ListModule.Empty<string>(), null),
+                new setupDataTypeConfig(modelsType, Guid.Empty, ListModule.OfArray(new[] { "Repl" }), null) }),
             ListModule.OfArray<parameterBinding>([.. Models, .. InitialSelection, Bind("SortableDataFormat", "Bools", parameterValueType.Text)]));
         var results = new resultsConfig("Results", ResultsFunctionNames.sorterEval, ResultsFunctionCatalog.require(ResultsFunctionNames.sorterEval).Version,
             ListModule.OfArray(new[] { new resultsDataTypeConfig(evalType, ListModule.Singleton("CollectSortableTests")) }),

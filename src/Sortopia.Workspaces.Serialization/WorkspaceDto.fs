@@ -18,9 +18,9 @@ type sortopiaDataTypeDto = { kind: string; value: string }
 [<CLIMutable>]
 type resultsDataTypeConfigDto = { dataType: sortopiaDataTypeDto; queryParameterKeys: string array }
 [<CLIMutable>]
-type setupDataTypeConfigDto = { dataType: sortopiaDataTypeDto; sourceProjectId: Guid; queryParameterKeys: string array }
+type setupDataTypeConfigDto = { dataType: sortopiaDataTypeDto; sourceProjectId: Guid; queryParameterKeys: string array; sourceData: sourceDataIdentity }
 [<CLIMutable>]
-type setupSourceConfigDto = { dataType: sortopiaDataTypeDto; sourceProjectId: Guid }
+type setupSourceConfigDto = { dataType: sortopiaDataTypeDto; sourceProjectId: Guid; sourceData: sourceDataIdentity }
 [<CLIMutable>]
 type projectLocalSettingsDto = {
     resultsQueries: resultsDataTypeConfigDto array
@@ -107,21 +107,23 @@ module private Contract =
     let spanFrom (value: parameterSpan) = { keyName = UMX.untag value.KeyName; values = List.toArray value.Values; valueType = Nullable(int value.ValueType) }
     let depth value =
         if value > 64 then invalidArg "hierarchy" "Workspace nesting must not exceed 64 levels."
+    let copySource (value: sourceDataIdentity) =
+        { DataId = value.DataId; QueryId = value.QueryId; IsSetup = value.IsSetup }
 
 module SetupDataTypeConfigDto =
     let fromDomain (value: setupDataTypeConfig) : setupDataTypeConfigDto =
         { dataType = SortopiaDataTypeDto.fromDomain value.DataType; sourceProjectId = UMX.untag value.SourceProjectId
-          queryParameterKeys = value.QueryParameterKeys |> List.map UMX.untag |> List.toArray }
+          queryParameterKeys = value.QueryParameterKeys |> List.map UMX.untag |> List.toArray; sourceData = value.SourceData |> Option.map Contract.copySource |> Option.toObj }
     let toDomain (value: setupDataTypeConfigDto) : setupDataTypeConfig =
         if isNull (box value) then nullArg "setupDataType"
         { DataType = SortopiaDataTypeDto.toDomain value.dataType; SourceProjectId = UMX.tag value.sourceProjectId
-          QueryParameterKeys = Contract.array "queryParameterKeys" value.queryParameterKeys |> Array.map UMX.tag<paramKeyName> |> Array.toList }
+          QueryParameterKeys = Contract.array "queryParameterKeys" value.queryParameterKeys |> Array.map UMX.tag<paramKeyName> |> Array.toList; SourceData = Option.ofObj value.sourceData |> Option.map Contract.copySource }
 
 module SetupSourceConfigDto =
     let fromDomain (value: setupSourceConfig) : setupSourceConfigDto =
-        { dataType = SortopiaDataTypeDto.fromDomain value.DataType; sourceProjectId = UMX.untag value.SourceProjectId }
+        { dataType = SortopiaDataTypeDto.fromDomain value.DataType; sourceProjectId = UMX.untag value.SourceProjectId; sourceData = value.SourceData |> Option.map Contract.copySource |> Option.toObj }
     let toDomain (value: setupSourceConfigDto) : setupSourceConfig =
-        { DataType = SortopiaDataTypeDto.toDomain value.dataType; SourceProjectId = UMX.tag value.sourceProjectId }
+        { DataType = SortopiaDataTypeDto.toDomain value.dataType; SourceProjectId = UMX.tag value.sourceProjectId; SourceData = Option.ofObj value.sourceData |> Option.map Contract.copySource }
 
 module RunDto =
     let fromDomain (value: run) : runDto =

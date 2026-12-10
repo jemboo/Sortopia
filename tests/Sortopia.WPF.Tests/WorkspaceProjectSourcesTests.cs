@@ -83,7 +83,7 @@ public sealed class WorkspaceProjectSourcesTests : IDisposable
         var consumer = Consumer(source).ResolvedRuns()[0];
         var modelsType = sortopiaDataType.NewSorterModelSet("");
         var keys = Microsoft.FSharp.Collections.ListModule.Singleton("SortableDataFormat");
-        var entry = new setupDataTypeConfig(modelsType, source.Definition.id, keys);
+        var entry = new setupDataTypeConfig(modelsType, source.Definition.id, keys, null);
         var error = Assert.Throws<ArgumentException>(() => Sortopia.Functions.FunctionConfiguration.validateSetupSource(
             consumer.ProjectConfiguration.Setup.Value, entry, source.ResultsSnapshot()));
         Assert.Contains("subset", error.Message);

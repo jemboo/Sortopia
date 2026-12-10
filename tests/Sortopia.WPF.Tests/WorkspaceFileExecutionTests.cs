@@ -103,7 +103,7 @@ public sealed class WorkspaceFileExecutionTests : IDisposable
         public void Save(runDataOutput output, sortopiaStorageData value) => outputs.Save(output, value);
         public storedDataReference Find(Guid projectId, sortopiaDataType dataType, parameterSet parameters)
         {
-            var entry = new setupDataTypeConfig(dataType, projectId, ListModule.Empty<string>());
+            var entry = new setupDataTypeConfig(dataType, projectId, ListModule.Empty<string>(), null);
             var data = WorkspaceData.loadScopedSource(scope, root, entry, parameters, Token);
             loaded[data.Reference] = data.Value;
             Reads.Add((projectId, dataType));
@@ -294,9 +294,9 @@ public sealed class WorkspaceFileExecutionTests : IDisposable
         // Model-only parameters do not affect the source's library/format projection.
         var other = parameters.WithBinding(ParameterBinding.create(ParamKeys.channelCountKey, 8));
         Assert.Equal(loaded.Reference, WorkspaceData.loadScopedSource(WorkspaceRunDocument.resolveByRunId(world, branch.Id), temporary.FullName, entry, other, Token).Reference);
-        var wrongType = new setupDataTypeConfig(sortopiaDataType.NewSortableTests("different"), source.Definition.id, entry.QueryParameterKeys);
+        var wrongType = new setupDataTypeConfig(sortopiaDataType.NewSortableTests("different"), source.Definition.id, entry.QueryParameterKeys, null);
         Assert.Contains("does not provide", Assert.Throws<InvalidOperationException>(() => WorkspaceData.loadScopedSource(WorkspaceRunDocument.resolveByRunId(world, branch.Id), temporary.FullName, wrongType, parameters, Token)).Message);
-        var absent = new setupDataTypeConfig(entry.DataType, Guid.NewGuid(), entry.QueryParameterKeys);
+        var absent = new setupDataTypeConfig(entry.DataType, Guid.NewGuid(), entry.QueryParameterKeys, null);
         Assert.Contains("not found", Assert.Throws<InvalidOperationException>(() => WorkspaceData.loadScopedSource(WorkspaceRunDocument.resolveByRunId(world, branch.Id), temporary.FullName, absent, parameters, Token)).Message);
         var first = Execute(world, "Consumer"); Completed(first);
         var dataFiles = Directory.GetFiles(temporary.FullName, "*.msgpack", SearchOption.AllDirectories).Where(path => path.Contains(Path.DirectorySeparatorChar + "data" + Path.DirectorySeparatorChar)).ToDictionary(path => path, File.ReadAllBytes);

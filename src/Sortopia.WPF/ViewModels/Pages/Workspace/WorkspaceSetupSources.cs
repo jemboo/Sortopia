@@ -1,4 +1,5 @@
 using Sortopia.Workspaces.Serialization;
+using Sortopia.Runs;
 
 namespace Sortopia.WPF.ViewModels.Pages.Workspace;
 
@@ -7,6 +8,9 @@ public sealed class WorkspaceSetupSourceOverride : WorkspaceOverrideState
 {
     private readonly Func<Guid> inherited;
     private Guid value;
+    private sourceDataIdentity? sourceData;
+    internal Func<sourceDataIdentity?> InheritedData { get; set; } = () => null;
+    internal sourceDataIdentity? SourceData => IsOverridden ? sourceData : InheritedData();
     internal WorkspaceSetupSourceOverride(string title, string owner, Func<Guid> inherited,
         Func<WorkspaceConfigurationViewModel?> source, bool canOverride)
         : base(title, owner, source, canOverride) => this.inherited = inherited;
@@ -14,10 +18,11 @@ public sealed class WorkspaceSetupSourceOverride : WorkspaceOverrideState
     public Guid Value
     {
         get => IsOverridden ? value : inherited();
-        set { if (CanEditValue && this.value != value) { this.value = value; RefreshInherited(); NotifyChanged(); } }
+        set { if (CanEditValue && this.value != value) { this.value = value; sourceData = null; RefreshInherited(); NotifyChanged(); } }
     }
-    protected override void SeedOverride() => value = inherited();
-    internal void Load(Guid value) { this.value = value; LoadState(true); }
+    protected override void SeedOverride() { value = inherited(); sourceData = CopyData(InheritedData()); }
+    internal static sourceDataIdentity? CopyData(sourceDataIdentity? data) => data is null ? null : new(data.DataId, data.QueryId, data.IsSetup);
+    internal void Load(Guid value, sourceDataIdentity? data = null) { this.value = value; sourceData = CopyData(data); LoadState(true); }
 }
 
 public sealed partial class WorkspaceConfigurationViewModel
@@ -28,6 +33,9 @@ public sealed partial class WorkspaceConfigurationViewModel
         Parent?.EffectiveSetupDataTypes.FirstOrDefault(row => SameType(row.dataType, type))?.sourceProjectId ?? Guid.Empty;
     private Guid EffectiveSetupSource(sortopiaDataTypeDto type) =>
         setupSourceOverrides.TryGetValue((type.kind, type.value), out var state) && state.IsOverridden ? state.Value : InheritedSetupSource(type);
+    private sourceDataIdentity? EffectiveSourceData(sortopiaDataTypeDto type) =>
+        WorkspaceSetupSourceOverride.CopyData(setupSourceOverrides.TryGetValue((type.kind, type.value), out var state) && state.IsOverridden
+            ? state.SourceData : Parent?.EffectiveSetupDataTypes.FirstOrDefault(row => SameType(row.dataType, type))?.sourceData);
     private WorkspaceConfigurationViewModel? DefinedSetupSourceOwner(sortopiaDataTypeDto type) =>
         IsRun ? Parent?.DefinedSetupSourceOwner(type) : frozenSettings is not null ? this
         : setupSourceOverrides.TryGetValue((type.kind, type.value), out var state) && state.IsOverridden ? this
@@ -42,6 +50,7 @@ public sealed partial class WorkspaceConfigurationViewModel
         var state = new WorkspaceSetupSourceOverride(type.kind, IsModule ? "module" : IsProject ? "project" : "run",
             () => InheritedSetupSource(type), () => Parent?.DefinedSetupSourceOwner(type), IsDefaults);
         state.FixedByFunction = () => !NeedsSource(type);
+        state.InheritedData = () => Parent?.EffectiveSetupDataTypes.FirstOrDefault(row => SameType(row.dataType, type))?.sourceData;
         state.IsReadOnly = IsReadOnly;
         state.Changed += NotifyChanged;
         setupSourceOverrides.Add(key, state);
@@ -51,12 +60,12 @@ public sealed partial class WorkspaceConfigurationViewModel
     {
         foreach (var state in setupSourceOverrides.Values) state.Changed -= NotifyChanged;
         setupSourceOverrides.Clear();
-        foreach (var source in sources ?? []) SetupSourceOverride(source.dataType).Load(source.sourceProjectId);
+        foreach (var source in sources ?? []) SetupSourceOverride(source.dataType).Load(source.sourceProjectId, source.sourceData);
         SetupDataTypes.Clear();
     }
     private setupSourceConfigDto[] LocalSetupSources => (DeclaredSetup ?? [])
         .Where(row => NeedsSource(row.dataType) && setupSourceOverrides.TryGetValue((row.dataType.kind, row.dataType.value), out var state) && state.IsOverridden)
-        .Select(row => new setupSourceConfigDto { dataType = row.dataType, sourceProjectId = EffectiveSetupSource(row.dataType) }).ToArray();
+        .Select(row => new setupSourceConfigDto { dataType = row.dataType, sourceProjectId = EffectiveSetupSource(row.dataType), sourceData = EffectiveSourceData(row.dataType) }).ToArray();
     internal void PrepareSetupSource(string kind, string text)
     {
         var type = new sortopiaDataTypeDto { kind = kind, value = text };

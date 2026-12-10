@@ -1,5 +1,6 @@
 using Sortopia.Workspaces.Serialization;
 using Sortopia.Functions;
+using Sortopia.Runs;
 
 namespace Sortopia.WPF.ViewModels.Pages.Workspace;
 
@@ -22,6 +23,10 @@ public sealed class WorkspaceSetupDataTypeEntry : WorkspaceFormItem
 {
     private readonly Func<IEnumerable<WorkspaceSourceProject>> sources;
     private Guid sourceProjectId;
+    private readonly sourceDataIdentity? sourceData;
+    public sourceDataIdentity? SourceData => SourceOverride is null ? sourceData : SourceOverride.SourceData;
+    public bool CanChooseSource => SourceData is null;
+    public bool CanEditSource => CanChooseSource && SourceOverride?.CanEditValue == true;
     public bool RequiresSource { get; private set; } = true;
     public bool GeneratesData => !RequiresSource;
     private bool allowUnassignedSource;
@@ -33,6 +38,7 @@ public sealed class WorkspaceSetupDataTypeEntry : WorkspaceFormItem
         this.sources = sources;
         SourceOverride = sourceOverride;
         sourceProjectId = value.sourceProjectId;
+        sourceData = WorkspaceSetupSourceOverride.CopyData(value.sourceData);
         DataType = new(value.dataType.kind, value.dataType.value);
         QueryKeys = value.queryParameterKeys.ToArray();
     }
@@ -58,11 +64,12 @@ public sealed class WorkspaceSetupDataTypeEntry : WorkspaceFormItem
         : allowUnassignedSource ? "Choose a shared source here, or let descendant projects choose. Unavailable projects are listed with the reason."
         : "Choose a compatible project. Unavailable projects are listed with the reason.";
     public string[] QueryKeys { get; private set; }
-    private sourceQueryContract SourceContract(WorkspaceSourceProject p) => WorkspaceSourceContracts.Resolve(p, DataType.Kind, DataType.Text);
-    private string QuerySummary(WorkspaceSourceProject p) => SourceContract(p).QueryKeys is { Length: > 0 } keys
+    private sourceQueryContract SourceContract(WorkspaceSourceProject p) => SourceData is not null ? SourceContracts.resolve([]) : WorkspaceSourceContracts.Resolve(p, DataType.Kind, DataType.Text);
+    private string QuerySummary(WorkspaceSourceProject p) => SourceData is not null ? "Exact saved input from the selected snapshot. No source query parameters are needed." : SourceContract(p).QueryKeys is { Length: > 0 } keys
         ? $"Source results query keys: {string.Join(", ", keys)}" : "Source has no results query keys.";
     private string Incompatibility(WorkspaceSourceProject p)
     {
+        if (SourceData is not null) return p.Id == SourceProjectId ? "" : "This input is fixed to the selected snapshot.";
         if (!WorkspaceSourceContracts.HasOutput(p, DataType.Kind, DataType.Text))
         {
             static string TypeName(sortopiaDataTypeDto type) => $"{type.kind} \"{type.value}\"";
@@ -97,5 +104,5 @@ public sealed class WorkspaceSetupDataTypeEntry : WorkspaceFormItem
         QueryKeys = keys.ToArray();
         RefreshSources();
     }
-    internal setupDataTypeConfigDto ToDto() => new() { dataType = DataType.ToDto(), sourceProjectId = SourceProjectId, queryParameterKeys = QueryKeys.ToArray() };
+    internal setupDataTypeConfigDto ToDto() => new() { dataType = DataType.ToDto(), sourceProjectId = SourceProjectId, queryParameterKeys = QueryKeys.ToArray(), sourceData = WorkspaceSetupSourceOverride.CopyData(SourceData) };
 }

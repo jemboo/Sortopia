@@ -224,7 +224,7 @@
                     <local:WorkspaceValueSource DataContext="{Binding SourceOverride}" />
                     <Label Content="Source project" Target="{Binding ElementName=SetupSourceProjectInput}" Padding="0,0,0,4" Foreground="{DynamicResource Workspace.TextPrimary}" />
                     <ComboBox x:Name="SetupSourceProjectInput" ItemsSource="{Binding SourceProjects}" SelectedValuePath="Id" TextSearch.TextPath="Label"
-                              IsEnabled="{Binding SourceOverride.CanEditValue}"
+                              IsEnabled="{Binding CanEditSource}"
                               SelectedValue="{Binding SourceProjectId, Mode=TwoWay}" ToolTip="{Binding SourceLabel}" AutomationProperties.Name="Setup source project"
                               MaxDropDownHeight="420">
                         <ComboBox.ItemTemplate>

@@ -68,7 +68,7 @@ internal sealed class WorkspaceCopySnapshot
     {
         Guid Map(Guid source) => ids.GetValueOrDefault(source, source);
         void Remap(setupSourceConfigDto[]? sources)
-        { foreach (var source in sources ?? []) source.sourceProjectId = Map(source.sourceProjectId); }
+        { foreach (var source in sources ?? []) if (source.sourceData is null) source.sourceProjectId = Map(source.sourceProjectId); }
         var copy = new WorkspaceTreeNode(kind, name, ids[id], family);
         switch (kind)
         {

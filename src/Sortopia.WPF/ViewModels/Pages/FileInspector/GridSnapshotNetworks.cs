@@ -102,6 +102,7 @@ public sealed partial class FileInspectorPageViewModel
 
     private void UpdateGridNetworkSelection()
     {
+        NotifySnapshotBranch();
         if (!IsGridViewer || BinMovie is not { } histogram) return;
         var generation = Lattice?.SelectedGeneration ?? histogram.SelectedGeneration;
         if (!gridSnapshotFiles.TryGetValue(generation, out var file))
