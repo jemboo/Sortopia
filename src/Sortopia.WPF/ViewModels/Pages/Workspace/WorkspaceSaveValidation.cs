@@ -22,6 +22,17 @@ public sealed partial class WorkspacePageViewModel
     public RelayCommand ReviewNodeErrorsCommand { get; private set; } = null!;
     private IReadOnlyList<WorkspaceSaveIssue>? saveIssues;
     public IReadOnlyList<WorkspaceSaveIssue> SaveIssues => saveIssues ??= CollectSaveIssues();
+    private void RefreshMetadataSaveIssues()
+    {
+        if (saveIssues is null) return;
+        // Names and descriptions do not alter parameter validity. Refresh existing
+        // diagnostics (which can mention names) and cheap name checks; retain the
+        // validation result for all previously valid configurations.
+        var invalidConfigurations = saveIssues.Where(issue => issue.Section != "Name").Select(issue => issue.Node).ToHashSet();
+        saveIssues = Roots.SelectMany(root => root.DescendantsAndSelf()).SelectMany(node =>
+            invalidConfigurations.Contains(node) ? IssuesFor(node)
+                : node.NameError.Length > 0 ? [new WorkspaceSaveIssue(node, "Name", node.NameError)] : []).ToArray();
+    }
     private IReadOnlyList<WorkspaceSaveIssue> CollectSaveIssues()
     {
         var issues = Roots.SelectMany(root => root.DescendantsAndSelf()).SelectMany(IssuesFor).ToArray();

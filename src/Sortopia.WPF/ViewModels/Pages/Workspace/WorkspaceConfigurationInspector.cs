@@ -4,6 +4,13 @@ namespace Sortopia.WPF.ViewModels.Pages.Workspace;
 
 public sealed partial class WorkspaceConfigurationViewModel
 {
+    internal WorkspaceItemSnapshot DescriptionSnapshot()
+    {
+        var field = DescriptionOverride;
+        return new("description", "General", field.Title, field.IsOverridden && field.EffectiveValue.Length == 0 ? "(empty)" : field.EffectiveValue,
+            field.HasInheritedSource ? "" : field.IsOverridden ? "Local" : "Default", field.Error,
+            field.InheritedSource ?? (field.IsOverridden ? this : null), IsReadOnly || field.InheritedSource?.IsReadOnly == true);
+    }
     internal bool HasParameterDefaults(bool setup) => (setup ? EffectiveSetupDefaults : EffectiveOutputDefaults).Length > 0;
     internal IEnumerable<WorkspaceItemSnapshot> InspectorSnapshots()
     {
@@ -24,14 +31,14 @@ public sealed partial class WorkspaceConfigurationViewModel
                 .Where(value => ShowParameterDefault(setup, value.keyName, (Sortopia.Runs.parameterValueType)value.valueType, value.value))
                 .OrderBy(value => ParameterEditorOrder(setup, value.keyName)).ThenBy(value => value.keyName, StringComparer.OrdinalIgnoreCase).ToArray();
             return new(setup ? "setupDefaults" : "resultsDefaults", setup ? "Setup" : "Results", "Parameter defaults",
-                values.Length == 0 ? "None" : string.Join("; ", values.Select(value => $"{value.keyName} = {value.value}")), "",
+                values.Length == 0 ? "None" : string.Join("; ", values.Select(value => $"{value.keyName} = {WorkspaceTypedValue.Display((Sortopia.Runs.parameterValueType)value.valueType, value.value)}")), "",
                 setup ? SetupParameterDefaultsError : ResultsParameterDefaultsError, IsRun ? Parent : null, Locked(IsRun ? Parent : null));
         }
         static string Types(IEnumerable<sortopiaDataTypeDto> values) => Summary(values.Select(value => value.value.Length == 0 ? value.kind : $"{value.kind}: {value.value}"));
-        static string Spans(IEnumerable<WorkspaceParameterSpan> values) => Summary(values.Select(span => $"{span.Key}: {string.Join(", ", span.Values.Select(value => value.Text))}"));
+        static string Spans(IEnumerable<WorkspaceParameterSpan> values) => Summary(values.Select(span => $"{span.Key}: {string.Join(", ", span.Values.Select(value => value.DisplayText))}"));
         if (IsBranch) yield return Field("setupFunction", "Setup", SetupFunctionOverride) with { Error = SetupFunctionError };
         yield return Field("resultsFunction", IsBranch ? "Results" : "Functions", ResultsFunctionOverride) with { Error = ResultsFunctionError };
-        yield return Field("description", "General", DescriptionOverride);
+        yield return DescriptionSnapshot();
         if (!IsModule) yield return ProjectField("resultsDatabase", "Results", ResultsDatabaseField);
         if (!IsModule && IsBranch) yield return ProjectField("setupDatabase", "Setup", SetupDatabaseField);
         if (ShowReportingConfiguration)

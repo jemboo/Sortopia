@@ -82,7 +82,7 @@ module ParamKeys =
     let collectSortableTestsKey = ParamKey.boolean "CollectSortableTests"
     let deletionRateKey = ParamKey.floating "DeletionRate"
     let distinctSorterHashesKey = ParamKey.create "DistinctSorterHashes" DistinctSorterHashes.tryParse DistinctSorterHashes.toString
-    let toroidalModeKey = ParamKey.create "ToroidalMode" ToroidalModeKind.tryParse ToroidalModeKind.toString
+    let toroidalModeKey = ParamKey.create "ToroidalMode" ToroidalMode.tryParse ToroidalMode.toString
     let elapsedTimeKey = ParamKey.text "ElapsedTime"
     let excludeSelfCeKey = ParamKey.boolean "ExcludeSelfCe"
     let generationCurrentKey = ParamKey.integer "GenerationCurrent"
@@ -108,10 +108,6 @@ module ParamKeys =
     let messageKey = ParamKey.text "Message"
     let modificationRateKey = ParamKey.floating "ModificationRate"
     let mutationModKey = ParamKey.integer "MutationMod"
-    let migrationIntervalKey = ParamKey.integer "MigrationInterval"
-    let migrationCountKey = ParamKey.integer "MigrationCount"
-    let dwellTimeKey = ParamKey.integer "DwellTime"
-    let gridDiffusionSeedKey = ParamKey.integer "GridDiffusionSeed"
     let mutationRateKey = ParamKey.floating "MutationRate"
     let mutatorParamsKey = ParamKey.text "MutatorParams"
     let mutatorVariantKey = ParamKey.text "MutatorVariantKey"
@@ -218,10 +214,6 @@ module ParamKeys =
         ParamKey.describe messageKey
         ParamKey.describe modificationRateKey
         ParamKey.describe mutationModKey
-        ParamKey.describe migrationIntervalKey
-        ParamKey.describe migrationCountKey
-        ParamKey.describe dwellTimeKey
-        ParamKey.describe gridDiffusionSeedKey
         ParamKey.describe mutationRateKey
         ParamKey.describe mutatorParamsKey
         ParamKey.describe mutatorVariantKey

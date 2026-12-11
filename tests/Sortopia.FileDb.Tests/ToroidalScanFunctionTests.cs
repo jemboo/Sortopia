@@ -1,4 +1,5 @@
 using Sortopia.Functions;
+using Sortopia.Evaluation.Sgd;
 using Sortopia.Runs;
 using Xunit;
 
@@ -19,16 +20,16 @@ public sealed partial class PreparedExecutionTests
     {
         var name = msrs ? ResultsFunctionNames.toroidalScanMsrsSimpleSgd : ResultsFunctionNames.toroidalScanMsuf4SimpleSgd;
         var definition = ResultsFunctionCatalog.require(name);
-        Assert.Equal("2", definition.Version);
+        Assert.Equal("3", definition.Version);
         Assert.True(definition.SupportsEvolutionReporting);
         Assert.DoesNotContain(definition.RequiredParameters, key => key.Name is "InitialPoolSelection" or "InitialSorterSelection" or "InitialSorterModelCount" or "MigrationCount" or "MigrationInterval");
         var defaults = definition.ParameterSupport.Defaults.Invoke(new([], [], definition.RequiredParameters));
         var parameters = parameterSet.fromBindings(defaults);
-        Assert.Equal(10, parameters.TryFind(ParamKeys.dwellTimeKey).Value);
+        Assert.Equal(toroidalMode.NewScan(new(10)), parameters.TryFind(ParamKeys.toroidalModeKey).Value);
         FunctionValidation.validate(definition, parameters);
         foreach (var dwell in new[] { 0, -1 })
-            Assert.Throws<ArgumentException>(() => FunctionValidation.validate(definition, parameters.WithBinding(ParameterBinding.create(ParamKeys.dwellTimeKey, dwell))));
-        FunctionValidation.validate(definition, parameters.WithBinding(ParameterBinding.create(ParamKeys.dwellTimeKey, int.MaxValue)));
-        Assert.Contains(definition.DataTypes.Values, keys => keys.Contains(ParamKeys.dwellTimeKey.Name));
+            Assert.Throws<ArgumentException>(() => ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalMode.NewScan(new(dwell))));
+        FunctionValidation.validate(definition, parameters.WithBinding(ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalMode.NewScan(new(int.MaxValue)))));
+        Assert.Contains(definition.DataTypes.Values, keys => keys.Contains(ParamKeys.toroidalModeKey.Name));
     }
 }

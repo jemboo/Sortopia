@@ -9,6 +9,18 @@
         </ResourceDictionary>
     </UserControl.Resources>
     <StackPanel>
+        <ContentControl x:Name="ToroidalModeEditor" Content="{Binding}">
+            <ContentControl.Style><Style TargetType="ContentControl">
+                <Setter Property="Visibility" Value="Collapsed" />
+                <Setter Property="ContentTemplate"><Setter.Value><DataTemplate /></Setter.Value></Setter>
+                <Style.Triggers><DataTrigger Binding="{Binding IsToroidalMode}" Value="True">
+                    <Setter Property="Visibility" Value="Visible" />
+                    <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
+                        <local:WorkspaceToroidalModeValueEditor DataContext="{Binding Toroidal}" />
+                    </DataTemplate></Setter.Value></Setter>
+                </DataTrigger></Style.Triggers>
+            </Style></ContentControl.Style>
+        </ContentControl>
         <ContentControl x:Name="InitialSelectionEditor" Content="{Binding}">
             <ContentControl.Style>
                 <Style TargetType="ContentControl">

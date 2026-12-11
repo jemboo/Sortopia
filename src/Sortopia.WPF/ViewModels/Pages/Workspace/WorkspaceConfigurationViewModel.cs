@@ -80,7 +80,7 @@ public sealed class WorkspaceParameterSpan : WorkspaceFormItem
         return true;
     }
     public bool IsRepair => isRepair();
-    public string ToroidalCaseLabel => WorkspaceToroidalModeEditor.CaseLabel(Key);
+
     public string Key { get => key; internal set { if (SetProperty(ref key, value)) ValuesChanged(); } }
     public ObservableCollection<WorkspaceTypedValue> Values { get; } = [];
     public RelayCommand AddValueCommand { get; }
@@ -98,7 +98,7 @@ public sealed class WorkspaceParameterSpan : WorkspaceFormItem
         ?? storedType ?? (defaultValue(Key) is { } value ? (parameterValueType)value.valueType : ParamKeys.valueType(Key));
     public string TypeLabel => ParameterValue.label(ValueType);
     public string ValueHint => WorkspaceParameterRules.Hint(support?.Invoke(), Key, ValueType);
-    public string DefaultHint => defaultValue(Key) is { } value ? $"Conflicts with default: {value.value}"
+    public string DefaultHint => defaultValue(Key) is { } value ? $"Conflicts with default: {WorkspaceTypedValue.Display((parameterValueType)value.valueType, value.value)}"
         : IsRepair && queryKeys is not null ? "Retained input; resolve the issue below before generating parameters."
         : queryKeys is not null ? "Project query parameter; supply one or more values in this run." : "Additional parameter; its values are included in the combinations.";
     internal void RefreshInherited()
@@ -180,6 +180,7 @@ public abstract class WorkspaceOverrideState : WorkspaceFormItem
         DescendantFunctionDefinitions = FindDescendantDefinitions?.Invoke() ?? [];
         OnPropertyChanged(""); UseInheritedFunctionCommand.RaiseCanExecuteChanged();
     }
+    internal void RefreshSourceName() => OnPropertyChanged(nameof(SourceLabel));
 }
 
 public sealed class WorkspaceOverrideField : WorkspaceOverrideState
@@ -372,6 +373,8 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
             properties.Add(key, field); field.Changed += NotifyChanged; return field;
         }
         DescriptionOverride = Field(nameof(Description), "Description", false, () => Parent?.Description ?? "");
+        DescriptionOverride.Changed -= NotifyChanged;
+        DescriptionOverride.Changed += NotifyDescriptionChanged;
         ResultsDatabaseField = new("Results database", "Results", this, () => Parent?.ResultsDatabaseName ?? "", () => Parent);
         ResultsDatabaseField.Changed += NotifyChanged;
         ResultsFunctionOverride = Field(nameof(ResultsFunctionName), "Results function", !IsModule, () => Parent?.ResultsFunctionName ?? "", IsModule,
@@ -592,7 +595,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
             if (CanEditDefaults && ReferenceEquals(source, this)) continue;
             var origin = ReferenceEquals(source, this) ? new WorkspaceParameterValueSource("Locked while generated run parameter files exist", null)
                 : new WorkspaceParameterValueSource(source is null ? "Default value" : $"Inherited from {source.Name}", source);
-            yield return new(value.keyName, ParameterValue.label((parameterValueType)value.valueType), value.value,
+            yield return new(value.keyName, ParameterValue.label((parameterValueType)value.valueType), WorkspaceTypedValue.Display((parameterValueType)value.valueType, value.value),
                 IsRun ? spans.Any(span => span.Key == value.keyName) ? "Conflict: also supplied by a run span"
                     : QueryKeys(setup).Contains(value.keyName) ? "Query key · requires an explicit run span" : "Used in every parameter set" : "",
                 origin, CanEditDefaults ? new RelayCommand(() => OverrideParameter(value.keyName, setup)) : null,
@@ -713,6 +716,25 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     }
     public string ValidationError => ValidationIssues.Select(issue => $"{issue.Section}: {issue.Message}").FirstOrDefault() ?? "";
     internal event Action? Changed;
+    internal event Action? DescriptionChanged;
+    private void NotifyDescriptionChanged()
+    {
+        if (loading) return;
+        OnPropertyChanged(nameof(Description));
+        DescriptionChanged?.Invoke();
+    }
+    internal void RefreshDescription()
+    {
+        DescriptionOverride.RefreshInherited();
+        OnPropertyChanged(nameof(Description));
+    }
+    internal void RefreshSourceNames()
+    {
+        foreach (var field in properties.Values) field.RefreshSourceName();
+        ResultsDatabaseField.RefreshSourceName(); SetupDatabaseField.RefreshSourceName();
+        foreach (var row in ResultsParameterDefaults.Concat(SetupParameterDefaults)) row.RefreshSourceName();
+        OnPropertyChanged(nameof(InheritedOutputDefaults)); OnPropertyChanged(nameof(InheritedSetupDefaults));
+    }
     private void ListChanged(WorkspaceListOverride local)
     {
         if (loading) return;

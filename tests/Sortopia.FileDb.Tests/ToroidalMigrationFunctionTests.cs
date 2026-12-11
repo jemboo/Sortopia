@@ -50,16 +50,8 @@ public sealed partial class PreparedExecutionTests
                 "DistinctSorterHashes" => ParameterBinding.create(ParamKeys.distinctSorterHashesKey, distinctSorterHashes.Global),
                 "ParentSorterFraction" => ParameterBinding.create(ParamKeys.parentSorterFractionKey, 0.0),
                 _ => binding })
-            .Concat(diffuse ? [ParameterBinding.create(ParamKeys.gridDiffusionSeedKey, 31)]
-                : scan ? [ParameterBinding.create(ParamKeys.dwellTimeKey, 2)]
-                : new[] { ParameterBinding.create(ParamKeys.migrationIntervalKey, 1), ParameterBinding.create(ParamKeys.migrationCountKey, 1) }).ToArray();
-        if (unified)
-        {
-            var definition = ResultsFunctionCatalog.require(name);
-            defaults = [..defaults, ..definition.ParameterSupport.Defaults.Invoke(new([], [], definition.RequiredParameters))
-                .Where(binding => !defaults.Any(existing => existing.KeyName == binding.KeyName) && binding.KeyName != "ToroidalMode"),
-                ParameterBinding.create(ParamKeys.toroidalModeKey, diffuse ? toroidalModeKind.Diffuse : scan ? toroidalModeKind.Scan : toroidalModeKind.Standard)];
-        }
+            .Append(ParameterBinding.create(ParamKeys.toroidalModeKey, diffuse ? toroidalMode.NewDiffuse(31)
+                : scan ? toroidalMode.NewScan(new(2)) : toroidalMode.NewStandard(new(1, 1)))).ToArray();
         var consumer = Project("Migration", new("Migration", Results(name, defaults), FSharpOption<setupConfig>.Some(setup)));
         var run = RunDto.fromDomain(consumer.ResolvedRuns()[0]);
         run.sgd = FSharpOption<sgdRunConfig>.Some(new(2, 2, FSharpOption<int>.Some(1)));
@@ -144,16 +136,15 @@ public sealed partial class PreparedExecutionTests
     {
         var name = msrs ? ResultsFunctionNames.toroidalStandardMsrsSimpleSgd : ResultsFunctionNames.toroidalStandardMsuf4SimpleSgd;
         var definition = ResultsFunctionCatalog.require(name);
-        Assert.Equal("3", definition.Version);
+        Assert.Equal("4", definition.Version);
         Assert.True(definition.SupportsEvolutionReporting);
         Assert.DoesNotContain(definition.RequiredParameters, key => key.Name is "InitialPoolSelection" or "InitialSorterSelection" or "InitialSorterModelCount");
         var defaults = definition.ParameterSupport.Defaults.Invoke(new([], [], definition.RequiredParameters));
         var parameters = parameterSet.fromBindings(defaults);
-        Assert.Equal(10, parameters.TryFind(ParamKeys.migrationIntervalKey).Value);
-        Assert.Equal(1, parameters.TryFind(ParamKeys.migrationCountKey).Value);
+        Assert.Equal(toroidalMode.NewStandard(new(10, 1)), parameters.TryFind(ParamKeys.toroidalModeKey).Value);
         FunctionValidation.validate(definition, parameters);
-        Assert.Throws<ArgumentException>(() => FunctionValidation.validate(definition, parameters.WithBinding(ParameterBinding.create(ParamKeys.migrationIntervalKey, 0))));
-        Assert.Throws<ArgumentException>(() => FunctionValidation.validate(definition, parameters.WithBinding(ParameterBinding.create(ParamKeys.migrationCountKey, -1))));
-        FunctionValidation.validate(definition, parameters.WithBinding(ParameterBinding.create(ParamKeys.migrationCountKey, 0)));
+        Assert.Throws<ArgumentException>(() => ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalMode.NewStandard(new(0, 1))));
+        Assert.Throws<ArgumentException>(() => ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalMode.NewStandard(new(10, -1))));
+        FunctionValidation.validate(definition, parameters.WithBinding(ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalMode.NewStandard(new(10, 0)))));
     }
 }

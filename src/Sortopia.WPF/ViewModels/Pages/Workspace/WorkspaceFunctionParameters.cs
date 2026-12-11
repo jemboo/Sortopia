@@ -92,8 +92,8 @@ public sealed partial class WorkspaceConfigurationViewModel
         return ParameterStates(setup).Where(state => IsParameterActive(setup, state.Key) || state.IsQuery || state.HasIssue || state.Supply == WorkspaceParameterSupply.None)
             .OrderBy(state => ParameterEditorOrder(setup, state.Key)).ThenBy(state => state.Key, StringComparer.OrdinalIgnoreCase).Select(state =>
         {
-            var values = state.Spans.SelectMany(span => span.Values).Select(value => Display(value.Text)).ToArray();
-            var value = state.Defaults.Length > 0 ? string.Join("; ", state.Defaults.Select(row => Display(row.value)))
+            var values = state.Spans.SelectMany(span => span.Values).Select(value => Display(value.DisplayText)).ToArray();
+            var value = state.Defaults.Length > 0 ? string.Join("; ", state.Defaults.Select(row => Display(WorkspaceTypedValue.Display((parameterValueType)row.valueType, row.value))))
                 : values.Length > 0 ? $"[{string.Join(", ", values)}]" : "Not set";
             if (state.Supply == WorkspaceParameterSupply.None) value = "Not set";
             if (state.Defaults.Length > 0 && state.Spans.Length > 0) value = $"Default: {value}; span: [{string.Join(", ", values)}]";

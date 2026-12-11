@@ -1,4 +1,5 @@
 using Sortopia.Functions;
+using Sortopia.Evaluation.Sgd;
 using Sortopia.Runs;
 using Xunit;
 
@@ -19,26 +20,27 @@ public sealed partial class PreparedExecutionTests
     {
         var name = msrs ? ResultsFunctionNames.toroidalDiffuseMsrsSimpleSgd : ResultsFunctionNames.toroidalDiffuseMsuf4SimpleSgd;
         var definition = ResultsFunctionCatalog.require(name);
-        Assert.Equal("2", definition.Version);
+        Assert.Equal("3", definition.Version);
         Assert.True(definition.SupportsEvolutionReporting);
         Assert.DoesNotContain(definition.RequiredParameters, key => key.Name is "DwellTime" or "InitialPoolSelection" or "InitialSorterSelection" or "InitialSorterModelCount" or "MigrationCount" or "MigrationInterval");
-        Assert.Contains(definition.RequiredParameters, key => key.Name == "GridDiffusionSeed");
+        Assert.Contains(definition.RequiredParameters, key => key.Name == "ToroidalMode");
+        Assert.DoesNotContain(definition.RequiredParameters, key => key.Name == "GridDiffusionSeed");
         Assert.Single(definition.RequiredParameters, key => key.Name == "RngType");
         var defaults = definition.ParameterSupport.Defaults.Invoke(new([], [], definition.RequiredParameters));
         var parameters = parameterSet.fromBindings(defaults);
-        Assert.Equal(0, parameters.TryFind(ParamKeys.gridDiffusionSeedKey).Value);
+        Assert.Equal(toroidalMode.NewDiffuse(0), parameters.TryFind(ParamKeys.toroidalModeKey).Value);
         var sourceDefaults = SetupFunctionCatalog.require(SetupFunctionNames.poolSource).ParameterSupport.Defaults
             .Invoke(new([], [], definition.RequiredParameters));
-        Assert.Equal(0, parameterSet.fromBindings(sourceDefaults).TryFind(ParamKeys.gridDiffusionSeedKey).Value);
+        Assert.NotNull(parameterSet.fromBindings(sourceDefaults).TryFind(ParamKeys.toroidalModeKey));
         FunctionValidation.validate(definition, parameters);
-        Assert.Throws<ArgumentException>(() => FunctionValidation.validate(definition, parameters.WithBinding(ParameterBinding.create(ParamKeys.gridDiffusionSeedKey, -1))));
+        Assert.Throws<ArgumentException>(() => ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalMode.NewDiffuse(-1)));
         foreach (var rng in new[] { "LCG", "Net", "SplitMix64" })
             FunctionValidation.validate(definition, parameters.WithBinding(ParameterBinding.create(ParamKeys.rngTypeKey, rng))
-                .WithBinding(ParameterBinding.create(ParamKeys.gridDiffusionSeedKey, int.MaxValue)));
+                .WithBinding(ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalMode.NewDiffuse(int.MaxValue))));
         Assert.All(definition.DataTypes.Values, keys => {
-            Assert.Contains(ParamKeys.gridDiffusionSeedKey.Name, keys);
+            Assert.Contains(ParamKeys.toroidalModeKey.Name, keys);
             Assert.Contains(ParamKeys.rngTypeKey.Name, keys);
-            Assert.DoesNotContain(ParamKeys.dwellTimeKey.Name, keys);
+            Assert.DoesNotContain("DwellTime", keys);
         });
     }
 }

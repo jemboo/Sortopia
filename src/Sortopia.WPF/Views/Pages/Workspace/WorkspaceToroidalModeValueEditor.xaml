@@ -1,0 +1,25 @@
+<UserControl x:Class="Sortopia.WPF.Views.Pages.Workspace.WorkspaceToroidalModeValueEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="/Sortopia.WPF;component/Styles/WorkspaceTheme.xaml" /></ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="VisibleWhen" />
+            <Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Workspace.TextPrimary}" /><Setter Property="Margin" Value="0,0,0,4" /></Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel IsEnabled="{Binding CanEdit}">
+        <ComboBox x:Name="ModeInput" ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode, Mode=TwoWay}" MinWidth="160" HorizontalAlignment="Left" AutomationProperties.Name="Toroidal mode" />
+        <WrapPanel x:Name="StandardFields" Margin="0,8,0,0" Visibility="{Binding IsStandard, Converter={StaticResource VisibleWhen}}">
+            <StackPanel Margin="0,0,16,0"><TextBlock Text="Migration interval" /><TextBox x:Name="MigrationIntervalInput" Text="{Binding MigrationInterval, UpdateSourceTrigger=PropertyChanged}" InputScope="Number" MinWidth="130" AutomationProperties.Name="Toroidal mode migration interval" /></StackPanel>
+            <StackPanel><TextBlock Text="Migration count" /><TextBox x:Name="MigrationCountInput" Text="{Binding MigrationCount, UpdateSourceTrigger=PropertyChanged}" InputScope="Number" MinWidth="130" AutomationProperties.Name="Toroidal mode migration count" /></StackPanel>
+        </WrapPanel>
+        <StackPanel x:Name="ScanFields" Margin="0,8,0,0" Visibility="{Binding IsScan, Converter={StaticResource VisibleWhen}}">
+            <TextBlock Text="Dwell time" /><TextBox x:Name="DwellTimeInput" Text="{Binding DwellTime, UpdateSourceTrigger=PropertyChanged}" InputScope="Number" MinWidth="130" HorizontalAlignment="Left" AutomationProperties.Name="Toroidal mode dwell time" />
+        </StackPanel>
+        <StackPanel x:Name="DiffuseFields" Margin="0,8,0,0" Visibility="{Binding IsDiffuse, Converter={StaticResource VisibleWhen}}">
+            <TextBlock Text="Grid diffusion seed" /><TextBox x:Name="GridDiffusionSeedInput" Text="{Binding GridDiffusionSeed, UpdateSourceTrigger=PropertyChanged}" InputScope="Number" MinWidth="130" HorizontalAlignment="Left" AutomationProperties.Name="Toroidal mode grid diffusion seed" />
+        </StackPanel>
+        <TextBox Text="{Binding SavedText, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" MaxHeight="100" Margin="0,8,0,0" Visibility="{Binding ShowSavedText, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="Saved toroidal mode value" />
+    </StackPanel>
+</UserControl>

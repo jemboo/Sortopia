@@ -30,13 +30,21 @@ public sealed record GridFileInfo(string FullPath, string ProjectName, string Fu
         var values = data.GetProperty(parameters ? "Parameters" : "QueryParameters").EnumerateArray()
             .ToDictionary(value => value.GetProperty("Key").GetString()!, value => value.GetProperty("Value").GetString()!);
         var labels = new List<string>();
-        values.TryGetValue("ToroidalMode", out var mode);
-        foreach (var (key, label) in new[] { ("ToroidalMode", "Mode"), ("SorterCountPerPool", "Capacity/pool"), ("MutationMod", "MutationMod"),
-            ("DwellTime", "Dwell"), ("GridDiffusionSeed", "Diffusion seed"), ("MigrationCount", "Migrants/neighbor"), ("MigrationInterval", "Migration interval") })
+        if (values.TryGetValue("ToroidalMode", out var modeText))
         {
-            if (mode is "Standard" or "Scan" or "Diffuse"
-                && (key == "DwellTime" && mode != "Scan" || key == "GridDiffusionSeed" && mode != "Diffuse"
-                    || key is "MigrationCount" or "MigrationInterval" && mode != "Standard")) continue;
+            switch (ToroidalMode.tryParse(modeText)?.Value)
+            {
+                case toroidalMode.Standard mode:
+                    labels.Add($"Mode Standard · Migration interval {mode.Item.Interval} · Migrants/neighbor {mode.Item.Count}"); break;
+                case toroidalMode.Scan mode:
+                    labels.Add($"Mode Scan · Dwell {mode.Item.DwellTime}"); break;
+                case toroidalMode.Diffuse mode:
+                    labels.Add($"Mode Diffuse · Diffusion seed {mode.gridDiffusionSeed}"); break;
+                default: labels.Add($"Mode {modeText}"); break;
+            }
+        }
+        foreach (var (key, label) in new[] { ("SorterCountPerPool", "Capacity/pool"), ("MutationMod", "MutationMod") })
+        {
             if (values.TryGetValue(key, out var value)) labels.Add($"{label} {value}");
         }
         var generations = "";

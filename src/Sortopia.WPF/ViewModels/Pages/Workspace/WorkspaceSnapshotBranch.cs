@@ -36,12 +36,6 @@ public sealed partial class WorkspacePageViewModel
             .Where(binding => definition.RequiredParameters.Any(key => key.Name == binding.KeyName))
             .Select(binding => binding.KeyName == "DistinctSorterHashes" && binding.ValueType == parameterValueType.Boolean
                 ? ParameterBinding.fromText(binding.KeyName, parameterValueType.DistinctSorterHashes, bool.Parse(binding.FormattedValue) ? "Global" : "None") : binding).ToList();
-        if (source.Invocation.Results.FunctionName.Contains(".toroidal-") && !parameters.Any(binding => binding.KeyName == "ToroidalMode"))
-        {
-            var mode = source.Invocation.Results.FunctionName.Contains("toroidal-scan") ? toroidalModeKind.Scan
-                : source.Invocation.Results.FunctionName.Contains("toroidal-diffuse") ? toroidalModeKind.Diffuse : toroidalModeKind.Standard;
-            parameters.Add(ParameterBinding.create(ParamKeys.toroidalModeKey, mode));
-        }
         var missing = definition.RequiredParameters.Where(key => parameters.All(binding => binding.KeyName != key.Name)).ToArray();
         parameters.AddRange(definition.ParameterSupport.Defaults.Invoke(new(
             Microsoft.FSharp.Collections.ListModule.OfSeq(parameters), [], Microsoft.FSharp.Collections.ListModule.OfArray(missing))));

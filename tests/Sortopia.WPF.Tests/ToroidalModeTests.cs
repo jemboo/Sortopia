@@ -1,7 +1,6 @@
-using Sortopia.Functions;
 using Sortopia.Core.Serialization;
 using Sortopia.Evaluation.Sgd;
-using Microsoft.FSharp.Collections;
+using Sortopia.Functions;
 using Sortopia.Runs;
 using Sortopia.Workspaces;
 using Sortopia.Workspaces.Serialization;
@@ -12,105 +11,106 @@ namespace Sortopia.WPF.Tests;
 
 public sealed class ToroidalModeTests
 {
+    internal static WorkspaceTreeNode Project(string value)
+    {
+        var module = new WorkspaceTreeNode(WorkspaceEntityKind.Module, "Toroidal", family: hierarchyKind.Branch);
+        module.Editor!.ResultsFunctionName = ResultsFunctionNames.toroidalMsuf4SimpleSgd;
+        var project = new WorkspaceTreeNode(WorkspaceEntityKind.Project, "Project", family: hierarchyKind.Branch);
+        module.Children.Add(project);
+        project.Editor!.LoadLocalSettings(new() { resultsParameterDefaults = [new() { keyName = "ToroidalMode", valueType = (int)parameterValueType.ToroidalMode, value = value }] });
+        return project;
+    }
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Mode_controls_follow_selection_and_keep_inactive_values_in_saved_settings(bool msrs)
+    [InlineData("Standard(migrationInterval=37, migrationCount=3)", "Standard")]
+    [InlineData("Scan(dwellTime=17)", "Scan")]
+    [InlineData("Diffuse(gridDiffusionSeed=29)", "Diffuse")]
+    public void Opening_saved_value_exposes_case_fields_without_creating_other_parameters(string text, string kind)
     {
-        var module = new WorkspaceTreeNode(WorkspaceEntityKind.Module, "Toroidal", family: hierarchyKind.Branch);
-        var editor = module.Editor!;
-        editor.ResultsFunctionName = msrs ? ResultsFunctionNames.toroidalMsrsSimpleSgd : ResultsFunctionNames.toroidalMsuf4SimpleSgd;
-        editor.AddRequiredResultsDefaultsCommand.Execute(null);
-        var project = new WorkspaceTreeNode(WorkspaceEntityKind.Project, "Project", family: hierarchyKind.Branch);
-        module.Children.Add(project);
-        var mode = editor.ResultsParameterDefaults.Single(row => row.Key == "ToroidalMode");
-        Assert.Equal(parameterValueType.ToroidalMode, mode.Value.ValueType);
-        Assert.True(mode.Value.HasChoices);
-        Assert.Equal(new[] { "Standard", "Scan", "Diffuse" }, mode.Value.Choices);
-        var dwell = editor.ResultsParameterDefaults.Single(row => row.Key == "DwellTime");
-        dwell.Value.Text = "17";
-        foreach (var choice in new[] { "Standard", "Scan", "Diffuse", "Standard", "Scan" })
-        {
-            mode.Value.Text = choice;
-            var visible = editor.EditableResultsParameterDefaults.Select(row => row.Key).ToHashSet();
-            var inherited = project.Editor!.InheritedOutputDefaults.Select(row => row.Key).ToHashSet();
-            foreach (var keys in new[] { visible, inherited })
-            {
-                Assert.Equal(choice == "Standard", keys.Contains("MigrationInterval"));
-                Assert.Equal(choice == "Standard", keys.Contains("MigrationCount"));
-                Assert.Equal(choice == "Scan", keys.Contains("DwellTime"));
-                Assert.Equal(choice == "Diffuse", keys.Contains("GridDiffusionSeed"));
-                Assert.Contains("ToroidalMode", keys);
-            }
-            var saved = editor.ToProjectSettings().resultsParameterDefaults;
-            Assert.Equal("17", saved.Single(row => row.keyName == "DwellTime").value);
-            Assert.Equal(choice, saved.Single(row => row.keyName == "ToroidalMode").value);
-            Assert.Contains(saved, row => row.keyName == "MigrationInterval");
-            Assert.Contains(saved, row => row.keyName == "GridDiffusionSeed");
-            Assert.Equal("ToroidalMode", editor.EditableResultsParameterDefaults.First().Key);
-            foreach (var field in editor.EditableResultsParameterDefaults.Where(row => row.ToroidalCaseLabel.Length > 0))
-                Assert.Equal(choice + " settings", field.ToroidalCaseLabel);
-        }
-        mode.Value.Text = "Standard";
-        dwell.Value.Text = "0";
-        Assert.Empty(dwell.Error);
-        mode.Value.Text = "Scan";
-        Assert.NotEmpty(dwell.Error);
-        mode.Value.Text = "Standard";
-        dwell.Value.Text = "invalid";
-        Assert.Contains(dwell, editor.EditableResultsParameterDefaults); // Hidden values must remain repairable.
-        Assert.NotEmpty(dwell.Error);
+        var editor = Project(text).Editor!;
+        var before = MessagePackSetup.serialize(editor.ToLocalSettings());
+        var row = Assert.Single(editor.ResultsParameterDefaults);
+        Assert.True(row.Value.IsToroidalMode);
+        Assert.Equal(kind, row.Value.Toroidal.Mode);
+        Assert.Equal(ToroidalMode.fromString(text), ParameterValue.tryGet<toroidalMode>(ParameterValue.parse(row.ValueType, row.Value.Text)).Value);
+        Assert.Equal(before, MessagePackSetup.serialize(editor.ToLocalSettings()));
+        Assert.DoesNotContain(row.KeyChoices, key => key is "MigrationInterval" or "MigrationCount" or "DwellTime" or "GridDiffusionSeed");
+        Assert.DoesNotContain(editor.ResultsFunctionParameters, parameter => parameter.Name is "MigrationInterval" or "MigrationCount" or "DwellTime" or "GridDiffusionSeed");
     }
 
     [Fact]
-    public void Sealed_diffuse_defaults_and_inspector_hide_other_cases_without_changing_saved_settings()
+    public void All_case_drafts_survive_switches_save_and_reload_inside_one_parameter()
     {
-        var module = new WorkspaceTreeNode(WorkspaceEntityKind.Module, "Toroidal", family: hierarchyKind.Branch);
-        module.Editor!.ResultsFunctionName = ResultsFunctionNames.toroidalMsuf4SimpleSgd;
-        module.Editor.AddRequiredResultsDefaultsCommand.Execute(null);
-        module.Editor.ResultsParameterDefaults.Single(row => row.Key == "ToroidalMode").Value.Text = "Diffuse";
-        var project = new WorkspaceTreeNode(WorkspaceEntityKind.Project, "Project", family: hierarchyKind.Branch);
-        module.Children.Add(project);
-        var before = MessagePackSetup.serialize(project.Editor!.ToProjectSettings());
-        project.Editor.Freeze();
-        Assert.True(project.Editor.HasToroidalModeControls);
-        var fields = project.Editor.InheritedOutputDefaults.ToArray();
-        Assert.Equal("ToroidalMode", fields[0].Key);
-        Assert.Equal("Diffuse settings", fields.Single(row => row.Key == "GridDiffusionSeed").ToroidalCaseLabel);
-        Assert.DoesNotContain(fields, row => row.Key is "DwellTime" or "MigrationInterval" or "MigrationCount");
-        var summary = project.Editor.InspectorSnapshots().Single(row => row.Key == "resultsDefaults").Value;
-        Assert.Contains("ToroidalMode = Diffuse", summary);
-        Assert.DoesNotContain("DwellTime", summary);
-        Assert.DoesNotContain("Migration", summary);
-        Assert.DoesNotContain("DwellTime", project.Editor.ResultsRequirementsHint);
-        Assert.DoesNotContain("MigrationInterval", project.Editor.ResultsRequirementsHint);
-        Assert.Equal(before, MessagePackSetup.serialize(project.Editor.ToProjectSettings()));
+        var editor = Project("Diffuse(gridDiffusionSeed=29)").Editor!;
+        var value = Assert.Single(editor.ResultsParameterDefaults).Value;
+        var fields = value.Toroidal;
+        fields.Mode = "Scan"; fields.DwellTime = "17";
+        fields.Mode = "Standard"; fields.MigrationInterval = "23"; fields.MigrationCount = "3";
+        fields.Mode = "Diffuse";
+        Assert.Equal("29", fields.GridDiffusionSeed);
+        Assert.Empty(value.Error);
+        var saved = MessagePackSetup.deserialize<projectLocalSettingsDto>(MessagePackSetup.serialize(editor.ToLocalSettings()));
+        Assert.Single(saved.resultsParameterDefaults);
+        Assert.Equal("Diffuse(gridDiffusionSeed=29)", editor.ResultsFunctionParameters.Single(row => row.Name == "ToroidalMode").Value);
+        editor.LoadLocalSettings(saved);
+        fields = Assert.Single(editor.ResultsParameterDefaults).Value.Toroidal;
+        fields.Mode = "Scan"; Assert.Equal("17", fields.DwellTime);
+        fields.Mode = "Standard"; Assert.Equal("23", fields.MigrationInterval); Assert.Equal("3", fields.MigrationCount);
+        fields.Mode = "Diffuse"; Assert.Equal("29", fields.GridDiffusionSeed);
     }
 
     [Fact]
-    public void Mode_and_case_span_controls_preserve_saved_values_and_every_combination()
+    public void Unfinished_case_drafts_are_retained_without_invalidating_another_selected_case()
     {
-        var module = new WorkspaceTreeNode(WorkspaceEntityKind.Module, "Toroidal", family: hierarchyKind.Branch);
-        module.Editor!.ResultsFunctionName = ResultsFunctionNames.toroidalMsuf4SimpleSgd;
-        module.Editor.AddRequiredResultsDefaultsCommand.Execute(null);
-        var project = new WorkspaceTreeNode(WorkspaceEntityKind.Project, "Project", family: hierarchyKind.Branch);
+        var editor = Project("Scan(dwellTime=17)").Editor!;
+        var value = Assert.Single(editor.ResultsParameterDefaults).Value;
+        value.Toroidal.DwellTime = "";
+        Assert.NotEmpty(value.EditorError); Assert.NotEmpty(value.Error);
+        value.Toroidal.Mode = "Diffuse";
+        Assert.Empty(value.Error);
+        var saved = editor.ToLocalSettings();
+        editor.LoadLocalSettings(saved);
+        value = Assert.Single(editor.ResultsParameterDefaults).Value;
+        value.Toroidal.Mode = "Scan";
+        Assert.Equal("", value.Toroidal.DwellTime); Assert.NotEmpty(value.EditorError);
+        value.Toroidal.DwellTime = "5";
+        Assert.Empty(value.Error);
+    }
+
+    [Fact]
+    public void Complete_mode_spans_preserve_each_entry_and_other_parameter_combinations()
+    {
+        var project = Project("Scan(dwellTime=10)");
+        project.Parent!.Editor!.AddRequiredResultsDefaultsCommand.Execute(null);
         var run = new WorkspaceTreeNode(WorkspaceEntityKind.Run, "Run", family: hierarchyKind.Branch);
-        module.Children.Add(project); project.Children.Add(run);
-        var mode = WorkspaceParameterSetsPreviewTests.AddSpan(run, "ToroidalMode", false, "Scan", "Diffuse");
-        var dwell = WorkspaceParameterSetsPreviewTests.AddSpan(run, "DwellTime", false, "5", "20");
-        WorkspaceParameterSetsPreviewTests.AddSpan(run, "GridDiffusionSeed", false, "7", "9");
-        Assert.Equal("Scan settings", dwell.ToroidalCaseLabel);
-        Assert.Equal(new[] { "ToroidalMode", "DwellTime", "GridDiffusionSeed" }, run.Editor!.DeclaredResultsParameters.Select(row => row.Key));
-        Assert.DoesNotContain(run.Editor.ResultsFunctionParameters, row => row.Name is "MigrationInterval" or "MigrationCount");
-        var saved = run.Editor.ToRunInputs(run.Id, run.Name, project.Id);
-        var bytes = MessagePackSetup.serialize(saved);
+        project.Children.Add(run);
+        var mode = WorkspaceParameterSetsPreviewTests.AddSpan(run, "ToroidalMode", false,
+            "Scan(dwellTime=5)", "Scan(dwellTime=20)", "Diffuse(gridDiffusionSeed=7)", "Diffuse(gridDiffusionSeed=9)");
+        WorkspaceParameterSetsPreviewTests.AddSpan(run, "MutationMod", false, "0", "1");
+        Assert.Equal(4, mode.Values.Count);
+        mode.Values[0].Toroidal.DwellTime = "6";
+        Assert.Equal("20", mode.Values[1].Toroidal.DwellTime);
+        var saved = run.Editor!.ToRunInputs(run.Id, run.Name, project.Id);
         run.Editor.LoadRun(saved);
-        Assert.Equal(bytes, MessagePackSetup.serialize(run.Editor.ToRunInputs(run.Id, run.Name, project.Id)));
-        var defaults = ListModule.OfSeq(project.Editor!.ToProjectSettings().resultsParameterDefaults.Select(ParameterBindingDto.toDomain));
-        var spans = ListModule.OfSeq(saved.resultsParameterSpans.Select(span => ParameterSpan.fromTexts(span.keyName, (parameterValueType)(span.valueType ?? throw new InvalidOperationException("Missing span type")), ListModule.OfArray(span.values))));
-        var sets = ParameterSets.create(defaults, spans);
-        Assert.Equal(8, sets.Length);
-        Assert.Equal(4, sets.Select(ToroidalModeParameters.read).Distinct().Count());
-        Assert.All(run.Editor.DeclaredResultsParameters, span => Assert.Empty(span.Error));
+        Assert.Equal(MessagePackSetup.serialize(saved), MessagePackSetup.serialize(run.Editor.ToRunInputs(run.Id, run.Name, project.Id)));
+        Assert.Equal(new[] { "MutationMod", "ToroidalMode" }, run.Editor.ResultsParameters.Select(row => row.Key).Order().ToArray());
+        Assert.Equal(8, run.Editor.ResultsParameterSetsPreview.Rows.Count());
+        Assert.Empty(run.Editor.ResultsParametersError);
+    }
+
+    [Fact]
+    public void Inherited_mode_is_overridden_as_one_value_and_locked_values_cannot_change()
+    {
+        var project = Project("Scan(dwellTime=17)");
+        var editor = project.Editor!;
+        var run = new WorkspaceTreeNode(WorkspaceEntityKind.Run, "Run", family: hierarchyKind.Branch);
+        project.Children.Add(run);
+        Assert.Empty(run.Editor!.ResultsParameterDefaults);
+        Assert.Equal("Scan(dwellTime=17)", run.Editor.InheritedOutputDefaults.Single(row => row.Key == "ToroidalMode").Value);
+        var value = Assert.Single(editor.ResultsParameterDefaults).Value;
+        editor.Freeze();
+        var before = MessagePackSetup.serialize(editor.ToProjectSettings());
+        value.Toroidal.Mode = "Diffuse"; value.Toroidal.DwellTime = "99";
+        Assert.Equal(before, MessagePackSetup.serialize(editor.ToProjectSettings()));
     }
 }

@@ -105,9 +105,8 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
 
     public string WorkspaceFolder { get => workspaceFolder; private set => SetProperty(ref workspaceFolder, value); }
     public string Status { get => status; private set => SetProperty(ref status, value); }
-    private string DraftEditError => Roots.Select(root => root.EditError).FirstOrDefault(message => message.Length > 0)
-        ?? Roots.SelectMany(root => root.DescendantsAndSelf()).Select(node => node.DraftSourceError).FirstOrDefault(message => message.Length > 0)
-        ?? savedConfigurationError;
+    private string DraftEditError => SaveIssues.FirstOrDefault() is { } issue
+        ? $"{issue.Node.KindLabel} '{issue.Node.Name}': {issue.Section}: {issue.Message}" : savedConfigurationError;
     public bool HasEditErrors => DraftEditError.Length > 0;
     public string Error
     {
@@ -292,12 +291,14 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
         {
             Roots[0].Changed -= DraftChanged;
             Roots[0].ValidationChanged -= EditValidationChanged;
+            Roots[0].MetadataChanged -= DraftMetadataChanged;
         }
         Roots.Clear();
         Roots.Add(root);
         if (savedWorkspace is not null) root.RememberSavedLocations(WorkspaceFolder);
         root.Changed += DraftChanged;
         root.ValidationChanged += EditValidationChanged;
+        root.MetadataChanged += DraftMetadataChanged;
         Selected = selection;
         HasUnsavedChanges = false;
         RetainedFolders = [];
@@ -516,9 +517,17 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
         HasUnsavedChanges = true;
         EditValidationChanged();
     }
-    private void NotifyDraftProperties()
+    private void DraftMetadataChanged()
     {
-        saveIssues = null;
+        RefreshMetadataSaveIssues();
+        savedConfigurationError = "";
+        HasUnsavedChanges = true;
+        RetainedFolders = [];
+        NotifyDraftProperties(metadataOnly: true);
+    }
+    private void NotifyDraftProperties(bool metadataOnly = false)
+    {
+        if (!metadataOnly) saveIssues = null;
         OnPropertyChanged(nameof(SelectedFolderPath));
         OnPropertyChanged(nameof(SelectedConfigurationPath));
         OnPropertyChanged(nameof(WorkspaceName));
@@ -526,7 +535,7 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
         OnPropertyChanged(nameof(Error));
         OnPropertyChanged(nameof(OperationError));
         OnPropertyChanged(nameof(HasEditErrors));
-        NotifyCommands();
+        NotifyCommands(metadataOnly);
     }
     private void EditValidationChanged()
     {
@@ -558,10 +567,10 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
         OnPropertyChanged(nameof(WorkspaceNameError));
         NotifyCommands();
     }
-    private void NotifyCommands()
+    private void NotifyCommands(bool metadataOnly = false)
     {
-        saveIssues = null;
-        RefreshInspector();
+        if (!metadataOnly) saveIssues = null;
+        if (metadataOnly) RefreshMetadataInspector(); else RefreshInspector();
         NotifySaveValidation();
         NotifyMoveValidation();
         NotifyImportValidation();

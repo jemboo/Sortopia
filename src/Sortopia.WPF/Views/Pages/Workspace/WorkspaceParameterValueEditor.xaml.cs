@@ -10,6 +10,12 @@ public partial class WorkspaceParameterValueEditor : UserControl
 {
     internal void FocusValue()
     {
+        if (value?.IsToroidalMode == true)
+        {
+            ToroidalModeEditor.BringIntoView();
+            ToroidalModeEditor.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.First));
+            return;
+        }
         if (value?.IsInitialSelection == true)
         {
             InitialSelectionEditor.BringIntoView();

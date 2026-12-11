@@ -71,8 +71,8 @@ public sealed partial class WorkspaceTreeNode : ViewModelBase
         nameInput = name;
         Children.CollectionChanged += (_, args) =>
         {
-            if (args.OldItems is not null) foreach (WorkspaceTreeNode child in args.OldItems) { child.Parent = null; child.RefreshInheritedSubtree(); child.Changed -= ChildChanged; child.ValidationChanged -= ChildValidationChanged; }
-            if (args.NewItems is not null) foreach (WorkspaceTreeNode child in args.NewItems) { child.Parent = this; child.RefreshInheritedSubtree(); child.Changed += ChildChanged; child.ValidationChanged += ChildValidationChanged; }
+            if (args.OldItems is not null) foreach (WorkspaceTreeNode child in args.OldItems) { child.Parent = null; child.RefreshInheritedSubtree(); child.Changed -= ChildChanged; child.ValidationChanged -= ChildValidationChanged; child.MetadataChanged -= ChildMetadataChanged; }
+            if (args.NewItems is not null) foreach (WorkspaceTreeNode child in args.NewItems) { child.Parent = this; child.RefreshInheritedSubtree(); child.Changed += ChildChanged; child.ValidationChanged += ChildValidationChanged; child.MetadataChanged += ChildMetadataChanged; }
             RefreshDescendantIssues();
             RefreshExecutionCounts();
             Editor?.RefreshFunctionDefinitions();
@@ -83,6 +83,7 @@ public sealed partial class WorkspaceTreeNode : ViewModelBase
         {
             Editor = new(kind, IsBranch, () => Parent?.Editor, () => Name, SourceProjects, () => Children.Where(node => node.Editor is not null).Select(node => node.Editor!));
             Editor.Changed += ConfigurationChanged;
+            Editor.DescriptionChanged += DescriptionChanged;
         }
     }
     public WorkspaceConfigurationViewModel? Editor { get; }
@@ -143,6 +144,18 @@ public sealed partial class WorkspaceTreeNode : ViewModelBase
 
     internal event Action? Changed;
     internal event Action? ValidationChanged;
+    internal event Action? MetadataChanged;
+    private void ChildMetadataChanged() => MetadataChanged?.Invoke();
+    private void DescriptionChanged()
+    {
+        foreach (var child in Children) child.RefreshDescriptionSubtree();
+        MetadataChanged?.Invoke();
+    }
+    private void RefreshDescriptionSubtree()
+    {
+        Editor?.RefreshDescription();
+        foreach (var child in Children) child.RefreshDescriptionSubtree();
+    }
     private void ChildChanged()
     {
         Editor?.RefreshFunctionDefinitions();
@@ -307,18 +320,28 @@ public sealed partial class WorkspaceTreeNode : ViewModelBase
         set
         {
             if (!CanRename) return;
-            SetProperty(ref nameInput, value);
+            if (!SetProperty(ref nameInput, value)) return;
             var conflict = Collision(value);
-            SetNameError(conflict);
-            if (conflict.Length > 0) return;
-            if (!SetProperty(ref name, value, nameof(Name))) return;
+            SetProperty(ref nameError, conflict, nameof(NameError));
+            if (conflict.Length > 0) { MetadataChanged?.Invoke(); return; }
+            if (!SetProperty(ref name, value, nameof(Name))) { MetadataChanged?.Invoke(); return; }
             if (HasNamedFolder)
             {
                 OnPropertyChanged(nameof(PathName));
                 MarkMoved();
             }
-            foreach (var child in Children) child.RefreshInheritedSubtree();
-            Changed?.Invoke();
+            // Module names appear in inherited function diagnostics. Project/run
+            // names affect identity and paths, but cannot change parameter validity.
+            if (IsProject || IsRun)
+            {
+                foreach (var node in DescendantsAndSelf()) node.Editor?.RefreshSourceNames();
+                MetadataChanged?.Invoke();
+            }
+            else
+            {
+                foreach (var child in Children) child.RefreshInheritedSubtree();
+                Changed?.Invoke();
+            }
         }
     }
     public bool HasNamedFolder => Kind is WorkspaceEntityKind.Module or WorkspaceEntityKind.Project;
@@ -328,10 +351,6 @@ public sealed partial class WorkspaceTreeNode : ViewModelBase
     internal string EditError => nameError.Length > 0 ? $"{KindLabel} ‘{Name}’ — Name: {nameError}"
         : Editor?.ValidationError is { Length: > 0 } error ? $"{KindLabel} '{Name}': {error}"
         : Children.Select(child => child.EditError).FirstOrDefault(message => message.Length > 0) ?? "";
-    private void SetNameError(string value)
-    {
-        if (SetProperty(ref nameError, value, nameof(NameError))) ValidationChanged?.Invoke();
-    }
     private string Collision(string value)
     {
         try { EntityName.validate(value); if (HasNamedFolder) Sortopia.Runs.FolderName.validate(value); }

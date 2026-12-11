@@ -147,81 +147,29 @@ module internal SgdParameterContract =
                                              ParameterBinding.create ParamKeys.sorterCountPerPoolKey capacity]
                 |> ParameterDefaults.select context }
 
-    let migrationParameters parameters =
-        poolParameters parameters |> List.filter (fun key -> key.Name <> ParamKeys.initialPoolSelectionKey.Name)
-        |> fun keys -> keys @ [ParamKey.describe ParamKeys.migrationIntervalKey; ParamKey.describe ParamKeys.migrationCountKey]
-
-    let migrationSupport original =
-        let original = poolSupport original
-        { original with
-            Defaults = fun context ->
-                original.Defaults context @ [ParameterBinding.create ParamKeys.migrationIntervalKey 10
-                                             ParameterBinding.create ParamKeys.migrationCountKey 1]
-                |> ParameterDefaults.select context
-            Guidance = fun _ _ -> "Evolve the entire mapped pool set. SorterPoolCount must match the source. Every MigrationInterval completed generations, copy up to MigrationCount top-ranked members to each occupied axis neighbor, then select survivors. Zero MigrationCount disables exchange."
-            EditorRules = ParameterRules.combine [original.EditorRules; Map.ofList [
-                ParameterRules.minimum ParamKeys.migrationIntervalKey 1
-                ParameterRules.minimum ParamKeys.migrationCountKey 0
-                ParameterRules.create ParamKeys.sorterPoolCountKey [] "Must equal the number of pools in the source lattice. All source pools participate." (fun count -> count > 0) ]] }
-
-    let scanParameters parameters =
-        poolParameters parameters |> List.filter (fun key -> key.Name <> ParamKeys.initialPoolSelectionKey.Name)
-        |> fun keys -> keys @ [ParamKey.describe ParamKeys.dwellTimeKey]
-
-    let scanSupport original =
-        let original = poolSupport original
-        { original with
-            Defaults = fun context ->
-                original.Defaults context @ [ParameterBinding.create ParamKeys.dwellTimeKey 10]
-                |> ParameterDefaults.select context
-            Guidance = fun _ _ -> "Scan the entire fully occupied toroidal lattice. Each generation sends mutants one step forward along the active dimension. DwellTime generations per dimension; updates are synchronous."
-            EditorRules = ParameterRules.combine [original.EditorRules; Map.ofList [
-                ParameterRules.create ParamKeys.dwellTimeKey [] "Positive number of generations per dimension. Start with the first dimension and cycle in order; resuming preserves the scan phase." (fun value -> value > 0)
-                ParameterRules.create ParamKeys.sorterPoolCountKey [] "Must equal the number of pools in the source lattice, with a pool at every point." (fun count -> count > 0) ]] }
-
-    let diffuseParameters parameters =
-        poolParameters parameters |> List.filter (fun key -> key.Name <> ParamKeys.initialPoolSelectionKey.Name)
-        |> fun keys -> keys @ [ParamKey.describe ParamKeys.gridDiffusionSeedKey]
-
-    let diffuseSupport original =
-        let original = poolSupport original
-        { original with
-            Defaults = fun context ->
-                original.Defaults context @ [ParameterBinding.create ParamKeys.gridDiffusionSeedKey 0]
-                |> ParameterDefaults.select context
-            Guidance = fun _ _ -> "Diffuse over the entire fully occupied 2D toroidal lattice. Each synchronous generation sends mutants one step in a shared random direction: up, down, left or right. RngType and GridDiffusionSeed determine the direction sequence."
-            EditorRules = ParameterRules.combine [original.EditorRules; Map.ofList [
-                ParameterRules.create ParamKeys.gridDiffusionSeedKey [] "Nonnegative seed for grid directions (default 0), independent of mutation randomness. Together with RngType and the generation number, this reproduces the same directions when resuming or extending a run." (fun value -> value >= 0)
-                ParameterRules.create ParamKeys.sorterPoolCountKey [] "Must equal the number of pools in the source 2D lattice, with a pool at every point." (fun count -> count > 0) ]] }
-
-    // A fixed schema keeps source-query projections and checkpoint identities
-    // independent of editor visibility. Only the selected modes' rules apply.
     let toroidalParameters parameters =
-        migrationParameters parameters @ [ParamKey.describe ParamKeys.toroidalModeKey
-                                          ParamKey.describe ParamKeys.dwellTimeKey
-                                          ParamKey.describe ParamKeys.gridDiffusionSeedKey]
+        poolParameters parameters |> List.filter (fun key -> key.Name <> ParamKeys.initialPoolSelectionKey.Name)
+        |> fun keys -> keys @ [ParamKey.describe ParamKeys.toroidalModeKey]
 
-    let toroidalSupport original =
-        let migration, scan, diffuse = migrationSupport original, scanSupport original, diffuseSupport original
-        let modes defaults spans =
-            try
-                match inputValues ParamKeys.toroidalModeKey defaults spans with
-                | [] -> ToroidalModeKind.all
-                | values -> values
-            // Leave fields available while an invalid mode is being repaired.
-            with :? ArgumentException -> ToroidalModeKind.all
-        { migration with
+    let private modeSupport expected original =
+        let original = poolSupport original
+        let initial = expected |> Option.defaultValue toroidalModeKind.Standard |> ToroidalMode.defaultForKind
+        let hint = "Standard carries migration interval/count; Scan carries dwell time; Diffuse carries the grid diffusion seed."
+        { original with
             Defaults = fun context ->
-                migration.Defaults context @ [ParameterBinding.create ParamKeys.toroidalModeKey toroidalModeKind.Standard
-                                              ParameterBinding.create ParamKeys.dwellTimeKey 10
-                                              ParameterBinding.create ParamKeys.gridDiffusionSeedKey 0]
+                original.Defaults context @ [ParameterBinding.create ParamKeys.toroidalModeKey initial]
                 |> ParameterDefaults.select context
-            Guidance = fun _ _ -> "Standard evolves locally and periodically copies top members to occupied neighbors. Scan sends mutants along each axis in turn. Diffuse sends mutants in a shared seeded random direction on a full 2D grid. Changing ToroidalMode starts a separate run; checkpoints continue with their saved mode."
-            EditorRules = ParameterRules.combine [migration.EditorRules; scan.EditorRules; diffuse.EditorRules; Map.ofList [
-                ParameterRules.create ParamKeys.toroidalModeKey ["Standard"; "Scan"; "Diffuse"]
-                    "Standard uses MigrationInterval and MigrationCount; Scan uses DwellTime; Diffuse uses GridDiffusionSeed and RngType. Default: Standard." (fun _ -> true)
-                ParameterRules.create ParamKeys.sorterPoolCountKey []
-                    "Must match all source pools. Scan requires a full lattice; Diffuse requires a full 2D lattice. Standard also supports sparse lattices." (fun count -> count > 0) ]]
-            IsActive = fun defaults spans key ->
-                let selected = modes defaults spans
-                ToroidalModeParameters.caseForKey key |> Option.forall (fun mode -> List.contains mode selected) }
+            Guidance = fun _ _ -> "ToroidalMode is one value containing a mode and its settings. Standard migrates members periodically; Scan cycles over lattice directions; Diffuse chooses a shared seeded direction. Each run-span entry is a complete mode configuration."
+            EditorRules = ParameterRules.combine [original.EditorRules; Map.ofList [
+                ParameterRules.create ParamKeys.toroidalModeKey []
+                    (expected |> Option.map (fun mode -> $"This function requires {ToroidalModeKind.toString mode}. {hint}") |> Option.defaultValue hint)
+                    (fun mode -> expected |> Option.forall (fun expected -> ToroidalMode.kind mode = expected))
+                ParameterRules.minimum ParamKeys.sorterPoolCountKey 1 ]] }
+
+    let toroidalSupport original = modeSupport None original
+    let migrationParameters parameters = toroidalParameters parameters
+    let scanParameters parameters = toroidalParameters parameters
+    let diffuseParameters parameters = toroidalParameters parameters
+    let migrationSupport original = modeSupport (Some toroidalModeKind.Standard) original
+    let scanSupport original = modeSupport (Some toroidalModeKind.Scan) original
+    let diffuseSupport original = modeSupport (Some toroidalModeKind.Diffuse) original

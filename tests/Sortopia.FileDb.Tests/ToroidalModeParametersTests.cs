@@ -1,7 +1,6 @@
 using Microsoft.FSharp.Collections;
 using Sortopia.Core.Serialization;
 using Sortopia.Evaluation.Sgd;
-using Sortopia.Functions;
 using Sortopia.Runs;
 using Sortopia.Workspaces.Serialization;
 using Xunit;
@@ -10,70 +9,53 @@ namespace Sortopia.FileDb.Tests;
 
 public sealed class ToroidalModeParametersTests
 {
-    private static parameterSet Defaults(string mode)
+    [Theory]
+    [InlineData("Standard(migrationInterval=13, migrationCount=2)")]
+    [InlineData("Scan(dwellTime=17)")]
+    [InlineData("Diffuse(gridDiffusionSeed=177)")]
+    public void Concrete_case_round_trips_as_one_typed_binding(string text)
     {
-        var definition = ResultsFunctionCatalog.require(ResultsFunctionNames.toroidalMsuf4SimpleSgd);
-        return parameterSet.fromBindings(definition.ParameterSupport.Defaults.Invoke(new([], [], definition.RequiredParameters)))
-            .WithBinding(ParameterBinding.create(ParamKeys.toroidalModeKey, ToroidalModeKind.fromString(mode)));
+        var mode = ToroidalMode.fromString(text);
+        var binding = ParameterBinding.create(ParamKeys.toroidalModeKey, mode);
+        Assert.Equal(text, binding.FormattedValue);
+        Assert.Equal(mode, ParameterValue.tryGet<toroidalMode>(binding.Value).Value);
+        Assert.Equal(binding, ParameterBinding.fromText("ToroidalMode", parameterValueType.ToroidalMode, text.ToLowerInvariant()));
+        var dto = ParameterBindingDto.fromDomain(binding);
+        Assert.Equal(binding, ParameterBindingDto.toDomain(MessagePackSetup.deserialize<parameterBindingDto>(MessagePackSetup.serialize(dto))));
+        var parameters = parameterSet.fromBindings([binding]);
+        Assert.Single(parameters.ParamMap);
+        Assert.Equal(mode, ToroidalModeParameters.read(parameters));
+        Assert.Equal(parameters, ToroidalModeParameters.write(mode, parameters));
+        foreach (var key in new[] { "MigrationInterval", "MigrationCount", "DwellTime", "GridDiffusionSeed" }) Assert.Null(ParamKeys.tryFind(key));
+    }
+
+    [Fact]
+    public void Complete_mode_sweeps_combine_with_other_spans_without_unrelated_case_products()
+    {
+        var modes = new[] { toroidalMode.NewScan(new(5)), toroidalMode.NewScan(new(20)), toroidalMode.NewDiffuse(7), toroidalMode.NewDiffuse(9) };
+        var sets = ParameterSets.create([], [ParameterSpan.create(ParamKeys.toroidalModeKey, ListModule.OfArray(modes)),
+            ParameterSpan.create(ParamKeys.mutationModKey, [0, 1])]);
+        Assert.Equal(8, sets.Length);
+        foreach (var expected in modes) Assert.Equal(2, sets.Count(set => ToroidalModeParameters.read(set).Equals(expected)));
+        Assert.All(sets, set => Assert.Equal(2, set.ParamMap.Count));
     }
 
     [Theory]
-    [InlineData("Standard")]
-    [InlineData("Scan")]
+    [InlineData("Standard(migrationInterval=0, migrationCount=1)")]
+    [InlineData("Standard(migrationInterval=1, migrationCount=-1)")]
+    [InlineData("Scan(dwellTime=0)")]
+    [InlineData("Diffuse(gridDiffusionSeed=-1)")]
     [InlineData("Diffuse")]
-    public void Concrete_cases_round_trip_flat_parameters_without_losing_inactive_values(string name)
-    {
-        var parameters = Defaults(name)
-            .WithBinding(ParameterBinding.create(ParamKeys.migrationIntervalKey, 13))
-            .WithBinding(ParameterBinding.create(ParamKeys.migrationCountKey, 2))
-            .WithBinding(ParameterBinding.create(ParamKeys.dwellTimeKey, 17))
-            .WithBinding(ParameterBinding.create(ParamKeys.gridDiffusionSeedKey, 177));
-        var mode = ToroidalModeParameters.read(parameters);
-        var expected = name switch
-        {
-            "Standard" => toroidalMode.NewStandard(new toroidalMigrationSettings(13, 2)),
-            "Scan" => toroidalMode.NewScan(new toroidalScanSettings(17)),
-            _ => toroidalMode.NewDiffuse(177)
-        };
-        Assert.Equal(expected, mode);
-        Assert.Equal(ToroidalModeKind.fromString(name), ToroidalMode.kind(mode));
-        var restored = ToroidalModeParameters.write(mode, parameters);
-        Assert.Equal(parameters, restored);
-        byte[] Bytes(parameterSet value) => MessagePackSetup.serialize(value.ParamMap.Values.Select(ParameterBindingDto.fromDomain).ToArray());
-        Assert.Equal(Bytes(parameters), Bytes(restored));
-        // Legacy aliases have no stored selector and must not gain one.
-        var legacy = parameters.WithValue(ParamKeys.toroidalModeKey, null!);
-        Assert.Equal(mode, ToroidalModeParameters.fromKind(ToroidalModeKind.fromString(name), legacy));
-        Assert.Equal(legacy, ToroidalModeParameters.write(mode, legacy));
-    }
+    public void Invalid_or_incomplete_compound_values_are_rejected(string text)
+        => Assert.Throws<ArgumentException>(() => ParameterValue.parse(parameterValueType.ToroidalMode, text));
 
     [Fact]
-    public void Mixed_mode_sweeps_keep_every_existing_combination_and_resolve_only_the_selected_case()
+    public void Inactive_editor_drafts_do_not_affect_the_execution_value_or_canonical_identity()
     {
-        var parameters = Defaults("Scan");
-        var defaults = ListModule.OfSeq(parameters.ParamMap.Values.Where(value => value.KeyName is not ("ToroidalMode" or "DwellTime" or "GridDiffusionSeed")));
-        var sets = ParameterSets.create(defaults, [
-            ParameterSpan.fromTexts("ToroidalMode", parameterValueType.ToroidalMode, ["Scan", "Diffuse"]),
-            ParameterSpan.fromTexts("DwellTime", parameterValueType.Integer, ["5", "20"]),
-            ParameterSpan.fromTexts("GridDiffusionSeed", parameterValueType.Integer, ["7", "9"])]);
-        Assert.Equal(8, sets.Length);
-        var modes = sets.Select(ToroidalModeParameters.read).ToArray();
-        foreach (var expected in new[] { toroidalMode.NewScan(new(5)), toroidalMode.NewScan(new(20)), toroidalMode.NewDiffuse(7), toroidalMode.NewDiffuse(9) })
-            Assert.Equal(2, modes.Count(mode => mode.Equals(expected)));
-        foreach (var set in sets) Assert.Equal(set, ToroidalModeParameters.write(ToroidalModeParameters.read(set), set));
-    }
-
-    [Fact]
-    public void Case_validation_ignores_inactive_fields_and_updates_only_the_selected_case()
-    {
-        var parameters = Defaults("Diffuse").WithBinding(ParameterBinding.create(ParamKeys.dwellTimeKey, 0));
-        Assert.Equal(toroidalMode.NewDiffuse(0), ToroidalModeParameters.read(parameters));
-        var changed = ToroidalModeParameters.write(toroidalMode.NewDiffuse(177), parameters);
-        Assert.Equal(0, changed.TryFind(ParamKeys.dwellTimeKey).Value);
-        Assert.Equal(177, changed.TryFind(ParamKeys.gridDiffusionSeedKey).Value);
-        Assert.Throws<ArgumentException>(() => ToroidalModeParameters.read(parameters.WithBinding(ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalModeKind.Scan))));
-        Assert.Throws<ArgumentException>(() => ToroidalModeParameters.write(toroidalMode.NewStandard(new(0, 1)), parameters));
-        Assert.Throws<ArgumentException>(() => ToroidalModeParameters.write(toroidalMode.NewScan(new(0)), parameters));
-        Assert.Throws<ArgumentException>(() => ToroidalModeParameters.write(toroidalMode.NewDiffuse(-1), parameters));
+        var draft = """{"Mode":"Diffuse","Settings":{"GridDiffusionSeed":"19"},"Drafts":{"Scan":{"DwellTime":"unfinished"}}}""";
+        var binding = ParameterBinding.fromText("ToroidalMode", parameterValueType.ToroidalMode, draft);
+        Assert.Equal(toroidalMode.NewDiffuse(19), ParameterValue.tryGet<toroidalMode>(binding.Value).Value);
+        Assert.Equal("Diffuse(gridDiffusionSeed=19)", binding.FormattedValue);
+        Assert.Equal(ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalMode.NewDiffuse(19)), binding);
     }
 }

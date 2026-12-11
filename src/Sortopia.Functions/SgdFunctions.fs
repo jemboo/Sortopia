@@ -19,7 +19,7 @@ module SgdFunctions =
     let private resolveSource source parameters =
         match source with
         | UnifiedToroidalSource ->
-            match required ParamKeys.toroidalModeKey parameters with
+            match required ParamKeys.toroidalModeKey parameters |> ToroidalMode.kind with
             | toroidalModeKind.Standard -> ToroidalPoolSource
             | toroidalModeKind.Scan -> ToroidalScanSource
             | toroidalModeKind.Diffuse -> ToroidalDiffuseSource
@@ -185,11 +185,8 @@ module SgdFunctions =
         let fromPools = sourceMode <> ModelSource
         let mode =
             match sourceMode with
-            | ToroidalPoolSource -> Some toroidalModeKind.Standard
-            | ToroidalScanSource -> Some toroidalModeKind.Scan
-            | ToroidalDiffuseSource -> Some toroidalModeKind.Diffuse
+            | ToroidalPoolSource | ToroidalScanSource | ToroidalDiffuseSource -> Some (ToroidalModeParameters.read host.Parameters)
             | _ -> None
-            |> Option.map (fun kind -> ToroidalModeParameters.fromKind kind host.Parameters)
         let diffuse seed = { RngType = required ParamKeys.rngTypeKey host.Parameters |> RngType.fromString; GridDiffusionSeed = seed }
         let tests = loadTests host
         let configuration = readSettings fromPools host
@@ -285,7 +282,7 @@ module SgdFunctions =
 
     let private migrationDefinition family parameters support =
         let parameters = SgdParameterContract.migrationParameters parameters
-        FunctionDefinition.results "3" parameters
+        FunctionDefinition.results "4" parameters
             [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
             (SgdParameterContract.migrationSupport support) (execute family ToroidalPoolSource)
         |> fun definition -> { definition with Prepare = prepare family ToroidalPoolSource; SupportsEvolutionReporting = true }
@@ -300,7 +297,7 @@ module SgdFunctions =
 
     let private scanDefinition family parameters support =
         let parameters = SgdParameterContract.scanParameters parameters
-        FunctionDefinition.results "2" parameters
+        FunctionDefinition.results "3" parameters
             [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
             (SgdParameterContract.scanSupport support) (execute family ToroidalScanSource)
         |> fun definition -> { definition with Prepare = prepare family ToroidalScanSource; SupportsEvolutionReporting = true }
@@ -318,7 +315,7 @@ module SgdFunctions =
 
     let private diffuseDefinition family parameters support =
         let parameters = SgdParameterContract.diffuseParameters parameters
-        FunctionDefinition.results "2" parameters
+        FunctionDefinition.results "3" parameters
             [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
             (SgdParameterContract.diffuseSupport support) (execute family ToroidalDiffuseSource)
         |> fun definition -> { definition with Prepare = prepare family ToroidalDiffuseSource; SupportsEvolutionReporting = true }
@@ -335,15 +332,14 @@ module SgdFunctions =
 
     let private toroidalDefinition family parameters support =
         let parameters = SgdParameterContract.toroidalParameters parameters
-        FunctionDefinition.results "1" parameters
+        FunctionDefinition.results "2" parameters
             [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
             (SgdParameterContract.toroidalSupport support) (execute family UnifiedToroidalSource)
         |> fun definition -> { definition with Prepare = prepare family UnifiedToroidalSource; SupportsEvolutionReporting = true }
         |> FunctionDefinition.describe ($"Evolve the entire toroidal pool set using Simple {familyName family} models and the exact source SortableTests. " +
-            "ToroidalMode is Standard (default), Scan, or Diffuse. Standard uses periodic best-member migration controlled by MigrationInterval and MigrationCount, and supports sparse lattices in any supported dimension. " +
-            "Scan requires a full lattice and uses DwellTime generations per axis. Diffuse requires a full 2D lattice and uses RngType and GridDiffusionSeed to choose a shared direction each generation. " +
-            "All modes use the same capacity, selection, cutoff, mutation, genealogy, snapshot and summary controls as their original toroidal functions. Mode-specific settings apply only to that mode; all settings remain stored. " +
-            "Checkpoints and extensions retain their original mode and direction phase. Changing mode creates a separate run. Existing toroidal-standard, toroidal-scan and toroidal-diffuse functions remain available for saved configurations." + distinctDescription)
+            "ToroidalMode is one compound parameter: Standard carries migration interval/count and supports sparse lattices; Scan carries dwell time and requires a full lattice; Diffuse carries a grid diffusion seed and requires a full 2D lattice. " +
+            "RngType is shared with mutation. Each sweep value contains a complete mode and its case settings. " +
+            "Checkpoints and extensions retain that complete mode configuration and direction phase. Changing it creates a separate run." + distinctDescription)
 
     let toroidalMsuf4Simple = toroidalDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
     let toroidalMsrsSimple = toroidalDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport

@@ -199,7 +199,7 @@ public sealed class WorkspaceClipboardTests : IDisposable
         Find(page, WorkspaceEntityKind.Module).Editor!.ResultsFunctionName = ResultsFunctionNames.toroidalMsuf4SimpleSgd;
         var run = Find(page, WorkspaceEntityKind.Run);
         run.Editor!.SnapshotInterval = "20"; run.Editor.SnapshotCount = "30"; run.Editor.TempSnapshotInterval = "5";
-        WorkspaceParameterSetsPreviewTests.AddSpan(run, "ToroidalMode", false, "Scan", "Diffuse");
+        WorkspaceParameterSetsPreviewTests.AddSpan(run, "ToroidalMode", false, "Scan(dwellTime=10)", "Diffuse(gridDiffusionSeed=0)");
         var before = run.Editor.ToRunInputs(run.Id, run.Name, run.Parent!.Id);
         page.Selected = run; page.CopyCommand.Execute(null); page.Selected = run.Parent;
         await page.PasteAsync(); Assert.Empty(page.OperationError);

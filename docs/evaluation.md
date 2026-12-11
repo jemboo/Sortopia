@@ -208,58 +208,51 @@ initializer; the same Random or Best policy and full capacity preserve the secon
 ## Unified toroidal evolution
 
 Use `sorter-sgd.toroidal.msuf4.simple` or `sorter-sgd.toroidal.msrs.simple`
-(version **1**) to choose the interaction policy through the typed parameter
-`ToroidalMode = Standard | Scan | Diffuse`. The default is **Standard**.
+(version **2**) to choose the interaction policy through one typed parameter:
+`ToroidalMode = Standard of toroidalMigrationSettings | Scan of toroidalScanSettings | Diffuse of gridDiffusionSeed`.
+The default is `Standard(migrationInterval=10, migrationCount=1)`.
 These functions consume the entire mapped source pool population and its exact
 `SortableTests`, using the same evolution engine as the original toroidal functions.
 
-| Mode | Interaction | Active controls | Lattice requirement |
+| Mode | Interaction | Case fields and defaults | Lattice requirement |
 | --- | --- | --- | --- |
-| Standard | Local breeding, then periodic copies of the best members to occupied neighbors | `MigrationInterval` (10), `MigrationCount` (1; zero disables exchange) | Any supported dimension; sparse sites allowed |
-| Scan | Mutants compete at the next site along the active axis, cycling through axes | `DwellTime` (10) | Fully occupied, any supported dimension |
-| Diffuse | Mutants compete at the neighbor in one shared seeded random direction | `GridDiffusionSeed` (0), plus `RngType` | Fully occupied, two dimensions |
+| Standard | Local breeding, then periodic copies of the best members to occupied neighbors | `migrationInterval` (10), `migrationCount` (1; zero disables exchange) | Any supported dimension; sparse sites allowed |
+| Scan | Mutants compete at the next site along the active axis, cycling through axes | `dwellTime` (10) | Fully occupied, any supported dimension |
+| Diffuse | Mutants compete at the neighbor in one shared seeded random direction | `gridDiffusionSeed` (0) | Fully occupied, two dimensions |
 
 Common mutation, selection, capacity, hash scope, genealogy, snapshot, and summary
 controls retain their existing behavior. `RngType` remains a mutation setting in
-every mode. The workspace editor shows the applicable mode controls and retains
-their values when switching modes. A mode sweep activates the controls needed by
-any selected mode; query/span rows and malformed typed values remain available
-for editing. Mode-specific range rules apply only when that mode participates.
+every mode and also configures diffusion. The workspace editor automatically
+opens the applicable fields inside the single `ToroidalMode` row. Each case's
+draft values survive mode switches and saving/reopening, including unfinished
+inactive drafts. Only the selected case must be valid.
 
-The saved parameter schema includes the mode and **all four mode-specific
-settings** (`MigrationInterval`, `MigrationCount`, `DwellTime`, and
-`GridDiffusionSeed`). Inactive settings still need typed values, receive defaults,
-and remain part of saved identities. They do not affect evolution or invoke the
-other modes' range restrictions. This fixed schema also supports copying source
-queries without losing settings when modes change.
+The four case fields are no longer standalone parameter keys. Canonical saved
+execution values look like `Standard(migrationInterval=10, migrationCount=1)`,
+`Scan(dwellTime=10)`, or `Diffuse(gridDiffusionSeed=0)`. Editable workspace values
+can store a JSON object with `Mode`, its active `Settings`, and inactive `Drafts`
+inside that same binding. Parsing produces one `toroidalMode` value; inactive
+drafts never enter execution parameters or output identities.
 
-Execution converts each expanded parameter set into a `toroidalMode` DU:
-`Standard of toroidalMigrationSettings`, `Scan of toroidalScanSettings`, or
-`Diffuse of gridDiffusionSeed`. The empty-case `toroidalModeKind` is the persisted
-selector. `ToroidalModeParameters` adapts between the two without changing saved
-types, text, function versions, or identities; legacy aliases supply their
-implicit kind. Shared `RngType` stays outside the DU and also configures diffusion.
-
-The editor places the mode first and labels the case-specific fields in defaults,
-inherited settings, and spans. Its defaults summary omits inactive fields too.
-Spans retain their existing Cartesian product, order, and multiplicity: for
-example, two modes, two dwell times, and two diffusion seeds still create eight
-parameter sets. Each expanded set uses only its selected case's fields; no
-combinations are silently removed or merged. No saved-workspace migration is needed.
+Each `ToroidalMode` span entry has its own case selector and nested fields. For
+example, `[Scan(dwellTime=5), Scan(dwellTime=20), Diffuse(gridDiffusionSeed=7)]`
+combined with `MutationMod = [0, 1]` creates six parameter sets. Cartesian products,
+entry order, and multiplicity still apply across complete parameter values.
 
 Permanent snapshots, temporary checkpoints, and summaries include `ToroidalMode`
 in their identity even when it is not a project query/display key. A saved run
 continues with its frozen mode; extending the generation target preserves its
-direction phase and genealogy. Changing mode creates separate output and temporary
+direction phase and genealogy. Changing mode or its case settings creates separate output and temporary
 checkpoint identities and cannot resume another mode's checkpoints.
 
 The six `sorter-sgd.toroidal-standard.*`, `sorter-sgd.toroidal-scan.*`, and
-`sorter-sgd.toroidal-diffuse.*` functions remain available with their original
-versions, schemas, defaults, and saved identities. Existing runs resume through
-their original function names. Their files need no migration. Selecting a unified
-function starts a separate run; to branch from old results, use a saved population
-as the source and select its exact tests. The grid viewer supports both naming
-forms and labels unified runs with their selected mode.
+`sorter-sgd.toroidal-diffuse.*` names remain available at versions **4**, **3**, and
+**3**, respectively. They use the same compound parameter and require their named
+case. This is a breaking parameter-schema change: configurations with a bare mode
+selector and separate case keys must be recreated or explicitly converted; old
+checkpoint identities are not reused by the new versions. Existing workspace and
+result files are not automatically rewritten or deleted. The grid viewer labels
+both naming forms using the compound mode's active settings.
 
 ## Toroidal migration evolution
 
@@ -267,7 +260,7 @@ Choose the branch results function `sorter-sgd.toroidal-standard.msuf4.simple` o
 `sorter-sgd.toroidal-standard.msrs.simple`, matching the source models. Use
 `sorter-pool.source` for setup and select a mapped `SorterPoolSet` and its exact
 `SortableTests`. The pool source can be the single result of
-`sorter-pool-set.toroidal-2d` or a saved evolution checkpoint. Only the latter
+`sorter-pool-set.toroidal` or a saved evolution checkpoint. Only the latter
 needs `GenerationCurrent` and `SnapshotInterval` to select a source generation.
 
 These functions evolve the entire source pool set. Set `SorterPoolCount` to the
@@ -277,7 +270,7 @@ apply. Initial model/pool selection parameters are omitted because all mapped
 source pools participate. Source pool identities and positions remain fixed;
 the new run starts at generation zero.
 
-`MigrationInterval` defaults to 10 completed generations. `MigrationCount`
+The `Standard` case's migration interval defaults to 10 completed generations. Its migration count
 defaults to 1 member per occupied neighboring pool; zero disables exchange.
 After local evolution, at generations divisible by the interval, each pool
 exports up to that many best members, ranked by `SorterEvalMeasure` with member
@@ -311,7 +304,8 @@ The library entry points are `StandardSgd.runObservedMigratingPoolsWithSnapshots
 and `StandardSgd.resumeObservedMigratingWithSnapshots`, taking
 `toroidalMigrationSettings` (`Interval` and `Count`) before the usual arguments.
 
-Both toroidal-standard evolution functions use **version 3**. Delivered-copy
+Both toroidal-standard evolution functions use **version 4**, with the compound
+`ToroidalMode.Standard` parameter. Delivered-copy
 event logging has been removed. Genealogy still tracks surviving members across
 pools. With `DistinctSorterHashes=Global`, survivor uniqueness now spans the grid,
 as described below.
@@ -379,8 +373,8 @@ generation. Pool identities and coordinates remain fixed.
 A branch starts at generation zero. Temporary/permanent checkpoints and run
 extensions continue the scan phase using the saved generation. Normal reporting,
 summary heat maps, and optional cross-pool genealogy are supported. The scan
-family has no `MigrationInterval`, `MigrationCount`, or initial pool-selection
-parameters. Its result contract is version 2; snapshot formats are shared
+family requires the `Scan` case of `ToroidalMode`, with no initial pool-selection
+parameter. Its result contract is version 3; snapshot formats are shared
 with the existing evolution families.
 
 The implementation precomputes incoming indices for both directions on every
@@ -427,23 +421,23 @@ Their starting members produce mutants that compete with the receiving
 neighbor's resident candidates, wrapping at each boundary. A singleton axis
 sends children to the same pool. Evaluation, cutoff adjustment, parent admission,
 survivor selection, and whole-grid hash uniqueness follow the scan rules above.
-There is no `DwellTime`, `MigrationInterval`, or `MigrationCount` parameter.
+The `Diffuse` case contains only its grid diffusion seed.
 
 The existing `RngType` chooses the RNG implementation for both mutation and grid
-directions. The new integer parameter `GridDiffusionSeed` controls only grid
+directions. The `Diffuse` case's integer `gridDiffusionSeed` controls only grid
 directions, defaults to **0**, and accepts values from 0 through `Int32.MaxValue`.
 Each direction uses an independent RNG initialized from a stable hash of this
 seed and the number of completed generations. Direction selection is independent
 of pool iteration order, worker count, and mutation RNG consumption. A resumed or
 extended run gets the same direction at every generation without saving RNG
-state or replaying earlier generations. Both parameters participate in saved
+state or replaying earlier generations. `RngType` and the complete `ToroidalMode` participate in saved
 output identities.
 
 Diffusion uses the same synchronous pool-level parallelism and CPU budget as
 scan. Incoming indices for all four directions are precomputed once per run.
 Each worker retains one pool's candidates; no
 grid-wide mutant buffer is needed. Snapshots, summaries, the Grid viewer, and
-optional cross-pool genealogy are supported. Result contracts use version 2 with the typed hash scope.
+optional cross-pool genealogy are supported. Result contracts use version 3 with the compound mode parameter.
 
 Library entry points are `StandardSgd.runObservedDiffusingPoolsWithSnapshots` and
 `StandardSgd.resumeObservedDiffusingWithSnapshots`. They accept

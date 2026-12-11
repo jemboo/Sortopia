@@ -79,6 +79,54 @@ public sealed class WorkspaceSaveValidationTests : IDisposable
     }
 
     [Fact]
+    public async Task Name_and_description_edits_keep_parameter_previews_and_update_validation_inspector_and_saved_text()
+    {
+        var page = Open(); page.AddModuleCommand.Execute(null);
+        var module = page.Selected!;
+        module.Editor!.LoadFixtureSettings(RunExecutionTests.Settings(false));
+        page.AddProjectCommand.Execute(null); var project = page.Selected!;
+        page.AddRunCommand.Execute(null); var run = page.Selected!;
+        WorkspaceRunExecutionTests.SupplyQuerySpans(page);
+        var preview = run.Editor!.ResultsParameterSetsPreview;
+        var parameterChanges = 0;
+        run.Editor.Changed += () => parameterChanges++;
+        var sourceNameChanges = 0;
+        run.Editor.ResultsDatabaseField.PropertyChanged += (_, change) => { if (change.PropertyName == "SourceLabel") sourceNameChanges++; };
+        project.NameInput = "Renamed project";
+        Assert.Equal(1, sourceNameChanges);
+        Assert.Equal("Inherited from Renamed project", run.Editor.ResultsDatabaseField.SourceLabel);
+        project.Editor!.Description = "Inherited description";
+        Assert.Equal("Inherited description", run.Editor.Description);
+        Assert.Equal("Inherited description", page.InspectorItems.Single(item => item.Key == "description").Value);
+        Assert.Contains("Renamed project", page.SelectedFolderPath);
+        run.NameInput = " ";
+        Assert.Contains(page.SaveIssues, issue => issue.Node == run && issue.Section == "Name");
+        Assert.True(run.HasOwnIssues); Assert.True(project.HasDescendantIssues);
+        Assert.False(page.SaveWorkspaceCommand.CanExecute(null));
+        run.NameInput = "Renamed run";
+        run.Editor.Description = "Run description";
+        Assert.Empty(page.SaveIssues);
+        Assert.False(run.HasOwnIssues); Assert.False(project.HasDescendantIssues);
+        Assert.Equal("Renamed run", page.InspectorItems.Single(item => item.Key == "name").Value);
+        Assert.Equal("Run description", page.InspectorItems.Single(item => item.Key == "description").Value);
+        Assert.Same(preview, run.Editor.ResultsParameterSetsPreview);
+        Assert.Equal(0, parameterChanges);
+        Assert.True(page.HasUnsavedChanges);
+        await page.SaveWorkspaceAsync(); Assert.Empty(page.Error);
+        var reopened = Open();
+        var savedProject = reopened.Roots[0].Children[0].Children.Single();
+        Assert.Equal("Renamed project", savedProject.Name);
+        Assert.Equal("Inherited description", savedProject.Editor!.Description);
+        Assert.Equal("Renamed run", savedProject.Children.Single().Name);
+        Assert.Equal("Run description", savedProject.Children.Single().Editor!.Description);
+        // Real configuration edits still invalidate validation immediately.
+        savedProject.Editor.ResultsDatabaseName = "";
+        Assert.Contains(reopened.SaveIssues, issue => issue.Message.Contains("results database"));
+        savedProject.Editor.ResultsDatabaseName = "Results";
+        Assert.Empty(reopened.SaveIssues);
+    }
+
+    [Fact]
     public void Missing_functions_name_the_section_action_and_affected_project()
     {
         var page = Open(); page.AddBranchModuleCommand.Execute(null);

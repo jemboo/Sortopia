@@ -26,4 +26,5 @@ public sealed class WorkspaceProjectField : WorkspaceFormItem
         : $"Enter a {Title.ToLowerInvariant()} name in {(Title.StartsWith("Setup", StringComparison.Ordinal) ? "Setup" : "Results")} settings. Database names are defined on this project.";
     internal void Load(string? input) { value = input ?? ""; RefreshInherited(); }
     internal void RefreshInherited() => OnPropertyChanged("");
+    internal void RefreshSourceName() => OnPropertyChanged(nameof(SourceLabel));
 }

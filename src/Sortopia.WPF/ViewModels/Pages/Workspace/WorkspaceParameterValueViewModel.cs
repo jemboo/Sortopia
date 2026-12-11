@@ -16,6 +16,7 @@ public sealed class WorkspaceTypedValue : WorkspaceFormItem
     private string text;
     private WorkspaceSorterEvalMeasure? measure;
     private WorkspaceInitialSorterSelection? selection;
+    private WorkspaceToroidalModeValue? toroidal;
     public WorkspaceTypedValue(string text, Func<parameterValueType> valueType, Action<WorkspaceTypedValue>? remove = null, Func<string>? key = null, Func<bool>? canEdit = null,
         Func<functionParameterSupport?>? support = null)
     {
@@ -34,9 +35,15 @@ public sealed class WorkspaceTypedValue : WorkspaceFormItem
         if (SetProperty(ref text, value, nameof(Text))) RefreshType();
     }
     public parameterValueType ValueType => valueType();
+    public string DisplayText => Display(ValueType, Text);
+    internal static string Display(parameterValueType type, string text) => type == parameterValueType.ToroidalMode
+        ? Sortopia.Evaluation.Sgd.ToroidalMode.tryParse(text) is { } mode ? Sortopia.Evaluation.Sgd.ToroidalMode.toString(mode.Value) : "Incomplete toroidal mode"
+        : text;
     public bool IsBoolean => ValueType == parameterValueType.Boolean;
     public string[] Choices => WorkspaceParameterRules.Choices(support?.Invoke(), key?.Invoke(), ValueType);
-    public bool HasChoices => !IsBoolean && !IsMeasure && !IsInitialSelection && Choices.Length > 0;
+    public bool HasChoices => !IsBoolean && !IsMeasure && !IsInitialSelection && !IsToroidalMode && Choices.Length > 0;
+    public bool IsToroidalMode => ValueType == parameterValueType.ToroidalMode;
+    public WorkspaceToroidalModeValue Toroidal => toroidal ??= new(this);
     public bool IsInitialSelection => ValueType is parameterValueType.InitialSorterSelection or parameterValueType.InitialPoolSelection;
     public bool IsPoolSelection => ValueType == parameterValueType.InitialPoolSelection;
     public WorkspaceInitialSorterSelection Selection => selection ??= new(this);
@@ -48,9 +55,9 @@ public sealed class WorkspaceTypedValue : WorkspaceFormItem
         key?.Invoke() is { } name && (name == ParamKeys.sorterEvalMeasureKey.Name || name == ParamKeys.initialSorterEvalMeasureKey.Name || name == ParamKeys.sorterEvalMeasureInitialKey.Name);
     public WorkspaceSorterEvalMeasure Measure => measure ??= new(this);
     internal bool CanEdit => canEdit();
-    public bool IsTextEditor => !IsBoolean && !HasChoices && !IsLibraryId && !IsWeights && !IsMeasure && !IsInitialSelection;
+    public bool IsTextEditor => !IsBoolean && !HasChoices && !IsLibraryId && !IsWeights && !IsMeasure && !IsInitialSelection && !IsToroidalMode;
     public bool IsMultiline => ValueType == parameterValueType.Text;
-    public bool UsesFullWidth => IsInitialSelection || IsMeasure || IsLibraryId || IsWeights || (IsMultiline && IsTextEditor);
+    public bool UsesFullWidth => IsToroidalMode || IsInitialSelection || IsMeasure || IsLibraryId || IsWeights || (IsMultiline && IsTextEditor);
     public bool IsNumeric => ValueType is parameterValueType.Integer or parameterValueType.Unsigned64 or parameterValueType.Floating;
     public bool[] BooleanChoices { get; } = [true, false];
     public bool? BooleanValue
@@ -70,10 +77,11 @@ public sealed class WorkspaceTypedValue : WorkspaceFormItem
             return IsMeasure && error.Length == 0 ? Measure.Error : error;
         }
     }
-    public string EditorError => IsInitialSelection && Selection.Error is { Length: > 0 } selectionError ? selectionError
+    public string EditorError => IsToroidalMode && Toroidal.Error is { Length: > 0 } modeError ? modeError
+        : IsInitialSelection && Selection.Error is { Length: > 0 } selectionError ? selectionError
         : IsMeasure && Measure.Error is { Length: > 0 } detail ? detail : Error;
     public RelayCommand RemoveCommand { get; }
-    internal void RefreshType() { LibraryId.Refresh(); Weights.Refresh(); measure?.Refresh(); selection?.Refresh(); OnPropertyChanged(""); }
+    internal void RefreshType() { LibraryId.Refresh(); Weights.Refresh(); measure?.Refresh(); selection?.Refresh(); toroidal?.Refresh(); OnPropertyChanged(""); }
 }
 
 public sealed class WorkspaceParameterBinding : WorkspaceFormItem
@@ -118,7 +126,7 @@ public sealed class WorkspaceParameterBinding : WorkspaceFormItem
     }
     public string[] KeyChoices => keyChoices;
     public bool HasRestrictedKeys => requirements() is not null;
-    public string ToroidalCaseLabel => WorkspaceToroidalModeEditor.CaseLabel(Key);
+
     public string? SelectedKey
     {
         get => KeyChoices.Contains(Key, StringComparer.Ordinal) ? Key : null;
@@ -149,6 +157,7 @@ public sealed class WorkspaceParameterBinding : WorkspaceFormItem
     public string Error => KeyError.Length > 0 ? KeyError : Value.Error;
     private void RowChanged() { RefreshKeyChoices(); Value.RefreshType(); OnPropertyChanged(""); NotifyChanged(); }
     internal void RefreshSource() { RefreshKeyChoices(); Value.RefreshType(); RemoveCommand.RaiseCanExecuteChanged(); OnPropertyChanged(""); }
+    internal void RefreshSourceName() => OnPropertyChanged(nameof(Source));
     internal parameterBindingDto ToDto() => new() { keyName = Key, valueType = (int)ValueType, value = Value.Text };
 }
 
@@ -161,7 +170,7 @@ public sealed record WorkspaceParameterValueSource(string SourceLabel, Workspace
 public sealed record WorkspaceParameterBindingPreview(string Key, string TypeLabel, string Value, string Usage,
     WorkspaceParameterValueSource Source, RelayCommand? OverrideCommand, RelayCommand? ExcludeCommand = null)
 {
-    public string ToroidalCaseLabel => WorkspaceToroidalModeEditor.CaseLabel(Key);
+
     public bool CanOverride => OverrideCommand is not null;
     public bool CanExclude => ExcludeCommand is not null;
 }

@@ -30,6 +30,7 @@ public sealed class WorkspaceInspectorItem : ViewModelBase
     public bool StartsGroup { get; private set; }
     internal void Update(WorkspaceItemSnapshot value, bool active, bool startsGroup)
     { item = value; IsActive = active; StartsGroup = startsGroup; OnPropertyChanged(""); }
+    internal void RefreshSourceName() => OnPropertyChanged(nameof(SourceName));
 }
 
 public sealed partial class WorkspacePageViewModel
@@ -129,6 +130,22 @@ public sealed partial class WorkspacePageViewModel
         OnPropertyChanged(nameof(ShowNameEditor)); OnPropertyChanged(nameof(ShowLocationEditor)); OnPropertyChanged(nameof(ShowExecutionEditor));
         OnPropertyChanged(nameof(ShowConfigurationItemEditor)); OnPropertyChanged(nameof(HasSelectedEntity));
         OnPropertyChanged(nameof(ShowParentDefaultsAction));
+    }
+    private void RefreshMetadataInspector()
+    {
+        if (Selected is not { } node) return;
+        foreach (var item in InspectorItems)
+        {
+            WorkspaceItemSnapshot? snapshot = item.Key switch
+            {
+                "name" => new("name", "Identity", "Name", node.NameInput, "Local", node.NameError),
+                "location" => new("location", "Identity", "Location", SelectedFolderPath, node.DiskStatus.Length > 0 ? node.DiskStatus : "Saved", node.NameError),
+                "description" => node.Editor?.DescriptionSnapshot(),
+                _ => null
+            };
+            if (snapshot is not null) item.Update(snapshot, item.IsActive, item.StartsGroup);
+            else item.RefreshSourceName();
+        }
     }
     private void InspectSaveIssue(WorkspaceSaveIssue issue)
     {
