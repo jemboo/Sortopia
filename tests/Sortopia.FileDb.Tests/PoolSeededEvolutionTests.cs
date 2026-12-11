@@ -14,7 +14,7 @@ namespace Sortopia.FileDb.Tests;
 
 public sealed partial class PreparedExecutionTests
 {
-    private (string Folder, string Path, sorterPoolSet Source) PoolBranch(bool msrs, string selection, int capacity = 2, bool wrongFamily = false, int snapshotCount = 2, bool exact = false, bool wrongExactTests = false)
+    private (string Folder, string Path, sorterPoolSet Source) PoolBranch(bool msrs, string selection, int capacity = 2, bool wrongFamily = false, int snapshotCount = 2, bool exact = false, bool wrongExactTests = false, int? sourceGeneration = null)
     {
         var (world, producer) = SgdWorkspace(msrs: msrs, sgd: new(2, 2, FSharpOption<int>.Some(1)), sourceCount: 8,
             resultsSpans: [new() { keyName = "SorterPoolCount", values = ["2"] }, new() { keyName = "InitialSorterModelCount", values = ["4"] }]);
@@ -24,7 +24,7 @@ public sealed partial class PreparedExecutionTests
         var sourcePath = Assert.Single(Directory.GetFiles(Path.Combine(sourceFolder, "runParameters"), "*.msgpack"));
         Completed(RunParameterExecution.executeFile(sourcePath, null!, Token));
         var sourceItem = RunParameterFiles.loadFile(sourcePath);
-        var source = RunOutputFiles.loadSnapshot(sourceFolder, sourceItem, exact ? 2 : 4, Token);
+        var source = RunOutputFiles.loadSnapshot(sourceFolder, sourceItem, sourceGeneration ?? (exact ? 2 : 4), Token);
         var testsProject = index.Projects.Single(project => project.Document.Definition.projectName == "SortableTests").Document;
         var prefix = producer.ResolvedRuns()[0].SetupParameterSpans.Value.Single(span => span.KeyName == "PrefixLibId").Values.Single();
         var poolType = sortopiaDataType.NewSorterPoolSet("");
@@ -46,6 +46,12 @@ public sealed partial class PreparedExecutionTests
             setup = new("Setup", SetupFunctionNames.poolSource, "1", ListModule.OfSeq(new[] { snapshot.Snapshot, testsReference }
                 .Select(reference => new setupDataTypeConfig(reference.DataType, reference.ProjectId, [], SnapshotBranch.source(reference).SourceData))), []);
         }
+        if (sourceGeneration is { } generation)
+            setup = new(setup.DatabaseName, setup.FunctionName, setup.FunctionVersion, ListModule.OfSeq(setup.Outputs.Select(entry =>
+                new setupDataTypeConfig(entry.DataType, entry.SourceProjectId,
+                    ListModule.OfSeq(entry.QueryParameterKeys.Select(key => key == "GenerationCurrent" ? "SourceGeneration" : key)), entry.SourceData))),
+                ListModule.OfSeq(setup.ParameterDefaults.Where(binding => binding.KeyName != "GenerationCurrent")
+                    .Append(ParameterBinding.create(ParamKeys.sourceGenerationKey, generation))));
         var targetMsrs = wrongFamily ? !msrs : msrs;
         var name = targetMsrs ? ResultsFunctionNames.fromPoolsMsrsSimpleSgd : ResultsFunctionNames.fromPoolsMsuf4SimpleSgd;
         var defaults = SgdParameters.Where(binding => binding.KeyName is not ("InitialSorterSelection" or "InitialSorterModelCount" or "SorterCountPerPool")
@@ -130,9 +136,12 @@ public sealed partial class PreparedExecutionTests
     [InlineData(true)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void Pool_seeded_cancellation_and_extension_match_uninterrupted_evolution(bool msrs, bool exact = false)
+    [InlineData(false, true, 4)]
+    [InlineData(true, true, 4)]
+    [InlineData(false, false, 4)]
+    public void Pool_seeded_cancellation_and_extension_match_uninterrupted_evolution(bool msrs, bool exact = false, int? sourceGeneration = null)
     {
-        var branch = PoolBranch(msrs, "Best(aggregation=Mean, measure=CeLen(fUnsorted=false, fRefl=false))", exact: exact);
+        var branch = PoolBranch(msrs, "Best(aggregation=Mean, measure=CeLen(fUnsorted=false, fRefl=false))", exact: exact, sourceGeneration: sourceGeneration);
         var folder = Isolate(branch.Folder);
         var path = Path.Combine(folder, "runParameters", Path.GetFileName(branch.Path));
         var item = RunParameterFiles.loadFile(path);

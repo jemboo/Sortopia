@@ -522,6 +522,8 @@
             <StackPanel Margin="4,6,0,0">
             <StackPanel x:Name="SetupDatabaseItem"><local:WorkspaceProjectFieldEditor x:Name="SetupDatabaseFieldEditor" Visibility="{Binding DataContext.ShowDatabaseSettings, RelativeSource={RelativeSource AncestorType={x:Type local:WorkspaceConfigurationEditor}}, Converter={StaticResource VisibleWhen}}" DataContext="{Binding SetupDatabaseField}" /></StackPanel>
 <StackPanel x:Name="SetupOutputsItem">
+            <local:WorkspacePoolSnapshotEditor x:Name="PoolSnapshotEditor" DataContext="{Binding PoolSnapshotSource}"
+                Visibility="{Binding DataContext.ShowPoolSnapshotSource, RelativeSource={RelativeSource AncestorType={x:Type local:WorkspaceConfigurationEditor}}, Converter={StaticResource VisibleWhen}}" />
             <TextBlock Text="{Binding SetupContractHint}" Style="{StaticResource Help}" />
             <TextBlock Text="Each source inherits independently. Check Define to select a source here, or Override to replace an inherited source. Clear its checkbox to inherit again." Style="{StaticResource Help}" Visibility="{Binding CanEditDefaults, Converter={StaticResource VisibleWhen}}" />
             <StackPanel Visibility="{Binding CanEditDefaults, Converter={StaticResource VisibleWhen}}">

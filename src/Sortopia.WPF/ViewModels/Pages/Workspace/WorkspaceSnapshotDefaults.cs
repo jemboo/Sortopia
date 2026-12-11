@@ -1,0 +1,25 @@
+using Microsoft.FSharp.Collections;
+using Sortopia.FileDb;
+using Sortopia.Functions;
+using Sortopia.Runs;
+using Sortopia.Workspaces.Serialization;
+
+namespace Sortopia.WPF.ViewModels.Pages.Workspace;
+
+internal static class WorkspaceSnapshotDefaults
+{
+    internal static parameterBindingDto[] FromInvocation(runParameters invocation, string function)
+    {
+        var definition = ResultsFunctionCatalog.require(function);
+        var parameters = invocation.Parameters.ParamMap.Values
+            .Where(binding => definition.RequiredParameters.Any(key => key.Name == binding.KeyName))
+            .Select(binding => binding.KeyName == "DistinctSorterHashes" && binding.ValueType == parameterValueType.Boolean
+                ? ParameterBinding.fromText(binding.KeyName, parameterValueType.DistinctSorterHashes,
+                    bool.Parse(binding.FormattedValue) ? "Global" : "None") : binding).ToList();
+        var missing = definition.RequiredParameters.Where(key => parameters.All(binding => binding.KeyName != key.Name)).ToArray();
+        parameters.AddRange(definition.ParameterSupport.Defaults.Invoke(new(
+            ListModule.OfSeq(parameters), [], ListModule.OfArray(missing))));
+        FunctionValidation.validate(definition, parameterSet.fromBindings(ListModule.OfSeq(parameters)));
+        return parameters.Select(ParameterBindingDto.fromDomain).ToArray();
+    }
+}

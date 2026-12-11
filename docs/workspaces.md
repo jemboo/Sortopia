@@ -273,9 +273,11 @@ generations. It creates a new editable branch module, project and run in Workspa
 Standard SGD uses `sorter-sgd.from-pools.*`; toroidal SGD uses
 `sorter-sgd.toroidal.*` and retains its Standard, Scan or Diffuse mode.
 
-The extended `sorter-pool.source` setup pins the exact snapshot and its recorded
-`SortableTests` dependency by project, phase, query and data IDs. No source query
-parameters need to be duplicated. Evolution parameters are initialized from the
+The extended `sorter-pool.source` setup records a selected snapshot and its exact
+`SortableTests` dependency by project, phase, query and data IDs. The snapshot fixes
+the source run's parameter combination, function version and dependencies;
+`SourceGeneration` selects the generation within that combination. No source
+evolution parameters need to be duplicated. Evolution parameters are initialized from the
 producing invocation and can be edited independently before saving and generating
 run parameters. The source project, results and checkpoints remain untouched;
 the new project begins with no results or checkpoints and starts at generation
@@ -283,17 +285,52 @@ zero. Existing pool-seeded initialization rules reset birthdays and genealogy
 while retaining models, evaluations and mutation cursors; the chosen evolution
 settings control selection, capacity and subsequent mutation.
 
-Saving and reopening preserves the exact references. Configuration-only copies
+Saving and reopening preserves the source references and generation settings. Configuration-only copies
 keep these references pointing to the original saved inputs. The original inputs
 must remain accessible until setup generation copies them into the branch; after
 preparation, execution and checkpoint resume use the frozen local copies.
+
+In **Setup settings and sources**, **Source snapshot** displays the saved source
+generation, including on sealed projects and their runs. For a new or editable
+project using `sorter-pool.source`, choose a source project, its run and parameter
+combination, and a **Source generation**, then click **Use snapshot**. The list
+contains only saved permanent snapshots; parameter combinations remain separate
+even when they share a generation number. Selecting a snapshot updates both the
+pool source and its matching tests together and initializes the **SourceGeneration**
+setup default. Edit that default to choose a different saved generation. To sweep
+generations, use **Use as query key** for `SourceGeneration` on the `SorterPoolSet`
+setup output, then enter the generations in each run's setup parameter span.
+For example, `[0; 100; 200]` prepares three starting populations from the same
+source combination. An existing generation sweep is retained when reselecting a
+source snapshot. All requested generations must have permanent snapshots; missing
+generations fail explicitly without selecting a nearby or latest snapshot.
+Each branch still starts its own evolution at generation zero.
+On the first selection, **Copy source
+evolution parameters** is checked: the selected parameter combination supplies
+editable **Results parameter defaults**, including the compound `ToroidalMode`.
+Existing parameter sweeps are kept. After applying a snapshot, the option clears
+so subsequent source changes keep your edits; check it again to replace defaults
+from another source combination. Opening or refreshing the editor never resets
+your defaults. Run length and reporting controls remain independently editable.
+Save the workspace to retain these choices. Generated
+projects show the generation read-only; create a new project version to choose a
+different source. **Refresh snapshots** finds generations saved since opening the
+selector. Browsing reads metadata in the background without loading populations.
+
+Existing exact selections without `SourceGeneration` keep their fixed snapshot.
+Adding a default equal to that snapshot's generation preserves input identities.
+Ordinary, non-evolution pool sources continue to use their existing source query
+parameters and need no `SourceGeneration`. No saved results, checkpoints or prepared
+parameter files are migrated or rewritten by this feature.
 
 Existing configurations remain compatible with the parameter-query workflow.
 Use `sorter-pool.source` as the setup function and either
 `sorter-sgd.from-pools.msrs.simple` or `sorter-sgd.from-pools.msuf4.simple` as the
 results function. Select a source project for `SorterPoolSet` and the project
 providing its exact `SortableTests`. Setup exposes all source evolution parameters,
-plus the source `SnapshotInterval` and `GenerationCurrent`. The selected generation
+plus the source `SnapshotInterval` and `GenerationCurrent`. These queries may use
+`SourceGeneration` in place of `GenerationCurrent` as a setup default or span.
+The selected generation
 must already be a saved permanent snapshot. Missing or ambiguous snapshots are
 reported; the source is never silently switched to its latest generation.
 

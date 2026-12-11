@@ -120,7 +120,9 @@ public sealed partial class WorkspaceConfigurationViewModel
         {
             // Retain local defaults in the existing exclusion representation for later restoration.
             (setup ? excludedSetupDefaults : excludedResultsDefaults).Add(key);
-            SetQueryKey(type, setup, key, true);
+            // Eligibility was checked before excluding the default. Source-derived contracts
+            // can change during this transition, so commit both settings together.
+            UpdateQueryKey(type, setup, key, true);
         });
         NotifyChanged();
     }
@@ -129,6 +131,10 @@ public sealed partial class WorkspaceConfigurationViewModel
         if (!CanEditQuerySelection || selected && !QueryCandidates(setup).Contains(key, StringComparer.Ordinal)) return;
         if (selected && (setup ? EffectiveSetupDefaults : EffectiveOutputDefaults).Any(value => value.keyName == key)) return;
         if (setup && SetupParametersFromSources && selected && !SourceKeysFor(EffectiveSetupDataTypes.Single(entry => SameType(entry.dataType, type))).Contains(key, StringComparer.Ordinal)) return;
+        UpdateQueryKey(type, setup, key, selected);
+    }
+    private void UpdateQueryKey(sortopiaDataTypeDto type, bool setup, string key, bool selected)
+    {
         var entries = (setup ? setupQueries : resultsQueries).Where(entry => !SameType(entry.dataType, type)).ToList();
         var keys = SelectedQueryKeys(type, setup).ToHashSet(StringComparer.Ordinal);
         if (selected) keys.Add(key); else keys.Remove(key);

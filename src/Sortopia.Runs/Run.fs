@@ -115,7 +115,8 @@ module ProjectConfiguration =
             keys "setupQueryParameterKeys" entry.QueryParameterKeys
             entry.SourceData |> Option.iter (fun source ->
                 if source.DataId = System.Guid.Empty || source.QueryId = System.Guid.Empty then invalidArg "sourceData" "An exact source requires nonempty data and query IDs."
-                if not entry.QueryParameterKeys.IsEmpty then invalidArg "sourceData" "An exact source has no query parameters.")
+                if entry.QueryParameterKeys |> List.exists (fun key -> key <> ParamKeys.sourceGenerationKey.Name || not entry.DataType.IsSorterPoolSet) then
+                    invalidArg "sourceData" "A saved source permits only SourceGeneration on SorterPoolSet.")
         ParameterBinding.validateUnique value.ParameterDefaults
         let conflict = ParameterSets.overlapError (value.ParameterDefaults |> List.map _.KeyName) (value.Outputs |> List.collect _.QueryParameterKeys)
         if conflict <> "" then invalidArg "setupQueryParameterKeys" ("Setup query keys require spans. " + conflict)
@@ -254,7 +255,13 @@ module RunSources =
                 let source = find entry.SourceProjectId |> Option.defaultWith (fun () -> invalidArg "sourceProjectId" $"Source project '{entry.SourceProjectId}' was not found.")
                 if entry.SourceData.IsNone then
                     if not (List.contains entry.DataType source.Results.SortopiaDataTypes) then invalidArg "sourceProjectId" $"Source project '{source.ProjectName}' does not provide '{entry.DataType}'."
-                    RunConfiguration.sourceParameters source.Results.DataTypes[entry.DataType] setup.ParameterDefaults spans
+                    let usesGeneration =
+                        entry.DataType.IsSorterPoolSet &&
+                            (setup.ParameterDefaults |> List.exists (fun binding -> binding.KeyName = ParamKeys.sourceGenerationKey.Name)
+                             || spans |> List.exists (fun span -> span.KeyName = ParamKeys.sourceGenerationKey.Name))
+                    let keys = source.Results.DataTypes[entry.DataType] |> List.map (fun key ->
+                        if usesGeneration && key = ParamKeys.generationCurrentKey.Name then ParamKeys.sourceGenerationKey.Name else key)
+                    RunConfiguration.sourceParameters keys setup.ParameterDefaults spans
                 entry.DataType, source) |> Map.ofList
             { value with sources = sources }
         | _ -> invalidArg "run" "Run setup inputs must match its project."

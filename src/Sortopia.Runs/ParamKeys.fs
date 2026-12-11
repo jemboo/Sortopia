@@ -86,6 +86,7 @@ module ParamKeys =
     let elapsedTimeKey = ParamKey.text "ElapsedTime"
     let excludeSelfCeKey = ParamKey.boolean "ExcludeSelfCe"
     let generationCurrentKey = ParamKey.integer "GenerationCurrent"
+    let sourceGenerationKey = ParamKey.integer "SourceGeneration"
     let generationCountKey = ParamKey.integer "GenerationCount"
     let generationFirstKey = ParamKey.integer "GenerationFirst"
     let generationIntervalCountKey = ParamKey.integer "GenerationIntervalCount"
@@ -192,6 +193,7 @@ module ParamKeys =
         ParamKey.describe elapsedTimeKey
         ParamKey.describe excludeSelfCeKey
         ParamKey.describe generationCurrentKey
+        ParamKey.describe sourceGenerationKey
         ParamKey.describe generationCountKey
         ParamKey.describe generationFirstKey
         ParamKey.describe generationIntervalCountKey

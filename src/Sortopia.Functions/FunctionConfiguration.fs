@@ -30,10 +30,19 @@ module FunctionConfiguration =
         let definition = SetupFunctionCatalog.require name
         List.contains dataType definition.SourceDataTypes
 
+    let usesSourceGeneration (config: setupConfig) =
+        config.ParameterDefaults |> List.exists (fun binding -> binding.KeyName = ParamKeys.sourceGenerationKey.Name)
+        || config.Outputs |> List.exists (fun entry -> List.contains ParamKeys.sourceGenerationKey.Name entry.QueryParameterKeys)
+
+    let private sourceContract (config: setupConfig) (entry: setupDataTypeConfig) (source: sourceProjectSnapshot) =
+        let keys = source.Results.DataTypes |> Map.tryFind entry.DataType |> Option.defaultValue []
+        ResultsSourceContracts.forSetup config.FunctionName (usesSourceGeneration config) entry.SourceData.IsSome
+            source.Results.FunctionName entry.DataType keys
+
     let validateSetupSource (config: setupConfig) (entry: setupDataTypeConfig) (source: sourceProjectSnapshot) =
         match SetupFunctionCatalog.functions |> Map.tryFind config.FunctionName with
         | Some definition when definition.ParametersFromSources && config.FunctionVersion = definition.Version && entry.SourceData.IsNone ->
-            let contract = ResultsSourceContracts.resolve source.Results.FunctionName entry.DataType source.Results.DataTypes[entry.DataType]
+            let contract = sourceContract config entry source
             SourceContracts.requireParameters contract |> ignore
             let outside = SourceContracts.missingQueryKeys entry.QueryParameterKeys contract
             if not outside.IsEmpty then
@@ -47,7 +56,8 @@ module FunctionConfiguration =
         if not pinned.IsEmpty then
             if config.FunctionName <> SetupFunctionNames.poolSource then invalidArg "sourceData" "Exact snapshot sources require sorter-pool.source."
             if pinned.Length <> config.Outputs.Length then invalidArg "sourceData" "Pin both the snapshot and its matching tests."
-            if pinned |> List.exists (fun entry -> not entry.QueryParameterKeys.IsEmpty) then invalidArg "sourceData" "Exact sources have no query parameters."
+            if pinned |> List.exists (fun entry -> entry.QueryParameterKeys |> List.exists (fun key -> key <> ParamKeys.sourceGenerationKey.Name || not entry.DataType.IsSorterPoolSet)) then
+                invalidArg "sourceData" "Saved sources permit only SourceGeneration on SorterPoolSet."
             for entry in pinned do
                 let identity = entry.SourceData.Value
                 if identity.DataId = Guid.Empty || identity.QueryId = Guid.Empty then invalidArg "sourceData" "An exact source requires nonempty data and query IDs."
@@ -93,9 +103,8 @@ module FunctionConfiguration =
                     if executable && not resolved then invalidArg "sourceProjectId" "Resolve both source projects before executing the copy setup."
                     let contract =
                         if resolved then
-                            settings.Outputs |> List.filter (fun entry -> entry.SourceData.IsNone) |> List.map (fun entry ->
-                                let source = value.ResolvedSources[entry.DataType].Results
-                                let contract = ResultsSourceContracts.resolve source.FunctionName entry.DataType source.DataTypes[entry.DataType]
+                            settings.Outputs |> List.map (fun entry ->
+                                let contract = sourceContract settings entry value.ResolvedSources[entry.DataType]
                                 let outside = SourceContracts.missingQueryKeys entry.QueryParameterKeys contract
                                 let outsideNames = System.String.Join(", ", outside)
                                 if not outside.IsEmpty then invalidArg "queryParameterKeys" $"Setup query keys for '{entry.DataType}' must be a subset of its source results query keys. Unsupported keys: {outsideNames}."

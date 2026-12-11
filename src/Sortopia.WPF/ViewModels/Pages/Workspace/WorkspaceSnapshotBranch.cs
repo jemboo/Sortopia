@@ -32,14 +32,7 @@ public sealed partial class WorkspacePageViewModel
 
         var function = BranchFunction(source.Invocation.Results.FunctionName);
         var definition = ResultsFunctionCatalog.require(function);
-        var parameters = source.Invocation.Parameters.ParamMap.Values
-            .Where(binding => definition.RequiredParameters.Any(key => key.Name == binding.KeyName))
-            .Select(binding => binding.KeyName == "DistinctSorterHashes" && binding.ValueType == parameterValueType.Boolean
-                ? ParameterBinding.fromText(binding.KeyName, parameterValueType.DistinctSorterHashes, bool.Parse(binding.FormattedValue) ? "Global" : "None") : binding).ToList();
-        var missing = definition.RequiredParameters.Where(key => parameters.All(binding => binding.KeyName != key.Name)).ToArray();
-        parameters.AddRange(definition.ParameterSupport.Defaults.Invoke(new(
-            Microsoft.FSharp.Collections.ListModule.OfSeq(parameters), [], Microsoft.FSharp.Collections.ListModule.OfArray(missing))));
-        FunctionValidation.validate(definition, parameterSet.fromBindings(Microsoft.FSharp.Collections.ListModule.OfSeq(parameters)));
+        var parameters = WorkspaceSnapshotDefaults.FromInvocation(source.Invocation, function);
 
         var module = new WorkspaceTreeNode(WorkspaceEntityKind.Module, name, family: hierarchyKind.Branch);
         module.Editor!.LoadModuleOverrides(new moduleOverridesDto {
@@ -53,7 +46,8 @@ public sealed partial class WorkspacePageViewModel
             resultsDatabaseName = "Results", setupDatabaseName = "Setup",
             resultsQueries = definition.SortopiaDataTypes.Select(type => new resultsDataTypeConfigDto { dataType = SortopiaDataTypeDto.fromDomain(type), queryParameterKeys = [] }).ToArray(),
             setupQueries = new[] { source.Snapshot.DataType, source.Tests.DataType }.Select(type => new resultsDataTypeConfigDto { dataType = SortopiaDataTypeDto.fromDomain(type), queryParameterKeys = [] }).ToArray(),
-            resultsParameterDefaults = parameters.Select(ParameterBindingDto.fromDomain).ToArray(), setupParameterDefaults = [],
+            resultsParameterDefaults = parameters,
+            setupParameterDefaults = [ParameterBindingDto.fromDomain(ParameterBinding.create(ParamKeys.sourceGenerationKey, source.Generation))],
             setupSources = new[] { source.Snapshot, source.Tests }.Select(reference => SetupSourceConfigDto.fromDomain(SnapshotBranch.source(reference))).ToArray(),
             excludedResultsDefaults = [], excludedSetupDefaults = []
         });

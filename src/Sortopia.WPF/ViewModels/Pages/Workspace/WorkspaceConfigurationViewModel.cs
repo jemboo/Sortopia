@@ -645,6 +645,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     public IEnumerable<WorkspaceSetupDataTypeEntry> InheritedSetupDataTypes => EffectiveSetupDataTypes.Select(value =>
     {
         var row = new WorkspaceSetupDataTypeEntry(value, sources) { SelectionOwner = DefinedSetupSourceOwner(value.dataType) };
+        row.SelectedSourceContract = () => SourceContractFor(value);
         if (HasSetupContract) row.SetContract(NeedsSource(value.dataType), IsModule, value.queryParameterKeys, Requirements(true)?.Select(key => key.Name).ToArray(), SetupParametersFromSources);
         return row;
     });
@@ -658,8 +659,19 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     public string SetupDataTypesError => DataTypesError(EffectiveSetupOutputs) is { Length: > 0 } error ? error
         : InheritedSetupDataTypes.Select(row => row.Error).FirstOrDefault(e => e.Length > 0) ?? "";
     private string[] EffectiveSetupKeys => EffectiveSetupDataTypes.SelectMany(row => row.queryParameterKeys).Distinct(StringComparer.Ordinal).ToArray();
-    private sourceQueryContract SourceContractFor(setupDataTypeConfigDto row) => row.sourceData is not null ? SourceContracts.resolve([]) : WorkspaceSourceContracts.Resolve(
-        sources().FirstOrDefault(p => p.Id == row.sourceProjectId), row.dataType.kind, row.dataType.value);
+    // Read unfiltered defaults: resolving active defaults also needs this source contract.
+    private bool HasSourceGenerationDefault => IsRun ? Parent?.HasSourceGenerationDefault == true : frozenSettings is { } frozen
+        ? frozen.setupParameterDefaults.Any(value => value.keyName == "SourceGeneration")
+        : !excludedSetupDefaults.Contains("SourceGeneration") &&
+            (SetupParameterDefaultsOverride.IsOverridden && SetupParameterDefaults.Any(row => row.Key == "SourceGeneration") || Parent?.HasSourceGenerationDefault == true);
+    private bool UsesSourceGeneration => HasSourceGenerationDefault || EffectiveSetupKeys.Contains("SourceGeneration");
+    private sourceQueryContract SourceContractFor(setupDataTypeConfigDto row)
+    {
+        var source = sources().FirstOrDefault(p => p.Id == row.sourceProjectId);
+        var output = source?.Settings.resultsDataTypes.FirstOrDefault(output => SameType(output.dataType, row.dataType));
+        return ResultsSourceContracts.forSetup(SetupFunctionName, UsesSourceGeneration, row.sourceData is not null,
+            source?.Settings.resultsFunctionName ?? "", SortopiaDataTypeDto.toDomain(row.dataType), output?.queryParameterKeys ?? []);
+    }
     private string[] SourceKeysFor(setupDataTypeConfigDto row) => SourceContractFor(row).QueryKeys.ToArray();
     private sourceQueryContract SourceSetupContract => SourceContracts.combine(EffectiveSetupDataTypes.Where(row => NeedsSource(row.dataType)).Select(SourceContractFor));
     private string[] SourceSetupKeys => SourceSetupContract.QueryKeys.ToArray();
@@ -822,6 +834,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
         ResultsDatabaseField.RefreshInherited(); SetupDatabaseField.RefreshInherited();
         foreach (var span in ResultsParameters.Concat(SetupParameters)) span.RefreshInherited();
         foreach (var row in SetupDataTypes) row.RefreshSources();
+        poolSnapshotSource?.RefreshContext();
         foreach (var row in ResultsParameterDefaults.Concat(SetupParameterDefaults)) row.RefreshSource();
         OnPropertyChanged("");
         AddRequiredResultsDefaultsCommand?.RaiseCanExecuteChanged(); AddRequiredSetupDefaultsCommand?.RaiseCanExecuteChanged();
@@ -920,7 +933,13 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     }
     private void LoadSetupDataTypes(setupDataTypeConfigDto[] values)
     {
-        SetupDataTypes.Clear(); foreach (var value in values) SetupDataTypes.Add(new(value, sources, SetupSourceOverride(value.dataType)));
+        SetupDataTypes.Clear();
+        foreach (var value in values)
+        {
+            var row = new WorkspaceSetupDataTypeEntry(value, sources, SetupSourceOverride(value.dataType));
+            row.SelectedSourceContract = () => SourceContractFor(row.ToDto());
+            SetupDataTypes.Add(row);
+        }
     }
     public void LoadRun(runDto value)
     {

@@ -128,7 +128,10 @@ public sealed partial class WorkspaceTreeNode : ViewModelBase
         }
         return root.DescendantsAndSelf().Where(node => node.IsProject && node != this && node != Parent)
             .Select(node => new WorkspaceSourceProject(node.Id, node.Name, node.IsSealed, node.Editor!.ToSourceSettings(), node.Editor,
-                node.Children.Count > 0, Location(node)));
+                node.Children.Count > 0, Location(node)) {
+                    Folder = node.SavedFolderPath ?? node.PendingCopy?.SourceFolder ?? "",
+                    RunNames = node.Children.Where(child => child.IsRun).ToDictionary(child => child.Id, child => child.Name)
+                });
     }
     private void ConfigurationChanged()
     {

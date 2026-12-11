@@ -30,8 +30,15 @@ public sealed partial class PreparedExecutionTests
         Assert.Equal("0", source.Invocation.Results.FunctionVersion);
         Assert.Equal(2, source.Generation);
         Assert.Equal(key.Reference, source.Snapshot);
+        Assert.Equal(savedId, SnapshotBranch.readWorkItem(store.GetPath(key.Reference), savedId, Token).Invocation.Id);
+        Assert.Throws<InvalidOperationException>(() => SnapshotBranch.readWorkItem(store.GetPath(key.Reference), item.Id, Token));
+        Assert.Contains(SnapshotBranch.choices(branch.Folder, Token), choice => choice.Generation == 2
+            && choice.Snapshot.Equals(key.Reference) && choice.Invocation.Results.FunctionVersion == "0");
+        Assert.DoesNotContain(SnapshotBranch.choices(branch.Folder, Token), choice => choice.Generation == 1);
         Assert.Throws<InvalidOperationException>(() => SnapshotBranch.read(store.GetPath(key.Reference), FSharpOption<Guid>.Some(Guid.NewGuid()), Token));
         File.Delete(Path.Combine(branch.Folder, "runParameters", savedId + ".msgpack"));
+        Assert.Equal(2, SnapshotBranch.generation(branch.Folder, key.Reference, Token));
+        Assert.DoesNotContain(SnapshotBranch.choices(branch.Folder, Token), choice => choice.Snapshot.Equals(key.Reference));
         Assert.Throws<InvalidOperationException>(() => SnapshotBranch.read(store.GetPath(key.Reference), null, Token));
     }
 }

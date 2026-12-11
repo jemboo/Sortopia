@@ -133,7 +133,8 @@ public sealed partial class ResultsExecutionSetupQueriesTests
             Assert.NotEqual(sourceRun.Parent!.Id, project.Id);
             Assert.Equal(SetupFunctionNames.poolSource, project.Editor!.SetupFunctionName);
             Assert.Equal(ResultsFunctionNames.fromPoolsMsuf4SimpleSgd, project.Editor.ResultsFunctionName);
-            Assert.Empty(project.Editor.SetupParameterDefaults);
+            Assert.Equal("2", Assert.Single(project.Editor.SetupParameterDefaults).Value.Text);
+            Assert.Equal("SourceGeneration", Assert.Single(project.Editor.SetupParameterDefaults).Key);
             var mutation = project.Editor.ResultsParameterDefaults.Single(value => value.Key == "ModificationRate");
             mutation.Value.Text = "0.25";
             Assert.Empty(mutation.Value.Error);

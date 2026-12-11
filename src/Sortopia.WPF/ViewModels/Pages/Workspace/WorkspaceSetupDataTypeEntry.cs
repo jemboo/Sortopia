@@ -7,6 +7,8 @@ namespace Sortopia.WPF.ViewModels.Pages.Workspace;
 public sealed record WorkspaceSourceProject(Guid Id, string Name, bool IsSealed, projectSettingsDto Settings, WorkspaceConfigurationViewModel Editor,
     bool HasPendingRuns = false, string Location = "")
 {
+    public string Folder { get; init; } = "";
+    public IReadOnlyDictionary<Guid, string> RunNames { get; init; } = new Dictionary<Guid, string>();
     public string Label => $"{Name}{(Location.Length == 0 ? "" : " · " + Location)} · {(IsSealed ? "sealed" : "draft · generate source results first")}";
 }
 
@@ -32,6 +34,7 @@ public sealed class WorkspaceSetupDataTypeEntry : WorkspaceFormItem
     private bool allowUnassignedSource;
     private string[]? requiredParameters;
     private bool parametersFromSources;
+    internal Func<sourceQueryContract>? SelectedSourceContract { get; set; }
     public WorkspaceSetupDataTypeEntry(setupDataTypeConfigDto value, Func<IEnumerable<WorkspaceSourceProject>> sources,
         WorkspaceSetupSourceOverride? sourceOverride = null)
     {
@@ -64,8 +67,12 @@ public sealed class WorkspaceSetupDataTypeEntry : WorkspaceFormItem
         : allowUnassignedSource ? "Choose a shared source here, or let descendant projects choose. Unavailable projects are listed with the reason."
         : "Choose a compatible project. Unavailable projects are listed with the reason.";
     public string[] QueryKeys { get; private set; }
-    private sourceQueryContract SourceContract(WorkspaceSourceProject p) => SourceData is not null ? SourceContracts.resolve([]) : WorkspaceSourceContracts.Resolve(p, DataType.Kind, DataType.Text);
-    private string QuerySummary(WorkspaceSourceProject p) => SourceData is not null ? "Exact saved input from the selected snapshot. No source query parameters are needed." : SourceContract(p).QueryKeys is { Length: > 0 } keys
+    private sourceQueryContract SourceContract(WorkspaceSourceProject p) => p.Id == SourceProjectId && SelectedSourceContract is not null ? SelectedSourceContract()
+        : SourceData is not null ? SourceContracts.resolve([]) : WorkspaceSourceContracts.Resolve(p, DataType.Kind, DataType.Text);
+    private string QuerySummary(WorkspaceSourceProject p) => SourceData is not null
+        ? SourceContract(p).QueryKeys.Contains("SourceGeneration") ? "The saved snapshot fixes the source run. SourceGeneration selects a permanent generation from that run."
+            : "Exact saved input from the selected snapshot. No source query parameters are needed."
+        : SourceContract(p).QueryKeys is { Length: > 0 } keys
         ? $"Source results query keys: {string.Join(", ", keys)}" : "Source has no results query keys.";
     private string Incompatibility(WorkspaceSourceProject p)
     {
