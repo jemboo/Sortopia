@@ -18,13 +18,72 @@ public sealed class SourceProjectPickerTests
 {
     [Fact]
     public void Incompatible_projects_stay_visible_with_reasons_and_become_selectable_when_the_function_supports_them()
+        => RunSta(CheckPicker);
+
+    private static void RunSta(Action check)
     {
         Exception? failure = null;
-        var thread = new Thread(() => { try { CheckPicker(); } catch (Exception error) { failure = error; }
+        var thread = new Thread(() => { try { check(); } catch (Exception error) { failure = error; }
             finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); } });
         thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Editing_setup_or_results_queries_preserves_both_source_selections(bool inherited) => RunSta(() =>
+    {
+        var models = SourceEvaluationInputsTests.Source("SorterModelSet", "StageWeights");
+        var tests = SourceEvaluationInputsTests.Source("SortableTests", "PrefixLibId");
+        // The workspace rebuilds project choices, including their run lists, on refresh.
+        IEnumerable<WorkspaceSourceProject> Sources() =>
+            [models with { RunNames = new Dictionary<Guid, string>() }, tests with { RunNames = new Dictionary<Guid, string>() }];
+        var module = new WorkspaceConfigurationViewModel(WorkspaceEntityKind.Module, true, () => null, () => "Module", Sources);
+        module.SetupFunctionName = SetupFunctionNames.evaluationSource;
+        module.ResultsFunctionName = ResultsFunctionNames.toroidalSorterPools;
+        var project = new WorkspaceConfigurationViewModel(WorkspaceEntityKind.Project, true, () => module, () => "Project", Sources);
+        project.RefreshInherited();
+        foreach (var row in (inherited ? module : project).SetupDataTypes)
+        {
+            row.SourceOverride!.IsOverridden = true;
+            row.SourceProjectId = row.DataType.Kind == "SorterModelSet" ? models.Id : tests.Id;
+        }
+        project.RefreshInherited();
+        var editor = new WorkspaceConfigurationEditor { DataContext = project, ActiveItemKey = "setupOutputs" };
+        void CheckSelections()
+        {
+            editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            editor.Measure(new Size(840, 3200));
+            editor.Arrange(new Rect(0, 0, 840, 3200));
+            editor.UpdateLayout();
+            var rows = (ItemsControl)editor.FindName("SetupDataTypesList");
+            Assert.Equal(2, rows.Items.Count);
+            foreach (var row in project.SetupDataTypes)
+            {
+                var container = (ContentPresenter)rows.ItemContainerGenerator.ContainerFromItem(row);
+                var picker = (ComboBox)rows.ItemTemplate.FindName("SetupSourceProjectInput", container);
+                Assert.Empty(Validation.GetErrors(picker));
+                Assert.Equal(row.DataType.Kind == "SorterModelSet" ? models.Id : tests.Id, row.SourceProjectId);
+                Assert.Equal(row.SourceProjectId, picker.SelectedValue);
+                Assert.Equal(!inherited, row.SourceOverride!.IsOverridden);
+            }
+        }
+        CheckSelections();
+        foreach (var setup in new[] { true, false })
+        {
+            editor.ActiveItemKey = setup ? "setupOutputs" : "resultsTypes";
+            var keyName = setup ? "StageWeights" : "InitialSorterCount";
+            WorkspaceQueryKeyChoice Key() => (setup ? project.SetupQueryOutputs : project.ResultsQueryOutputs)
+                .SelectMany(output => output.Keys).Single(key => key.Key == keyName);
+            var initial = Key().Selected;
+            Key().Selected = !initial;
+            Assert.Equal(!initial, Key().Selected);
+            editor.ActiveItemKey = "setupOutputs";
+            CheckSelections();
+        }
+    });
+
     private static void CheckPicker()
     {
         WorkspaceSourceProject Source(string name, string kind, string key, string location)

@@ -111,17 +111,17 @@ public sealed partial class WorkspacePageViewModel
             Status = $"Generating parameter files for '{value.RunName}'…";
             var acceptingProgress = true;
             Guid[] generatedIds = [];
-            var progress = new ThrottledExecutionProgress(new Progress<runExecutionProgress>(update =>
+            var progress = new ThrottledExecutionProgress(update =>
             {
                 if (acceptingProgress && state.IsRunning) state.Update(update);
-            }));
+            });
             try
             {
                 var generated = await Task.Run(() => WorkspaceRunGeneration.generate(saved, value.Id, progress, token));
+                acceptingProgress = false;
                 ApplySavedLifecycleChanges(generated.Workspace);
                 var report = generated.Report;
                 generatedIds = report.WorkItemIds;
-                acceptingProgress = false;
                 state.FinishGeneration(report);
                 Status = $"Run '{value.RunName}': {state.Summary}";
                 Error = report.Execution.Error;

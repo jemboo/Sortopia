@@ -127,7 +127,9 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
     public bool ShowBranchModuleAction => Selected?.IsWorkspace == true || Selected is { Kind: WorkspaceEntityKind.Module, IsBranch: true };
     public bool ShowProjectAction => Selected?.Kind == WorkspaceEntityKind.Module;
     public bool ShowRunAction => Selected?.Kind == WorkspaceEntityKind.Project;
-    public string SelectionHint => Selected?.ContainmentHint ?? "Select an item in the tree.";
+    public string SelectionHint => Selected?.IsProject == true && SelectedSaveIssues.FirstOrDefault() is { } issue
+        ? $"Before adding a run, review {issue.Section}. {issue.Message}"
+        : Selected?.ContainmentHint ?? "Select an item in the tree.";
     public string PasteHint => copiedItem is not null
         ? CopyPasteError.Length > 0 ? CopyPasteError : $"Paste a new copy of '{copyPreview!.Name}' under the selected parent (Ctrl+V in the tree). Local overrides are copied; other settings inherit from the destination."
         : cutNode is not null && Selected is not null && !Selected.CanContain(cutNode)
@@ -179,7 +181,8 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
             InspectorSelectionChanged();
             OnPropertyChanged(nameof(SelectedFolderPath));
             OnPropertyChanged(nameof(SelectedConfigurationPath));
-            NotifyCommands();
+            // Selection already refreshed the inspector and cannot invalidate the draft.
+            NotifyCommandAvailability();
         }
     }
     public string SelectedConfigurationPath
@@ -299,6 +302,7 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
         root.Changed += DraftChanged;
         root.ValidationChanged += EditValidationChanged;
         root.MetadataChanged += DraftMetadataChanged;
+        saveIssues = null;
         Selected = selection;
         HasUnsavedChanges = false;
         RetainedFolders = [];
@@ -571,6 +575,10 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
     {
         if (!metadataOnly) saveIssues = null;
         if (metadataOnly) RefreshMetadataInspector(); else RefreshInspector();
+        NotifyCommandAvailability();
+    }
+    private void NotifyCommandAvailability()
+    {
         NotifySaveValidation();
         NotifyMoveValidation();
         NotifyImportValidation();

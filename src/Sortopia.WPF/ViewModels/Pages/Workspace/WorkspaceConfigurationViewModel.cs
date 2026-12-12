@@ -512,8 +512,8 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     }
     private IEnumerable<WorkspaceParameterBinding> ActiveLocalDefaults(bool setup)
     {
-        IEnumerable<WorkspaceParameterBinding> rows = (setup ? SetupParameterDefaultsOverride : ResultsParameterDefaultsOverride).IsOverridden
-            ? setup ? SetupParameterDefaults : ResultsParameterDefaults : [];
+        var rows = setup ? SetupParameterDefaults : ResultsParameterDefaults;
+        if (rows.Count == 0 || !(setup ? SetupParameterDefaultsOverride : ResultsParameterDefaultsOverride).IsOverridden) return [];
         // Keep other functions' values in the editing session, outside the active configuration.
         var active = Requirements(setup) is { } required
             ? rows.Where(row => string.IsNullOrWhiteSpace(row.Key) || required.Any(key => key.Name == row.Key)) : rows;
@@ -667,7 +667,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     private bool UsesSourceGeneration => HasSourceGenerationDefault || EffectiveSetupKeys.Contains("SourceGeneration");
     private sourceQueryContract SourceContractFor(setupDataTypeConfigDto row)
     {
-        var source = sources().FirstOrDefault(p => p.Id == row.sourceProjectId);
+        var source = row.sourceProjectId == Guid.Empty ? null : sources().FirstOrDefault(p => p.Id == row.sourceProjectId);
         var output = source?.Settings.resultsDataTypes.FirstOrDefault(output => SameType(output.dataType, row.dataType));
         return ResultsSourceContracts.forSetup(SetupFunctionName, UsesSourceGeneration, row.sourceData is not null,
             source?.Settings.resultsFunctionName ?? "", SortopiaDataTypeDto.toDomain(row.dataType), output?.queryParameterKeys ?? []);

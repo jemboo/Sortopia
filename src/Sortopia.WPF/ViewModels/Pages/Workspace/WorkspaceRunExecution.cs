@@ -23,7 +23,11 @@ public sealed partial class WorkspacePageViewModel
             {
                 var id = Selected.Id;
                 executions[id] = state = new WorkspaceRunExecution();
-                state.PropertyChanged += (_, _) => { if (Selected?.Id == id) RefreshInspector(); };
+                state.PropertyChanged += (_, change) =>
+                {
+                    if (Selected?.Id == id && change.PropertyName is null or "" or nameof(WorkspaceRunExecution.IsRunning))
+                        RefreshInspector();
+                };
                 state.Files.PropertyChanged += (_, _) =>
                 {
                     if (Selected?.Id != id) return;
@@ -106,8 +110,9 @@ public sealed partial class WorkspacePageViewModel
         : "Generate files creates one file for every results parameter combination. Open the execution page to produce results from saved files. ")
         + "Generation fixes the parent project's settings before writing setup data or parameter files. Cancel operation stops at database operations and between function calls.";
 
-    private sealed class ThrottledExecutionProgress(IProgress<runExecutionProgress> target) : IProgress<runExecutionProgress>
+    private sealed class ThrottledExecutionProgress(Action<runExecutionProgress> update) : IProgress<runExecutionProgress>
     {
+        private readonly SynchronizationContext? context = SynchronizationContext.Current;
         private readonly Stopwatch timer = Stopwatch.StartNew();
         private bool first = true;
         public void Report(runExecutionProgress value)
@@ -115,7 +120,10 @@ public sealed partial class WorkspacePageViewModel
             if (!first && timer.ElapsedMilliseconds < 100) return;
             first = false;
             timer.Restart();
-            target.Report(value);
+            // Without a UI context, Progress<T> queues independent callbacks that
+            // can outlive generation and race the application of the saved settings.
+            if (context is null) update(value);
+            else context.Post(_ => update(value), null);
         }
     }
 }
@@ -151,7 +159,9 @@ public sealed class WorkspaceRunExecution : ViewModelBase
         total = progress.Total;
         Percent = total == 0 ? 0 : 100d * progress.Completed / total;
         Detail = $"{progress.Message} · {progress.Completed:N0} / {total:N0} sets ready";
-        OnPropertyChanged("");
+        OnPropertyChanged(nameof(Percent));
+        OnPropertyChanged(nameof(Detail));
+        OnPropertyChanged(nameof(IsIndeterminate));
     }
     internal void Finish(runExecutionReport report)
     {

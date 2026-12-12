@@ -174,10 +174,27 @@ public sealed partial class WorkspaceConfigurationViewModel
     private setupDataTypeConfigDto[] ResolveSetupTypes()
     {
         if (DeclaredSetup is not { } outputs) return [];
-        return outputs.Select(output => new setupDataTypeConfigDto {
-            dataType = output.dataType, queryParameterKeys = SelectedQueryKeys(output.dataType, true),
-            sourceProjectId = NeedsSource(output.dataType) ? EffectiveSetupSource(output.dataType) : Guid.Empty,
-            sourceData = NeedsSource(output.dataType) ? EffectiveSourceData(output.dataType) : null
+        // Resolve the parent once per level. Re-entering it for each output and
+        // each source field multiplies the work at every nested module.
+        setupDataTypeConfigDto[]? inherited = null;
+        return outputs.Select(output =>
+        {
+            var type = output.dataType;
+            var row = new setupDataTypeConfigDto { dataType = type, queryParameterKeys = SelectedQueryKeys(type, true) };
+            if (!NeedsSource(type)) return row;
+            if (LocalSetupSource(type) is { } local)
+            {
+                row.sourceProjectId = local.Value;
+                row.sourceData = WorkspaceSetupSourceOverride.CopyData(local.SourceData);
+            }
+            else
+            {
+                inherited ??= Parent?.EffectiveSetupDataTypes ?? [];
+                var source = inherited.FirstOrDefault(entry => SameType(entry.dataType, type));
+                row.sourceProjectId = source?.sourceProjectId ?? Guid.Empty;
+                row.sourceData = WorkspaceSetupSourceOverride.CopyData(source?.sourceData);
+            }
+            return row;
         }).ToArray();
     }
     private void RefreshContractRows()

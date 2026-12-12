@@ -54,10 +54,24 @@ public sealed class WorkspaceSetupDataTypeEntry : WorkspaceFormItem
         get => SourceOverride?.Value ?? sourceProjectId;
         set { if (SourceOverride is { } state) state.Value = value; else if (SetProperty(ref sourceProjectId, value)) Edited(); }
     }
+    // Replacing the choices briefly clears the ComboBox. Only a real selection
+    // should change the source, including when the displayed ID is inherited.
+    public Guid? SelectedSourceProjectId
+    {
+        get => SourceProjectId;
+        set { if (value is Guid id && id != SourceProjectId) SourceProjectId = id; }
+    }
     public IEnumerable<WorkspaceSourceProjectChoice> SourceProjects => RequiresSource
         ? sources().Select(p => new WorkspaceSourceProjectChoice(p, Incompatibility(p), QuerySummary(p)))
             .OrderByDescending(p => p.IsCompatible).ThenBy(p => p.Label, StringComparer.OrdinalIgnoreCase) : [];
-    public WorkspaceSourceProject? Source => sources().FirstOrDefault(p => p.Id == SourceProjectId);
+    public WorkspaceSourceProject? Source
+    {
+        get
+        {
+            var id = SourceProjectId;
+            return id == Guid.Empty ? null : sources().FirstOrDefault(p => p.Id == id);
+        }
+    }
     public WorkspaceConfigurationViewModel? SourceEditor => Source?.Editor;
     public string SourceLabel => !RequiresSource ? "Generated from parameters; no source project needed" : Source?.Label ?? "Choose a source project";
     public string QueryKeysSummary => QueryKeys.Length == 0 ? "No setup query keys" : string.Join(", ", QueryKeys);
@@ -102,6 +116,8 @@ public sealed class WorkspaceSetupDataTypeEntry : WorkspaceFormItem
     internal void RefreshSources()
     {
         OnPropertyChanged("");
+        // Apply the ID after ItemsSource regardless of the binding refresh order.
+        OnPropertyChanged(nameof(SelectedSourceProjectId));
     }
     internal void SetContract(bool requiresSource, bool allowUnassigned, string[] keys, string[]? requiredParameters = null, bool parametersFromSources = false)
     {

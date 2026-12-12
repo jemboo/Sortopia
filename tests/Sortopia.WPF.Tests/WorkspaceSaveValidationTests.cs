@@ -69,9 +69,18 @@ public sealed class WorkspaceSaveValidationTests : IDisposable
         var issues = page.SaveIssues;
         Assert.Contains(issues, issue => issue.Message.Contains("results database"));
         _ = page.HasSaveIssues; _ = page.SelectedSaveIssues; _ = page.SelectedSaveIssueSummary; _ = page.SaveHint;
+        page.Selected = project.Parent;
+        Assert.Empty(page.SelectedSaveIssues);
+        Assert.Same(issues, page.SaveIssues);
+        page.Selected = project;
+        Assert.Contains(page.SelectedSaveIssues, issue => issue.Message.Contains("results database"));
+        Assert.Contains("results database", page.SelectionHint);
+        Assert.False(page.AddRunCommand.CanExecute(null));
         Assert.Same(issues, page.SaveIssues);
         project.Editor.ResultsDatabaseName = "Results";
         Assert.Empty(page.SaveIssues);
+        Assert.Equal(project.ContainmentHint, page.SelectionHint);
+        Assert.True(page.AddRunCommand.CanExecute(null));
         Assert.NotSame(issues, page.SaveIssues);
         project.NameInput = " ";
         Assert.Contains(page.SaveIssues, issue => issue.Section == "Name");
