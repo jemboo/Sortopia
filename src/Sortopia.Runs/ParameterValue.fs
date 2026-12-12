@@ -4,6 +4,7 @@ open System
 open System.Globalization
 open Sortopia.Sorting
 open Sortopia.Sorting.Catalog
+open Sortopia.Evaluation
 open Sortopia.Evaluation.Sgd
 
 type parameterValueType =
@@ -47,6 +48,17 @@ type parameterValue =
 
 module ParameterValue =
     let private invariant = CultureInfo.InvariantCulture
+
+    let standardWithoutMigration =
+        ToroidalModeValue (toroidalMode.Standard { Interval = 0<generation>; Count = 0<sorterCount> })
+
+    /// The workspace retains the editable count. A disabled interval has just
+    /// one execution value, even when different counts were entered.
+    let forExecution = function
+        | ToroidalModeValue (toroidalMode.Standard settings) when settings.Interval = 0<generation> && settings.Count > 0<sorterCount> ->
+            standardWithoutMigration
+        | value -> value
+
     let valueType = function
         | TextValue _ -> parameterValueType.Text
         | IntegerValue _ -> parameterValueType.Integer
@@ -262,4 +274,6 @@ module ParameterValue =
         if tryParse kind text |> Option.isSome then "" else hint kind
     let parse kind text =
         tryParse kind text |> Option.defaultWith (fun () -> invalidArg "value" (hint kind))
+
+    let parseForExecution kind text = parse kind text |> forExecution
 

@@ -161,13 +161,16 @@ type SortopiaFileDb(projectFolder: string, projectId: Guid<projectId>) =
                 | _ -> None
             { summary with Lattice = lattice } |> Sortopia.Evaluation.Sgd.SorterPoolSummarySet.validate
 
-    /// Resolve immutable identities without decoding their model populations.
-    member _.FindResultReferences(key: dataKey, token: CancellationToken) = protect (fun () ->
+    /// Prefer exact matches. Legacy matches keep their stored reference and query
+    /// so loading a source still verifies its original identity and dependencies.
+    member private _.ResultMatches(key: dataKey, token: CancellationToken) =
         if key.Reference.Phase <> runExecutionPhase.Results then invalidArg "key" "Source queries address results data."
         let folder = typeFolder key.Reference
         checkPath folder
         if not (Directory.Exists folder) then [] else
-        Directory.EnumerateFiles(folder, "*.msgpack") |> Seq.sort |> Seq.choose (fun path ->
+        let matchesLegacy = DataKey.legacyQueryMatcher key
+        let exact, legacy = ResizeArray<_>(), ResizeArray<_>()
+        for path in Directory.EnumerateFiles(folder, "*.msgpack") |> Seq.sort do
             token.ThrowIfCancellationRequested()
             checkPath path
             let header = (DataEnvelope.readHeader path token).Envelope
@@ -175,9 +178,17 @@ type SortopiaFileDb(projectFolder: string, projectId: Guid<projectId>) =
             if header.ProjectId <> UMX.untag projectId || header.IsSetup || header.Id <> id
                || header.Kind <> SortopiaDataType.kindName key.Reference.DataType then
                 invalidOp $"Stored data does not match its type folder: {path}"
-            if header.QueryId <> UMX.untag key.QueryId then None else
-            if header.QueryBytes <> key.QueryBytes then invalidOp "Stored source query key collision."
-            Some { key.Reference with Id = UMX.tag<sortopiaDataId> id }) |> Seq.toList)
+            let reference = { key.Reference with Id = UMX.tag id; QueryId = UMX.tag header.QueryId }
+            if header.QueryId = UMX.untag key.QueryId then
+                if header.QueryBytes <> key.QueryBytes then invalidOp "Stored source query key collision."
+                exact.Add(reference, header.QueryBytes)
+            elif exact.Count = 0 && matchesLegacy header.QueryBytes then
+                legacy.Add(reference, header.QueryBytes)
+        (if exact.Count > 0 then exact else legacy) |> Seq.toList
+
+    /// Resolve immutable identities without decoding their model populations.
+    member this.FindResultReferences(key: dataKey, token: CancellationToken) = protect (fun () ->
+        this.ResultMatches(key, token) |> List.map fst)
 
     /// Validate one pool at a time and atomically copy its saved payload. Cached
     /// copies receive the same bounded validation and semantic replay check.
@@ -252,24 +263,9 @@ type SortopiaFileDb(projectFolder: string, projectId: Guid<projectId>) =
     interface ISortopiaDb with
         member _.TryLoad(key, token) = protect (fun () -> tryRead key token)
         member _.Load(reference, token) = protect (fun () -> read reference None None token)
-        member _.FindResults(key, token) = protect (fun () ->
-            if key.Reference.Phase <> runExecutionPhase.Results then invalidArg "key" "Source queries address results data."
-            let folder = typeFolder key.Reference
-            checkPath folder
-            if not (Directory.Exists folder) then []
-            else
-                Directory.EnumerateFiles(folder, "*.msgpack") |> Seq.sort |> Seq.choose (fun path ->
-                    token.ThrowIfCancellationRequested()
-                    checkPath path
-                    let header = (DataEnvelope.readHeader path token).Envelope
-                    let id = Guid.Parse(Path.GetFileNameWithoutExtension path)
-                    if header.ProjectId <> UMX.untag projectId || header.IsSetup || header.Id <> id
-                       || header.Kind <> SortopiaDataType.kindName key.Reference.DataType then
-                        invalidOp $"Stored data does not match its type folder: {path}"
-                    if header.QueryId <> UMX.untag key.QueryId then None
-                    else
-                        let reference = { key.Reference with Id = UMX.tag<sortopiaDataId> id }
-                        Some (read reference (Some key.QueryBytes) None token)) |> Seq.toList)
+        member this.FindResults(key, token) = protect (fun () ->
+            this.ResultMatches(key, token) |> List.map (fun (reference, query) ->
+                read reference (Some query) None token))
         member _.GetOrCreate(key, factory, token) = protect (fun () ->
             match tryRead key token with
             | Some value -> value, true

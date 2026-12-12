@@ -15,6 +15,17 @@ type parameterSpan =
     member this.Values = this.values
 
 module ParameterSpan =
+    /// Expose collisions before expanding the product so no sweep entries are silently lost.
+    let duplicateError (span: parameterSpan) =
+        if span.ValueType <> parameterValueType.ToroidalMode || span.Values.Length < 2 then ""
+        else
+            let disabled =
+                span.Values |> Seq.choose (ParameterValue.tryParse span.ValueType)
+                |> Seq.filter (fun value -> ParameterValue.forExecution value = ParameterValue.standardWithoutMigration)
+            if disabled |> Seq.tryItem 1 |> Option.isSome then
+                "Keep only one Standard entry with MigrationInterval = 0 in the ToroidalMode sweep. MigrationCount is ignored at that interval."
+            else ""
+
     let fromTexts name kind values : parameterSpan =
         if not (System.Enum.IsDefined kind) then invalidArg "kind" "Unknown parameter value type."
         match ParamKeys.tryFind name with

@@ -12,8 +12,15 @@
         <ComboBox x:Name="ModeInput" ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode, Mode=TwoWay}" MinWidth="160" HorizontalAlignment="Left" AutomationProperties.Name="Toroidal mode" />
         <WrapPanel x:Name="StandardFields" Margin="0,8,0,0" Visibility="{Binding IsStandard, Converter={StaticResource VisibleWhen}}">
             <StackPanel Margin="0,0,16,0"><TextBlock Text="Migration interval" /><TextBox x:Name="MigrationIntervalInput" Text="{Binding MigrationInterval, UpdateSourceTrigger=PropertyChanged}" InputScope="Number" MinWidth="130" AutomationProperties.Name="Toroidal mode migration interval" /></StackPanel>
-            <StackPanel><TextBlock Text="Migration count" /><TextBox x:Name="MigrationCountInput" Text="{Binding MigrationCount, UpdateSourceTrigger=PropertyChanged}" InputScope="Number" MinWidth="130" AutomationProperties.Name="Toroidal mode migration count" /></StackPanel>
+            <StackPanel>
+                <TextBlock Text="Migration count" />
+                <TextBox x:Name="MigrationCountInput" IsEnabled="{Binding CanEditMigrationCount}"
+                         Text="{Binding MigrationCount, UpdateSourceTrigger=PropertyChanged}" InputScope="Number"
+                         MinWidth="130" AutomationProperties.Name="Toroidal mode migration count" />
+            </StackPanel>
         </WrapPanel>
+        <TextBlock Text="Set either value to 0 to disable migration. At interval 0, the editor keeps the count and the run uses 0." Margin="0,4,0,0" TextWrapping="Wrap"
+                   Visibility="{Binding IsStandard, Converter={StaticResource VisibleWhen}}" />
         <StackPanel x:Name="ScanFields" Margin="0,8,0,0" Visibility="{Binding IsScan, Converter={StaticResource VisibleWhen}}">
             <TextBlock Text="Dwell time" /><TextBox x:Name="DwellTimeInput" Text="{Binding DwellTime, UpdateSourceTrigger=PropertyChanged}" InputScope="Number" MinWidth="130" HorizontalAlignment="Left" AutomationProperties.Name="Toroidal mode dwell time" />
         </StackPanel>

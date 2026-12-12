@@ -220,7 +220,7 @@ module FileInspection =
                 let query = DataKey.readQuery envelope.QueryBytes
                 let bindings = query.Parameters |> List.filter (fun binding ->
                     envelope.Kind <> "SorterPoolSummarySet" || (string binding.KeyName <> "GenerationFirst" && string binding.KeyName <> "SummaryGenerations"))
-                let parameters = (parameterSet.fromBindings bindings).WithBinding(ParameterBinding.create ParamKeys.generationCurrentKey 0)
+                let parameters = (parameterSet.fromExactBindings bindings).WithBinding(ParameterBinding.create ParamKeys.generationCurrentKey 0)
                 DataKey.create query.ProjectId query.Database (query.Phase = runExecutionPhase.Setup)
                     query.FunctionName query.FunctionVersion (sortopiaDataType.SorterPoolSet envelope.Label)
                     (parameters.ParamMap |> Map.toList |> List.map fst) parameters (DataEnvelope.dependencies envelope)

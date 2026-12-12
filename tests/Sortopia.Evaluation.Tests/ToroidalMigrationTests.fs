@@ -204,6 +204,8 @@ module ToroidalMigrationTests =
         Assert.Equal(2, value.Pools[1].Members.Length)
 
     [<Theory>]
+    [<InlineData(0, 0)>]
+    [<InlineData(1, 0)>]
     [<InlineData(0, 1)>]
     [<InlineData(1, 2)>]
     let ``disabled or not yet scheduled migration matches local evolution`` count interval =
@@ -240,11 +242,13 @@ module ToroidalMigrationTests =
         Assert.Equal((StandardSgd.evaluateModels options tests 0<ceIndex> [|migrant.Model|])[0], migrant.Evaluation)
 
     [<Theory>]
+    [<InlineData(false, 0)>]
+    [<InlineData(true, 0)>]
     [<InlineData(false, 1)>]
     [<InlineData(true, 1)>]
     [<InlineData(false, 2)>]
     [<InlineData(true, 2)>]
-    let ``migration resumes at temporary and permanent checkpoints with cross-pool ancestry`` track interval =
+    let ``standard mode resumes at temporary and permanent checkpoints with ancestry matching the migration schedule`` track interval =
         let source = ring 1
         let configuration = { settings source 4<generation> track with ParentSorterFraction = 0.0 }
         let migration = { Interval = interval; Count = 1<sorterCount> }
@@ -272,7 +276,7 @@ module ToroidalMigrationTests =
                         let lineage = SorterPoolGenealogy.reconstructLineage mutator previous current poolIndex memberValue.Id
                         Assert.Equal(SorterModel.getId memberValue.Model, SorterModel.getId (Array.last lineage).Model)
                         if previous.Pools[poolIndex].Members |> Array.forall (fun m -> m.Id <> lineage[0].Id) then crossesPool <- true
-            Assert.True(crossesPool)
+            Assert.Equal(interval > 0<generation>, crossesPool)
             let untracked = StandardSgd.runObservedMigratingPoolsWithSnapshots migration boundaries ignore options { configuration with TrackGenealogy = false } mutator source tests
             Assert.Equal(withoutHistory final, untracked)
 
@@ -288,7 +292,8 @@ module ToroidalMigrationTests =
         Assert.NotEqual(best, snapshots[3].Pools[2].Members[0].Id)
 
     [<Theory>]
-    [<InlineData(0, 1)>]
+    [<InlineData(-1, 1)>]
+    [<InlineData(0, -1)>]
     [<InlineData(1, -1)>]
     let ``invalid migration parameters are rejected`` interval count =
         let source = ring 1

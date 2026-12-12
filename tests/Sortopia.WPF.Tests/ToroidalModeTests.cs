@@ -39,6 +39,31 @@ public sealed class ToroidalModeTests
     }
 
     [Fact]
+    public void Zero_interval_disables_migration_and_preserves_the_count_on_reload()
+    {
+        var editor = Project("Standard(migrationInterval=10, migrationCount=3)").Editor!;
+        var value = Assert.Single(editor.ResultsParameterDefaults).Value;
+        value.Toroidal.MigrationInterval = "-1";
+        Assert.NotEmpty(value.EditorError);
+        value.Toroidal.MigrationInterval = "0";
+        Assert.Empty(value.EditorError);
+        Assert.Empty(value.Error);
+        Assert.False(value.Toroidal.CanEditMigrationCount);
+        value.Toroidal.MigrationCount = "9";
+        editor.LoadLocalSettings(editor.ToLocalSettings());
+        var saved = Assert.Single(editor.ResultsParameterDefaults).Value;
+        Assert.False(saved.Toroidal.CanEditMigrationCount);
+        Assert.Equal("0", saved.Toroidal.MigrationInterval);
+        Assert.Equal("3", saved.Toroidal.MigrationCount);
+        Assert.Equal(toroidalMode.NewStandard(new(0, 3)), ToroidalMode.fromString(saved.Text));
+        saved.Toroidal.MigrationInterval = "5";
+        Assert.True(saved.Toroidal.CanEditMigrationCount);
+        Assert.Equal("3", saved.Toroidal.MigrationCount);
+        saved.Toroidal.MigrationCount = "2";
+        Assert.Equal(toroidalMode.NewStandard(new(5, 2)), ToroidalMode.fromString(saved.Text));
+    }
+
+    [Fact]
     public void All_case_drafts_survive_switches_save_and_reload_inside_one_parameter()
     {
         var editor = Project("Diffuse(gridDiffusionSeed=29)").Editor!;
@@ -75,6 +100,29 @@ public sealed class ToroidalModeTests
         Assert.Equal("", value.Toroidal.DwellTime); Assert.NotEmpty(value.EditorError);
         value.Toroidal.DwellTime = "5";
         Assert.Empty(value.Error);
+    }
+
+    [Fact]
+    public void Sweep_preview_uses_the_effective_count_but_keeps_the_draft_and_flags_duplicates()
+    {
+        var project = Project("Scan(dwellTime=10)");
+        project.Parent!.Editor!.AddRequiredResultsDefaultsCommand.Execute(null);
+        var run = new WorkspaceTreeNode(WorkspaceEntityKind.Run, "Run", family: hierarchyKind.Branch);
+        project.Children.Add(run);
+        var span = WorkspaceParameterSetsPreviewTests.AddSpan(run, "ToroidalMode", false,
+            "Standard(migrationInterval=0, migrationCount=3)", "Standard(migrationInterval=10, migrationCount=7)");
+        var editor = run.Editor!;
+        Assert.Empty(editor.ResultsParametersError);
+        var first = editor.ResultsParameterSetsPreview.Rows[0].ParameterSet;
+        Assert.Equal(toroidalMode.NewStandard(new(0, 0)), ToroidalModeParameters.read(first));
+        Assert.Equal("3", span.Values[0].Toroidal.MigrationCount);
+        span.Values[1].Toroidal.MigrationInterval = "0";
+        Assert.Contains("MigrationCount is ignored", editor.ResultsParametersError);
+        Assert.Empty(editor.ResultsParameterSetsPreview.Rows);
+        span.Values[1].Toroidal.MigrationInterval = "10";
+        Assert.Empty(editor.ResultsParametersError);
+        Assert.Equal("7", span.Values[1].Toroidal.MigrationCount);
+        Assert.Equal(2, editor.ResultsParameterSetsPreview.Rows.Length);
     }
 
     [Fact]

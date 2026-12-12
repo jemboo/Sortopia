@@ -11,8 +11,8 @@ type toroidalMigrationSettings = { Interval: int<generation>; Count: int<sorterC
 
 module ToroidalMigration =
     let validate settings =
-        if settings.Interval < 1<generation> || settings.Count < 0<sorterCount> then
-            invalidArg "migration" "MigrationInterval must be positive and MigrationCount must be nonnegative."
+        if settings.Interval < 0<generation> || settings.Count < 0<sorterCount> then
+            invalidArg "migration" "MigrationInterval and MigrationCount must be nonnegative."
 
     /// Copies share a logical member identity and mutation cursor. Their local
     /// evaluations may differ because pools can have different CE limits.

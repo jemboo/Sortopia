@@ -11,14 +11,20 @@ type parameterSet =
         for KeyValue(key, binding) in paramMap do
             ParameterBinding.validate binding
             if key <> binding.KeyName then invalidArg "paramMap" "Each map key must match its parameter binding's key."
-        { paramMap = paramMap }
+        { paramMap = paramMap |> Map.map (fun _ binding -> ParameterBinding.forExecution binding) }
 
-    /// Build a set directly from typed bindings, without a project or run.
-    static member fromBindings (bindings: parameterBinding seq) =
+    static member private build convert (bindings: parameterBinding seq) =
         if isNull (box bindings) then nullArg "bindings"
         let values = Seq.toArray bindings
         ParameterBinding.validateUnique values
-        { paramMap = values |> Array.map (fun binding -> binding.KeyName, binding) |> Map.ofArray }
+        { paramMap = values |> Array.map (fun binding -> binding.KeyName, convert binding) |> Map.ofArray }
+
+    /// Frozen work items and projections of existing queries must preserve their
+    /// original identity, including any previously stored inactive count.
+    static member fromExactBindings bindings = parameterSet.build id bindings
+
+    /// New runs and queries use the settings that affect execution.
+    static member fromBindings bindings = parameterSet.build ParameterBinding.forExecution bindings
 
     member this.ParamMap = this.paramMap
 
@@ -35,7 +41,7 @@ type parameterSet =
     /// Add or replace a typed binding, preserving all other parameters.
     member this.WithBinding(binding: parameterBinding) =
         ParameterBinding.validate binding
-        { paramMap = Map.add binding.KeyName binding this.paramMap }
+        { paramMap = Map.add binding.KeyName (ParameterBinding.forExecution binding) this.paramMap }
 
     /// Missing keys and stored values of a different type both yield None.
     member this.TryFind(key: paramKey<'value>) =

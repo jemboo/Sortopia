@@ -14,6 +14,7 @@ namespace Sortopia.WPF.Tests;
 public sealed class ToroidalModeEditorRenderingTests
 {
     [Theory]
+    [InlineData("Standard(migrationInterval=0, migrationCount=3)", "Standard", "MigrationIntervalInput", "0")]
     [InlineData("Standard(migrationInterval=37, migrationCount=3)", "Standard", "MigrationIntervalInput", "37")]
     [InlineData("Scan(dwellTime=17)", "Scan", "DwellTimeInput", "17")]
     [InlineData("Diffuse(gridDiffusionSeed=29)", "Diffuse", "GridDiffusionSeedInput", "29")]
@@ -40,6 +41,17 @@ public sealed class ToroidalModeEditorRenderingTests
                 var savedInput = (TextBox)nested.FindName(inputName);
                 Assert.True(savedInput.IsVisible); Assert.True(savedInput.IsEnabled); Assert.Equal(expected, savedInput.Text);
                 Assert.Equal(before, MessagePackSetup.serialize(model.ToLocalSettings()));
+                if (mode == "Standard")
+                {
+                    var count = (TextBox)nested.FindName("MigrationCountInput");
+                    Assert.Equal(expected != "0", count.IsEnabled);
+                    savedInput.Text = "0"; Layout();
+                    Assert.False(count.IsEnabled);
+                    Assert.Equal("3", count.Text);
+                    savedInput.Text = "5"; Layout();
+                    Assert.True(count.IsEnabled);
+                    Assert.Equal("3", count.Text);
+                }
                 foreach (var (choice, name) in new[] { ("Standard", "MigrationIntervalInput"), ("Scan", "DwellTimeInput"), ("Diffuse", "GridDiffusionSeedInput") })
                 {
                     selector.SelectedItem = choice; Layout();

@@ -167,7 +167,7 @@ module internal RunParameterCodec =
         { Id = id; ProjectId = UMX.tag dto.ProjectId; RunId = UMX.tag dto.RunId
           Results = { DatabaseName = UMX.tag dto.DatabaseName; FunctionName = UMX.tag dto.FunctionName; FunctionVersion = dto.FunctionVersion
                       Outputs = outputs; ParameterDefaults = [] }
-          Parameters = dto.Parameters |> Array.map readBinding |> parameterSet.fromBindings
+          Parameters = dto.Parameters |> Array.map readBinding |> parameterSet.fromExactBindings
           SetupInputs = dto.SetupInputs |> Array.map readReference |> Array.toList
           SetNumber = dto.SetNumber; SetupSetNumber = dto.SetupSetNumber
           SetupSuffixStages = dto.SetupSuffixStages; ResultsSuffixStages = dto.ResultsSuffixStages; Reporting = None; Sgd = None }
@@ -263,6 +263,32 @@ module RunParameterFiles =
         let id = hash payload
         RunParameterStorage.publish folder "runParameters" (UMX.untag id) "runParameters" payload token |> ignore
         id
+
+    /// Regenerating a saved run must reuse its frozen invocation if the old
+    /// count was part of its ID. Probe only the exact former ID for this run,
+    /// combination, reporting schedule and setup inputs.
+    let internal publisher folder (run: run) token =
+        let original =
+            seq {
+                for binding in run.ResultsParameterDefaults do
+                    if binding.KeyName = ParamKeys.toroidalModeKey.Name then yield binding
+                for span in run.ResultsParameterSpans do
+                    if span.KeyName = ParamKeys.toroidalModeKey.Name then
+                        yield! span.Values |> List.map (ParameterBinding.fromText span.KeyName span.ValueType)
+            } |> Seq.tryFind (fun binding -> ParameterValue.forExecution binding.Value <> binding.Value)
+        let exists item =
+            let id = RunParameterCodec.encode item |> hash
+            File.Exists(RunParameterStorage.path folder "runParameters" (UMX.untag id))
+        fun (item: runParameters) ->
+            let selected =
+                match original, item.Parameters.TryFind ParamKeys.toroidalModeKey.Name with
+                | Some prior, Some current when ParameterValue.forExecution prior.Value = current.Value && not (exists item) ->
+                    let bindings = item.Parameters.ParamMap |> Map.add prior.KeyName prior |> Map.values
+                    let previous = { item with Parameters = parameterSet.fromExactBindings bindings }
+                    if exists previous then previous else item
+                | _ -> item
+            saveWorkItem folder selected token
+
     let loadWorkItem folder (id: Guid<workItemId>) =
         let payload = RunParameterStorage.read folder "runParameters" (UMX.untag id) "runParameters"
         if hash payload <> id then invalidOp "The runParameters contents do not match their file ID."

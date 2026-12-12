@@ -18,9 +18,10 @@ public sealed class WorkspaceToroidalModeValue : ViewModelBase
     internal WorkspaceToroidalModeValue(WorkspaceTypedValue owner) { this.owner = owner; Refresh(); }
     public string[] Modes { get; } = ["Standard", "Scan", "Diffuse"];
     public bool CanEdit => owner.CanEdit;
+    public bool CanEditMigrationCount => CanEdit && Number(MigrationInterval, 1);
     public string? Mode { get => mode; set { if (CanEdit && value is not null && Modes.Contains(value) && SetProperty(ref mode, value)) Save(); } }
     public string MigrationInterval { get => migrationInterval; set { if (CanEdit && SetProperty(ref migrationInterval, value)) Save(); } }
-    public string MigrationCount { get => migrationCount; set { if (CanEdit && SetProperty(ref migrationCount, value)) Save(); } }
+    public string MigrationCount { get => migrationCount; set { if (CanEditMigrationCount && SetProperty(ref migrationCount, value)) Save(); } }
     public string DwellTime { get => dwellTime; set { if (CanEdit && SetProperty(ref dwellTime, value)) Save(); } }
     public string GridDiffusionSeed { get => gridDiffusionSeed; set { if (CanEdit && SetProperty(ref gridDiffusionSeed, value)) Save(); } }
     public bool IsStandard => Mode == "Standard";
@@ -29,7 +30,7 @@ public sealed class WorkspaceToroidalModeValue : ViewModelBase
     public bool ShowSavedText => Mode is null && owner.Text.Length > 0;
     public string SavedText { get => owner.Text; set => owner.Text = value; }
     private static bool Number(string text, int minimum) => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value >= minimum;
-    public string Error => IsStandard ? !Number(MigrationInterval, 1) ? "Migration interval must be a positive whole number."
+    public string Error => IsStandard ? !Number(MigrationInterval, 0) ? "Migration interval must be a nonnegative whole number."
             : !Number(MigrationCount, 0) ? "Migration count must be a nonnegative whole number." : ""
         : IsScan ? Number(DwellTime, 1) ? "" : "Dwell time must be a positive whole number."
         : IsDiffuse ? Number(GridDiffusionSeed, 0) ? "" : "Grid diffusion seed must be a nonnegative whole number."

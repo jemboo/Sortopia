@@ -216,7 +216,7 @@ These functions consume the entire mapped source pool population and its exact
 
 | Mode | Interaction | Case fields and defaults | Lattice requirement |
 | --- | --- | --- | --- |
-| Standard | Local breeding, then periodic copies of the best members to occupied neighbors | `migrationInterval` (10), `migrationCount` (1; zero disables exchange) | Any supported dimension; sparse sites allowed |
+| Standard | Local breeding, then periodic copies of the best members to occupied neighbors | `migrationInterval` (10), `migrationCount` (1). Set either to zero to disable migration. | Any supported dimension; sparse sites allowed |
 | Scan | Mutants compete at the next site along the active axis, cycling through axes | `dwellTime` (10) | Fully occupied, any supported dimension |
 | Diffuse | Mutants compete at the neighbor in one shared seeded random direction | `gridDiffusionSeed` (0) | Fully occupied, two dimensions |
 
@@ -239,11 +239,19 @@ example, `[Scan(dwellTime=5), Scan(dwellTime=20), Diffuse(gridDiffusionSeed=7)]`
 combined with `MutationMod = [0, 1]` creates six parameter sets. Cartesian products,
 entry order, and multiplicity still apply across complete parameter values.
 
+When `migrationInterval` is zero, the editor disables `migrationCount` and keeps
+its saved value for the next positive interval. Previews, new parameter files,
+and queries use `Standard(migrationInterval=0, migrationCount=0)`. A sweep can
+include just one such entry because all counts describe the same experiment.
+A positive interval keeps its own identity even if the count is zero.
+
 Permanent snapshots, temporary checkpoints, and summaries include `ToroidalMode`
 in their identity even when it is not a project query/display key. A saved run
-continues with its frozen mode; extending the generation target preserves its
-direction phase and genealogy. Changing mode or its case settings creates separate output and temporary
-checkpoint identities and cannot resume another mode's checkpoints.
+continues with its frozen mode. Extending the generation target preserves its
+direction phase and genealogy. Changing mode or an active case setting creates
+separate output and temporary checkpoint identities. Files previously generated
+with a zero interval and a nonzero count keep their original keys for reading,
+resuming and extending the run.
 
 The six `sorter-sgd.toroidal-standard.*`, `sorter-sgd.toroidal-scan.*`, and
 `sorter-sgd.toroidal-diffuse.*` names remain available at versions **4**, **3**, and
@@ -270,11 +278,13 @@ apply. Initial model/pool selection parameters are omitted because all mapped
 source pools participate. Source pool identities and positions remain fixed;
 the new run starts at generation zero.
 
-The `Standard` case's migration interval defaults to 10 completed generations. Its migration count
-defaults to 1 member per occupied neighboring pool; zero disables exchange.
-After local evolution, at generations divisible by the interval, each pool
-exports up to that many best members, ranked by `SorterEvalMeasure` with member
-ID breaking ties. Neighbors are one step along a single axis with wraparound.
+In `Standard` mode, the migration interval defaults to 10 completed generations and
+the migration count defaults to 1 member per occupied neighboring pool.
+Setting either value to zero disables migration while local evolution continues.
+When both are positive, migration follows local evolution at each multiple of
+the interval. Each pool exports up to `migrationCount` of its best members,
+ranked by `SorterEvalMeasure` with member ID breaking ties.
+Neighbors are one step along a single axis with wraparound.
 Empty sites, diagonals, self-neighbors, and duplicate directions are excluded.
 This works for any supported lattice dimension, including unequal axis lengths.
 

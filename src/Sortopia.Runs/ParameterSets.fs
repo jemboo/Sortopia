@@ -39,6 +39,8 @@ module ParameterSets =
             for value in span.Values do
                 let error = ParameterValue.validationError kind value
                 if error <> "" then invalidArg "spans" $"Parameter '{span.KeyName}': {error}"
+            let duplicate = ParameterSpan.duplicateError span
+            if duplicate <> "" then invalidArg "spans" duplicate
     let private combinations (bindings: parameterBinding list) (spans: parameterSpan list) =
         validateSpans bindings spans
         let initial = parameterSet.fromBindings bindings

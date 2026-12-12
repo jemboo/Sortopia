@@ -14,7 +14,8 @@ namespace Sortopia.FileDb.Tests;
 
 public sealed partial class PreparedExecutionTests
 {
-    private (string Folder, string Path) ToroidalBranch(bool msrs, bool scan, bool diffuse = false, bool unified = false)
+    private (string Folder, string Path) ToroidalBranch(bool msrs, bool scan, bool diffuse = false, bool unified = false,
+        int migrationInterval = 1, int migrationCount = 1)
     {
         var (world, original) = SgdWorkspace(msrs: msrs, sourceCount: 8);
         var originalRun = original.ResolvedRuns()[0];
@@ -51,7 +52,7 @@ public sealed partial class PreparedExecutionTests
                 "ParentSorterFraction" => ParameterBinding.create(ParamKeys.parentSorterFractionKey, 0.0),
                 _ => binding })
             .Append(ParameterBinding.create(ParamKeys.toroidalModeKey, diffuse ? toroidalMode.NewDiffuse(31)
-                : scan ? toroidalMode.NewScan(new(2)) : toroidalMode.NewStandard(new(1, 1)))).ToArray();
+                : scan ? toroidalMode.NewScan(new(2)) : toroidalMode.NewStandard(new(migrationInterval, migrationCount)))).ToArray();
         var consumer = Project("Migration", new("Migration", Results(name, defaults), FSharpOption<setupConfig>.Some(setup)));
         var run = RunDto.fromDomain(consumer.ResolvedRuns()[0]);
         run.sgd = FSharpOption<sgdRunConfig>.Some(new(2, 2, FSharpOption<int>.Some(1)));
@@ -69,6 +70,84 @@ public sealed partial class PreparedExecutionTests
     [InlineData(true)]
     public void Toroidal_migration_branches_resume_extend_and_reconstruct_lineage(bool msrs)
         => CheckToroidalBranch(msrs, scan: false);
+
+    private static runParameters WithParameters(runParameters item, parameterSet parameters) =>
+        new(Guid.Empty, item.ProjectId, item.RunId, item.Results, parameters, item.SetupInputs, item.SetNumber,
+            item.SetupSetNumber, item.SetupSuffixStages, item.ResultsSuffixStages, item.Reporting, item.Sgd);
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void Disabled_counts_share_prepared_work_results_and_resume_points(bool msrs, bool unified)
+    {
+        var (folder, path) = ToroidalBranch(msrs, false, unified: unified, migrationInterval: 0, migrationCount: 3);
+        var item = RunParameterFiles.loadFile(path);
+        Assert.Equal(toroidalMode.NewStandard(new(0, 0)), ToroidalModeParameters.read(item.Parameters));
+        var other = WithParameters(item, ToroidalModeParameters.write(toroidalMode.NewStandard(new(0, 8)), item.Parameters));
+        Assert.Equal(item.Id, RunParameterFiles.saveWorkItem(folder, other, Token));
+        Assert.Single(Directory.GetFiles(Path.Combine(folder, "runParameters"), "*.msgpack"));
+        Assert.Equal(RunOutputFiles.keys(item).Select(k => k.Reference), RunOutputFiles.keys(other).Select(k => k.Reference));
+        Assert.Equal(RunOutputFiles.temporarySnapshotPath(folder, item), RunOutputFiles.temporarySnapshotPath(folder, other));
+        var enabled = WithParameters(item, ToroidalModeParameters.write(toroidalMode.NewStandard(new(5, 8)), item.Parameters));
+        Assert.NotEqual(RunOutputFiles.temporarySnapshotPath(folder, item), RunOutputFiles.temporarySnapshotPath(folder, enabled));
+        Assert.NotEqual(RunOutputFiles.snapshotPath(folder, item, 0), RunOutputFiles.snapshotPath(folder, enabled, 0));
+    }
+
+    [Fact]
+    public void Frozen_zero_interval_files_keep_their_original_query_and_resume_after_regeneration()
+    {
+        var (folder, path) = ToroidalBranch(false, false, unified: true, migrationInterval: 0, migrationCount: 3);
+        var current = RunParameterFiles.loadFile(path);
+        // Reproduce the previously stored invocation in this test's temporary project.
+        var oldMode = ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalMode.NewStandard(new(0, 3)));
+        var exact = parameterSet.fromExactBindings(current.Parameters.ParamMap.Values.Select(b => b.KeyName == oldMode.KeyName ? oldMode : b));
+        var id = RunParameterFiles.saveWorkItem(folder, WithParameters(current, exact), Token);
+        Assert.NotEqual(current.Id, id);
+        File.Delete(path);
+        var oldPath = Path.Combine(folder, "runParameters", id + ".msgpack");
+        var original = File.ReadAllBytes(oldPath);
+        var item = RunParameterFiles.loadFile(oldPath);
+        Assert.Equal(oldMode, item.Parameters.TryFind(oldMode.KeyName).Value);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var stopped = ExecuteWithGenerations(oldPath, [], cancel.Token, generation => { if (generation == 1) cancel.Cancel(); });
+        Assert.Equal(runExecutionStatus.Cancelled, stopped.Status);
+        Assert.True(File.Exists(RunOutputFiles.temporarySnapshotPath(folder, item)));
+        var initialPath = RunOutputFiles.snapshotPath(folder, item, 0);
+        var initial = File.ReadAllBytes(initialPath);
+        var world = WorkspaceFileStore.LoadWorkspace(Root).CreateEditDocument();
+        var generated = Prepare(world, new WorkspaceDocumentIndex(world).FindProject(item.ProjectId).Document);
+        Completed(generated.Execution);
+        Assert.Equal(id, Assert.Single(generated.WorkItemIds));
+        Assert.False(File.Exists(path));
+        List<int> progress = [];
+        Completed(ExecuteWithGenerations(oldPath, progress, Token));
+        Assert.Equal(1, progress[0]);
+        Assert.Equal(original, File.ReadAllBytes(oldPath));
+        Assert.Equal(initial, File.ReadAllBytes(initialPath));
+        Assert.Contains(oldMode, FileInspection.readDataQuery(initialPath, Token).Parameters);
+        Assert.Equal(3, FileInspection.listPoolSnapshots(initialPath, Token).Length);
+        Assert.Equal(3, SnapshotBranch.choices(folder, Token).Length);
+        Assert.True(RunOutputFiles.loadSummaryHistory(folder, item, Token).Value.Summary.Rows.Length > 0);
+        var store = new SortopiaFileDb(folder, item.ProjectId);
+        var query = RunOutputFiles.samples(current).Snapshots[0].Item2;
+        var expected = RunOutputFiles.samples(item).Snapshots[0].Item2.Reference;
+        Assert.Equal(expected, Assert.Single(store.FindResultReferences(query, Token).ResultValue));
+        Assert.Equal(expected, Assert.Single(((ISortopiaDb)store).FindResults(query, Token).ResultValue).Reference);
+        SetTarget(folder, item.RunId, 2, 3);
+        progress.Clear();
+        Completed(ExecuteWithGenerations(oldPath, progress, Token));
+        Assert.Equal(4, progress[0]);
+        Assert.Equal(6, progress[^1]);
+
+        // A new canonical result takes precedence over a compatible legacy result.
+        // Explicit old references and their timelines stay separate.
+        Assert.Equal(current.Id, RunParameterFiles.saveWorkItem(folder, current, Token));
+        Completed(RunParameterExecution.executeFile(path, null!, Token));
+        Assert.Equal(query.Reference, Assert.Single(store.FindResultReferences(query, Token).ResultValue));
+        Assert.Equal(expected, Assert.Single(store.FindResultReferences(RunOutputFiles.samples(item).Snapshots[0].Item2, Token).ResultValue));
+        Assert.Equal(4, FileInspection.listPoolSnapshots(initialPath, Token).Length);
+        Assert.Equal(initial, File.ReadAllBytes(initialPath));
+    }
 
     private void CheckToroidalBranch(bool msrs, bool scan, bool diffuse = false, bool unified = false)
     {
@@ -143,8 +222,9 @@ public sealed partial class PreparedExecutionTests
         var parameters = parameterSet.fromBindings(defaults);
         Assert.Equal(toroidalMode.NewStandard(new(10, 1)), parameters.TryFind(ParamKeys.toroidalModeKey).Value);
         FunctionValidation.validate(definition, parameters);
-        Assert.Throws<ArgumentException>(() => ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalMode.NewStandard(new(0, 1))));
+        Assert.Throws<ArgumentException>(() => ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalMode.NewStandard(new(-1, 1))));
         Assert.Throws<ArgumentException>(() => ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalMode.NewStandard(new(10, -1))));
+        FunctionValidation.validate(definition, parameters.WithBinding(ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalMode.NewStandard(new(0, 1)))));
         FunctionValidation.validate(definition, parameters.WithBinding(ParameterBinding.create(ParamKeys.toroidalModeKey, toroidalMode.NewStandard(new(10, 0)))));
     }
 }

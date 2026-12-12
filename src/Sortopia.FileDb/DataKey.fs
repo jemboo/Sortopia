@@ -143,18 +143,29 @@ module DataKey =
                                 | _ -> invalidOp "Unknown stored query parameter type."
                             yield ParameterBinding.fromValue name value ]
         if stream.Position <> stream.Length then invalidOp "Unexpected stored query metadata."
-        let parameters = parameterSet.fromBindings bindings
+        let parameters = parameterSet.fromExactBindings bindings
         let canonical = create projectId database setup functionName version dataType (bindings |> List.map _.KeyName) parameters []
         if canonical.QueryBytes <> bytes then invalidOp "Stored query metadata is not canonical."
         { ProjectId = projectId; Database = database; FunctionName = functionName; FunctionVersion = version
           Phase = RunExecutionPhase.fromIsSetup setup; DataType = dataType; Parameters = bindings }
+
+    /// Old zero-interval results may have the inactive count in their query.
+    /// Only an otherwise identical query may use those files as a fallback.
+    let internal legacyQueryMatcher (key: dataKey) =
+        let requested = readQuery key.queryBytes
+        let disabled = requested.Parameters |> List.exists (fun binding -> binding.Value = ParameterValue.standardWithoutMigration)
+        if not disabled then fun _ -> false
+        else fun bytes ->
+            let original = readQuery bytes
+            let effective = original.Parameters |> List.map ParameterBinding.forExecution
+            { original with Parameters = effective } = requested
 
     /// Change one query binding while retaining the exact dependency identity.
     let internal withQueryBinding (queryBytes: byte array) (identityBytes: byte array) binding =
         if identityBytes.Length < queryBytes.Length || not (identityBytes.AsSpan(0, queryBytes.Length).SequenceEqual(queryBytes)) then
             invalidArg "identityBytes" "Stored identity does not start with its query."
         let query = readQuery queryBytes
-        let parameters = (parameterSet.fromBindings query.Parameters).WithBinding binding
+        let parameters = (parameterSet.fromExactBindings query.Parameters).WithBinding binding
         let key = create query.ProjectId query.Database (query.Phase = runExecutionPhase.Setup)
                       query.FunctionName query.FunctionVersion query.DataType
                       (parameters.ParamMap |> Map.toList |> List.map fst) parameters []

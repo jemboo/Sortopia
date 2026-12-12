@@ -10,6 +10,7 @@ namespace Sortopia.FileDb.Tests;
 public sealed class ToroidalModeParametersTests
 {
     [Theory]
+    [InlineData("Standard(migrationInterval=0, migrationCount=0)")]
     [InlineData("Standard(migrationInterval=13, migrationCount=2)")]
     [InlineData("Scan(dwellTime=17)")]
     [InlineData("Diffuse(gridDiffusionSeed=177)")]
@@ -30,6 +31,38 @@ public sealed class ToroidalModeParametersTests
     }
 
     [Fact]
+    public void Only_the_execution_value_ignores_the_count_at_zero_interval()
+    {
+        var entered = toroidalMode.NewStandard(new(0, 7));
+        var binding = ParameterBinding.create(ParamKeys.toroidalModeKey, entered);
+        var dto = ParameterBindingDto.fromDomain(binding);
+        Assert.Equal(binding, ParameterBindingDto.toDomain(MessagePackSetup.deserialize<parameterBindingDto>(MessagePackSetup.serialize(dto))));
+        Assert.Equal("Standard(migrationInterval=0, migrationCount=7)", binding.FormattedValue);
+        var disabled = toroidalMode.NewStandard(new(0, 0));
+        var expected = parameterSet.fromBindings([ParameterBinding.create(ParamKeys.toroidalModeKey, disabled)]);
+        Assert.Equal(expected, Assert.Single(ParameterSets.create([binding], [])));
+        Assert.Equal(expected, ToroidalModeParameters.write(entered, parameterSet.fromBindings([])));
+        Assert.Equal(expected, parameterSet.create(parameterSet.fromExactBindings([binding]).ParamMap));
+        var span = ParameterSpan.fromTexts("ToroidalMode", parameterValueType.ToroidalMode,
+            ["""{"Mode":"Standard","Settings":{"MigrationInterval":"0","MigrationCount":"5"}}"""]);
+        Assert.Equal(expected, Assert.Single(ParameterSets.preview(1, [], [span])));
+        Assert.Equal(expected, Assert.Single(ParameterSets.create([], [span])));
+        Assert.NotEqual(expected, ToroidalModeParameters.write(toroidalMode.NewStandard(new(1, 0)), expected));
+    }
+
+    [Fact]
+    public void Zero_interval_duplicates_are_rejected_before_expanding_the_product()
+    {
+        var span = ParameterSpan.fromTexts("ToroidalMode", parameterValueType.ToroidalMode,
+            ["Standard(migrationInterval=0, migrationCount=1)", "Scan(dwellTime=1)", "Standard(migrationInterval=0, migrationCount=5)"]);
+        Assert.Contains("MigrationCount is ignored", Assert.Throws<ArgumentException>(() => ParameterSets.create([], [span])).Message);
+        Assert.Contains("MigrationCount is ignored", Assert.Throws<ArgumentException>(() => ParameterSets.preview(1, [], [span])).Message);
+        var valid = ParameterSpan.fromTexts("ToroidalMode", parameterValueType.ToroidalMode,
+            ["Standard(migrationInterval=0, migrationCount=1)", "Standard(migrationInterval=1, migrationCount=1)", "Standard(migrationInterval=1, migrationCount=5)"]);
+        Assert.Equal(6, ParameterSets.create([], [valid, ParameterSpan.create(ParamKeys.mutationModKey, [0, 1])]).Distinct().Count());
+    }
+
+    [Fact]
     public void Complete_mode_sweeps_combine_with_other_spans_without_unrelated_case_products()
     {
         var modes = new[] { toroidalMode.NewScan(new(5)), toroidalMode.NewScan(new(20)), toroidalMode.NewDiffuse(7), toroidalMode.NewDiffuse(9) };
@@ -41,7 +74,7 @@ public sealed class ToroidalModeParametersTests
     }
 
     [Theory]
-    [InlineData("Standard(migrationInterval=0, migrationCount=1)")]
+    [InlineData("Standard(migrationInterval=-1, migrationCount=1)")]
     [InlineData("Standard(migrationInterval=1, migrationCount=-1)")]
     [InlineData("Scan(dwellTime=0)")]
     [InlineData("Diffuse(gridDiffusionSeed=-1)")]

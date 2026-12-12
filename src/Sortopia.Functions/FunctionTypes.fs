@@ -54,7 +54,7 @@ module RunDataOutput =
     let create dataType (keys: string<paramKeyName> list) (parameters: parameterSet) dependencies =
         let bindings = keys |> List.map (fun key ->
             parameters.TryFind key |> Option.defaultWith (fun () -> invalidArg "parameters" $"Missing query parameter '{key}'."))
-        { DataType = dataType; QueryParameters = parameterSet.fromBindings bindings; Dependencies = List.sort dependencies }
+        { DataType = dataType; QueryParameters = parameterSet.fromExactBindings bindings; Dependencies = List.sort dependencies }
 
 /// Invocation-scoped persistence for planned outputs and authorized inputs.
 /// Save reuses cached outputs and verifies any supplied values against them.
@@ -206,7 +206,8 @@ module FunctionParameterSupport =
                 yield valueError rules binding.KeyName binding.ValueType binding.FormattedValue
             for span in spans do
                 let rules = if support.IsActive defaults spans span.KeyName then support else empty
-                for text in span.Values |> List.distinct do yield valueError rules span.KeyName span.ValueType text }
+                for text in span.Values |> List.distinct do yield valueError rules span.KeyName span.ValueType text
+                yield ParameterSpan.duplicateError span }
         match errors |> Seq.tryFind (fun error -> error <> "") with
         | Some error -> error
         | None -> support.CombinationError defaults spans
@@ -269,7 +270,7 @@ module FunctionParameters =
         names |> SourceContracts.resolve |> SourceContracts.requireParameters
 
     let project (keys: paramKeyDescriptor list) (parameters: parameterSet) =
-        keys |> List.choose (fun key -> parameters.TryFind key.Name) |> parameterSet.fromBindings
+        keys |> List.choose (fun key -> parameters.TryFind key.Name) |> parameterSet.fromExactBindings
     let validationError (required: paramKeyDescriptor list) (parameters: parameterSet) =
         let allowed = required |> List.map (fun key -> key.Name) |> Set.ofList
         let errors = [

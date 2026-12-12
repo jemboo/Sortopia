@@ -186,6 +186,7 @@ module RunParameterExecution =
                     setupSuffixStages[i]) |> Seq.toArray
             context <- "Verifying project-local setup data"
             verifyInputs projectFolder value.ParentProjectId (batches |> Seq.collect (fun (_, inputs, _) -> inputs) |> Seq.filter (verifiedInputs.Contains >> not)) token
+            let publish = RunParameterFiles.publisher projectFolder value token
             for setupNumber, inputs, setupStages in batches do
                 let results = match setupNumber with None -> sets.Results | Some number -> RunParameterSets.resultsForSetup value sets.Setup.Value[number - 1] sets.Results
                 for i = 0 to results.Length - 1 do
@@ -200,7 +201,7 @@ module RunParameterExecution =
                         ResultsSuffixStages = FunctionDefinition.tryPreviewValue "SuffixStages" resultsDefinition results[i] |> Option.bind ParameterValue.tryGet<int>
                         Reporting = value.Reporting; Sgd = value.Sgd }
                     planWorkItem item token |> ignore
-                    ids.Add(RunParameterFiles.saveWorkItem projectFolder item token)
+                    ids.Add(publish item)
             reportFileProgress $"Generated {ids.Count} results work items"
             { WorkItemIds = ids.ToArray(); Execution = finish runExecutionStatus.Completed "" }
         with error ->

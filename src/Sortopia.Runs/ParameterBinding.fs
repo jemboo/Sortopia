@@ -40,6 +40,11 @@ module ParameterBinding =
         if isNull (box binding) then nullArg "binding"
         validateFields binding.KeyName binding.Value
 
+    let forExecution (binding: parameterBinding) =
+        match binding.Value with
+        | ToroidalModeValue _ -> { binding with value = ParameterValue.forExecution binding.Value }
+        | _ -> binding
+
     /// A parameter collection supplies at most one value for each key.
     let validateUnique (bindings: parameterBinding seq) =
         if isNull (box bindings) then nullArg "bindings"

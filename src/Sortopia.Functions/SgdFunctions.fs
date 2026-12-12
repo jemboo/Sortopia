@@ -290,7 +290,7 @@ module SgdFunctions =
             "SorterPoolCount must match the entire source and SorterCountPerPool must accommodate its members. " +
             "Every MigrationInterval completed generations (default 10), synchronously copy up to MigrationCount best members (default 1) to each occupied one-step axis neighbor, including wraparound. " +
             "Rank exports by SorterEvalMeasure with member-ID ties; reevaluate candidates at each destination's CE limit and apply normal survivor selection. Empty sites and self-neighbors are skipped; duplicate member identities are merged. " +
-            "MigrationCount zero disables exchange. Copies retain their model, identity, mutation cursor and ancestry." + distinctDescription)
+            "Set MigrationInterval or MigrationCount to zero to disable migration. Copies retain their model, identity, mutation cursor and ancestry." + distinctDescription)
 
     let toroidalStandardMsuf4Simple = migrationDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
     let toroidalStandardMsrsSimple = migrationDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
@@ -337,7 +337,8 @@ module SgdFunctions =
             (SgdParameterContract.toroidalSupport support) (execute family UnifiedToroidalSource)
         |> fun definition -> { definition with Prepare = prepare family UnifiedToroidalSource; SupportsEvolutionReporting = true }
         |> FunctionDefinition.describe ($"Evolve the entire toroidal pool set using Simple {familyName family} models and the exact source SortableTests. " +
-            "ToroidalMode is one compound parameter: Standard carries migration interval/count and supports sparse lattices; Scan carries dwell time and requires a full lattice; Diffuse carries a grid diffusion seed and requires a full 2D lattice. " +
+            "Standard supports sparse lattices. Set MigrationInterval or MigrationCount to zero to disable migration. " +
+            "Scan uses dwell time and requires a full lattice. Diffuse uses a grid diffusion seed and requires a full 2D lattice. " +
             "RngType is shared with mutation. Each sweep value contains a complete mode and its case settings. " +
             "Checkpoints and extensions retain that complete mode configuration and direction phase. Changing it creates a separate run." + distinctDescription)
 

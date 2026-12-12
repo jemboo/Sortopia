@@ -117,7 +117,8 @@ public sealed class UnifiedToroidalContractTests
         foreach (var mode in ToroidalModeKind.all)
             FunctionValidation.validate(definition, ToroidalModeParameters.write(ToroidalMode.defaultForKind(mode), parameters));
         var defaults = ListModule.OfSeq(parameters.ParamMap.Values.Where(value => value.KeyName != "ToroidalMode"));
-        var span = ParameterSpan.fromTexts("ToroidalMode", parameterValueType.ToroidalMode, ["Scan(dwellTime=5)", "Diffuse(gridDiffusionSeed=19)"]);
+        var span = ParameterSpan.fromTexts("ToroidalMode", parameterValueType.ToroidalMode,
+            ["Standard(migrationInterval=0, migrationCount=1)", "Scan(dwellTime=5)", "Diffuse(gridDiffusionSeed=19)"]);
         Assert.Empty(definition.InputError.Invoke(defaults).Invoke([span]));
         var invalid = ParameterSpan.fromTexts("ToroidalMode", parameterValueType.ToroidalMode, ["Scan(dwellTime=0)"]);
         Assert.NotEmpty(definition.InputError.Invoke(defaults).Invoke([invalid]));

@@ -230,7 +230,7 @@ module Run =
             let find spans = spans |> List.tryFind (fun (span: parameterSpan) -> span.KeyName = key)
             match value.SetupParameterSpans |> Option.bind find, find value.ResultsParameterSpans with
             | Some setup, Some results when setup.ValueType = results.ValueType ->
-                let values (span: parameterSpan) = span.Values |> List.map (ParameterValue.parse span.ValueType) |> Set.ofList
+                let values (span: parameterSpan) = span.Values |> List.map (ParameterValue.parseForExecution span.ValueType) |> Set.ofList
                 if (values setup).Count <> setup.Values.Length || (values results).Count <> results.Values.Length then
                     invalidArg "keys" $"Matched parameter '{key}' needs unique typed values in setup and results."
                 if values setup <> values results then invalidArg "keys" $"Matched parameter '{key}' needs the same values in setup and results."

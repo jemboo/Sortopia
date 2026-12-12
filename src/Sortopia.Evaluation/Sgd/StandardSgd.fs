@@ -463,7 +463,9 @@ module StandardSgd =
             // Join every destination before global selection or observation.
             pools <- distinct pools
             match migration, neighbors with
-            | Some migration, Some neighbors when migration.Count > 0<sorterCount> && (generation + 1<generation>) % migration.Interval = 0<generation> ->
+            | Some migration, Some neighbors
+                when migration.Interval > 0<generation> && migration.Count > 0<sorterCount>
+                     && (generation + 1<generation>) % migration.Interval = 0<generation> ->
                 // All exports come from the same completed local generation. No
                 // migrant can travel more than one edge during this exchange.
                 let exports = pools |> Array.map (fun pool ->

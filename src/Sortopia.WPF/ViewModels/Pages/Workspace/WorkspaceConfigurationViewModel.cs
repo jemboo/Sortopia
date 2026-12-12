@@ -766,7 +766,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
             return "Resolve retained or duplicate spans before linking.";
         if (other[0].ValueType != span.ValueType) return "Linked spans must have the same parameter type.";
         if (span.Values.Count == 0 || span.Error.Length > 0) return "Enter valid values in this span before linking.";
-        var values = span.Values.Select(value => ParameterValue.parse(span.ValueType, value.Text)).ToHashSet();
+        var values = span.Values.Select(value => ParameterValue.parseForExecution(span.ValueType, value.Text)).ToHashSet();
         return values.Count != span.Values.Count ? "Use unique values in this span before linking." : "";
     }
     internal void ToggleSpanLink(bool setup, WorkspaceParameterSpan span)

@@ -44,12 +44,12 @@ public sealed partial class WorkspacePageViewModel
                 {
                     var first = editor.SetupParameters.SingleOrDefault(span => span.Key == key);
                     var second = editor.ResultsParameters.SingleOrDefault(span => span.Key == key);
-                    if (first is null || second is null || first.Values.Count == 0 || first.ValueType != second.ValueType
-                        || !first.Values.Select(value => Sortopia.Runs.ParameterValue.parse(first.ValueType, value.Text)).ToHashSet()
-                            .SetEquals(second.Values.Select(value => Sortopia.Runs.ParameterValue.parse(second.ValueType, value.Text))))
+                    if (first is null || second is null || first.Values.Count == 0 || first.ValueType != second.ValueType)
                         return $"Matched parameter {key} needs the same values in setup and results.";
-                    if (first.Values.Select(value => Sortopia.Runs.ParameterValue.parse(first.ValueType, value.Text)).Distinct().Count() != first.Values.Count
-                        || second.Values.Select(value => Sortopia.Runs.ParameterValue.parse(second.ValueType, value.Text)).Distinct().Count() != second.Values.Count)
+                    var left = first.Values.Select(value => Sortopia.Runs.ParameterValue.parseForExecution(first.ValueType, value.Text)).ToHashSet();
+                    var right = second.Values.Select(value => Sortopia.Runs.ParameterValue.parseForExecution(second.ValueType, value.Text)).ToHashSet();
+                    if (!left.SetEquals(right)) return $"Matched parameter {key} needs the same values in setup and results.";
+                    if (left.Count != first.Values.Count || right.Count != second.Values.Count)
                         return $"Matched parameter {key} needs unique typed values in setup and results.";
                     count /= first.Values.Count;
                 }
