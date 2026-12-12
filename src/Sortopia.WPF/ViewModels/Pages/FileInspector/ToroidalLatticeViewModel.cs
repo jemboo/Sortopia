@@ -7,7 +7,7 @@ using Sortopia.WPF.Models;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
-public sealed record LatticeMetric(string Label, Func<sgdPoolStatistics, double> Read);
+public sealed record LatticeMetric(string Label, Func<sgdPoolStatistics, double> Read, string? LegendFormat = null);
 public sealed record LatticeLegendStep(double Value, string Label, string Description, LatticeColor Color);
 public sealed record LatticePoolCell(Guid Id, int Index, int X, int Y, double? Value, int? Members)
 {
@@ -46,8 +46,8 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     }
 
     public IReadOnlyList<LatticeMetric> Metrics { get; } = [
-        new("Min CE length", row => row.MinimumCeLength), new("Average CE length", row => row.MeanCeLength),
-        new("Min stage length", row => row.MinimumStageLength), new("Average stage length", row => row.MeanStageLength),
+        new("Min CE length", row => row.MinimumCeLength, LegendFormat: "0"), new("Average CE length", row => row.MeanCeLength),
+        new("Min stage length", row => row.MinimumStageLength, LegendFormat: "0"), new("Average stage length", row => row.MeanStageLength),
         new("Min score", row => row.MinimumScore), new("Average score", row => row.MeanScore)];
     public IReadOnlyList<double> PlaybackSpeeds { get; } = [.25, .5, 1, 2, 4];
     public IReadOnlyList<string> ColorScales { get; } = ["12-step cycle", "All generations (fixed)", "Selected generation"];
@@ -150,7 +150,8 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         bandEdges = Enumerable.Range(0, LatticePalette.Count + 1).Select(index => RangeValue(index / (double)LatticePalette.Count)).ToArray();
         double[] labels = !range.HasValues ? [] : Minimum == legendMaximum ? [Minimum]
             : Enumerable.Range(0, LatticePalette.Count).Select(index => UsesIntegerCycle ? Minimum + index : bandEdges[index]).ToArray();
-        legendFormat = !range.WholeNumbers || labels.Any(value => value != Math.Truncate(value)) ? "F2" : "0";
+        legendFormat = SelectedMetric.LegendFormat
+            ?? (!range.WholeNumbers || labels.Any(value => value != Math.Truncate(value)) ? "F2" : "0");
         LegendSteps = labels.Select((value, index) => new LatticeLegendStep(value,
             value.ToString(legendFormat, CultureInfo.CurrentCulture), Minimum == legendMaximum ? value.ToString("G17", CultureInfo.CurrentCulture)
                 : UsesIntegerCycle ? $"{value:G17}, {value + LatticePalette.Count:G17}, … (repeats every 12 integers)"

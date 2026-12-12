@@ -1,6 +1,6 @@
 # Sortopia
 
-Sortopia has F# domain, serialization, and persistence libraries targeting .NET 10, plus a C# WPF desktop app for Windows. The migration covers the retained Core, Sorting, sorting-catalog, model and evaluation libraries and their tests. Open `Sortopia.sln` in Visual Studio with F# and .NET 10 support, or run these commands from the solution directory.
+Sortopia has F# domain, serialization, and persistence libraries targeting .NET 10, plus a C# WPF desktop app for Windows. Builds use the .NET SDK selected in `global.json` (11.0.101 or a later 11.0 feature band). Running the desktop app requires the .NET 10 Desktop Runtime. The migration covers the retained Core, Sorting, sorting-catalog, model and evaluation libraries and their tests. Open `Sortopia.sln` in Visual Studio with F# and support for the selected SDK, or run these commands from the solution directory.
 
 ```powershell
 dotnet build Sortopia.sln -c Release
