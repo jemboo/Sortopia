@@ -28,7 +28,7 @@ public sealed class WorkspaceRunParameterFiles : ViewModelBase
     public string Summary => IsRefreshing ? "Reading parameter files and checking for result files…"
         : !HasLoaded ? "Refresh to read this run's saved parameter files."
         : !HasFiles ? "No run parameter files found. Preview the combinations below, then generate files."
-        : $"{Rows.Count:N0} files · {Rows.Count(row => row.FileStatus == "Ready"):N0} ready · {Rows.Count(row => row.ResultsStatus == "Complete"):N0} with complete results"
+        : $"{Rows.Count:N0} {(Rows.Count == 1 ? "file" : "files")} · {Rows.Count(row => row.FileStatus == "Ready"):N0} ready · {Rows.Count(row => row.ResultsStatus == "Complete"):N0} with complete results"
             + (Rows.Any(row => row.RunId is null) ? ". Unreadable files from the shared project folder are included; their run cannot be identified." : "");
 
     public async Task RefreshAsync(string folder, Guid projectId, Guid runId, IEnumerable<Guid>? generatedIds = null, CancellationToken token = default)

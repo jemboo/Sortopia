@@ -127,9 +127,10 @@ module RunParameterExecution =
             let config = value.ProjectConfiguration.Results
             let resultsDefinition = ResultsFunctionCatalog.requireVersion value.ResultsFunctionName config.FunctionVersion
             FunctionConfiguration.validateResults config
-            let setupCount = sets.Setup |> Option.map Array.length |> Option.defaultValue 0
             let resultsCount = RunParameterSets.resultCount value sets
             if resultsCount = 0L || resultsCount > int64 Array.MaxLength then invalidOp "The run must generate a nonempty, supported number of results work items. Reduce the parameter spans if the product is too large."
+            // Setup prepares inputs. Only published work items are parameter files.
+            let reportFileProgress message = notify progress message (int64 ids.Count) resultsCount
             for parameters in sets.Results do
                 token.ThrowIfCancellationRequested()
                 FunctionValidation.validate resultsDefinition parameters
@@ -145,8 +146,8 @@ module RunParameterExecution =
                 let sources = settings.SourceProjectIds |> Map.filter (fun dataType _ -> List.contains dataType definition.SourceDataTypes)
                 for i = 0 to parameters.Length - 1 do
                     token.ThrowIfCancellationRequested()
-                    context <- $"Setup set {i + 1} · {settings.FunctionName}"
-                    notify progress context (int64 i) (int64 setupCount + resultsCount)
+                    context <- $"Setup set {i + 1} of {parameters.Length} · {settings.FunctionName}"
+                    reportFileProgress context
                     let stored, suffixStages =
                         if settings.FunctionName = SetupFunctionNames.poolSource then
                             let stored = factory.PreparePoolSource parameters[i]
@@ -190,7 +191,7 @@ module RunParameterExecution =
                 for i = 0 to results.Length - 1 do
                     token.ThrowIfCancellationRequested()
                     context <- $"Saving results work item {ids.Count + 1}"
-                    notify progress context (int64 setupCount + int64 ids.Count) (int64 setupCount + resultsCount)
+                    reportFileProgress context
                     let item = {
                         Id = UMX.tag Guid.Empty; ProjectId = value.ParentProjectId; RunId = value.Id
                         Results = { config with ParameterDefaults = [] }; Parameters = results[i]
@@ -200,7 +201,7 @@ module RunParameterExecution =
                         Reporting = value.Reporting; Sgd = value.Sgd }
                     planWorkItem item token |> ignore
                     ids.Add(RunParameterFiles.saveWorkItem projectFolder item token)
-            notify progress $"Generated {ids.Count} results work items" (int64 setupCount + resultsCount) (int64 setupCount + resultsCount)
+            reportFileProgress $"Generated {ids.Count} results work items"
             { WorkItemIds = ids.ToArray(); Execution = finish runExecutionStatus.Completed "" }
         with error ->
             let status, message =

@@ -290,6 +290,25 @@ public sealed partial class PreparedExecutionTests : IDisposable
     private sealed class Progress(Action<runExecutionProgress> callback) : IProgress<runExecutionProgress>
     { public void Report(runExecutionProgress value) => callback(value); }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Generation_progress_counts_only_published_parameter_files(bool branch)
+    {
+        var (world, project) = Create(branch);
+        var updates = new List<runExecutionProgress>();
+        var prepared = Prepare(world, project, new Progress(updates.Add));
+        Completed(prepared.Execution);
+
+        var fileCount = prepared.WorkItemIds.Length;
+        Assert.Equal(branch ? 4 : 1, fileCount);
+        Assert.All(updates, update => Assert.Equal(fileCount, update.Total));
+        var setupCount = prepared.Execution.Setup.Length;
+        Assert.All(updates.Take(setupCount), update => Assert.Equal(0, update.Completed));
+        Assert.Equal(Enumerable.Range(0, fileCount + 1).Select(i => (long)i),
+            updates.Skip(setupCount).Select(update => update.Completed));
+    }
+
     private sealed class ItemProgress(Action<workItemExecutionProgress> callback) : IProgress<workItemExecutionProgress>
     { public void Report(workItemExecutionProgress value) => callback(value); }
 

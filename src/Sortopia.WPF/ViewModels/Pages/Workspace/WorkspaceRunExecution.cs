@@ -158,7 +158,7 @@ public sealed class WorkspaceRunExecution : ViewModelBase
     {
         total = progress.Total;
         Percent = total == 0 ? 0 : 100d * progress.Completed / total;
-        Detail = $"{progress.Message} · {progress.Completed:N0} / {total:N0} sets ready";
+        Detail = $"{progress.Message} · {progress.Completed:N0} / {total:N0} {(total == 1 ? "file" : "files")} ready";
         OnPropertyChanged(nameof(Percent));
         OnPropertyChanged(nameof(Detail));
         OnPropertyChanged(nameof(IsIndeterminate));
@@ -186,7 +186,8 @@ public sealed class WorkspaceRunExecution : ViewModelBase
         Finish(report.Execution);
         if (report.Execution.Status == runExecutionStatus.Completed)
         {
-            Summary = $"Generated · {report.WorkItemIds.Length:N0} results parameter files ready. Results have not been executed; existing outputs can be reused.";
+            var count = report.WorkItemIds.Length;
+            Summary = $"Generated · {count:N0} results parameter {(count == 1 ? "file" : "files")} ready. Results have not been executed. Existing outputs can be reused.";
             OnPropertyChanged("");
         }
     }

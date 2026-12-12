@@ -18,6 +18,19 @@ public sealed class WorkspaceRunParameterFilesTests : IDisposable
 {
     private readonly DirectoryInfo temporary = Directory.CreateTempSubdirectory("Sortopia-run-files-");
 
+    [Theory]
+    [InlineData("Setup set 1 of 1", 0, 1, "0 / 1 file ready", 0)]
+    [InlineData("Saving results work item 2", 1, 4, "1 / 4 files ready", 25)]
+    public void Generation_progress_shows_file_counts_separately_from_setup(
+        string message, long completed, long total, string detail, double percent)
+    {
+        var state = new WorkspaceRunExecution();
+        state.Begin();
+        state.Update(new runExecutionProgress(message, completed, total));
+        Assert.Contains(detail, state.Detail);
+        Assert.Equal(percent, state.Percent);
+    }
+
     [Fact]
     public void Tree_status_checks_do_not_throw_for_projects_without_parameter_files()
     {

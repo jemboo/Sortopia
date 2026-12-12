@@ -1,4 +1,5 @@
 using System.IO;
+using System.Numerics;
 using Sortopia.FileDb;
 using Sortopia.Functions;
 using Sortopia.Workspaces.Persistence;
@@ -35,6 +36,7 @@ public sealed partial class WorkspacePageViewModel
             var setup = editor.SetupParameterSetsPreview;
             if (results.Error.Length > 0 || Selected.IsBranch && setup.Error.Length > 0)
                 return "Preview unavailable until the parameter errors are corrected. Existing files can still be inspected.";
+            static string FileCombinations(BigInteger count) => count.IsOne ? "1 file" : $"{count:N0} file combinations";
             if (editor.LinkedParameterKeys.Count > 0)
             {
                 var count = setup.TotalCount * results.TotalCount;
@@ -51,9 +53,9 @@ public sealed partial class WorkspacePageViewModel
                         return $"Matched parameter {key} needs unique typed values in setup and results.";
                     count /= first.Values.Count;
                 }
-                return $"Preview: {count:N0} file combinations, matching setup and results on {string.Join(", ", editor.LinkedParameterKeys)}. No files are written by this preview.";
+                return $"Preview: {FileCombinations(count)}, matching setup and results on {string.Join(", ", editor.LinkedParameterKeys)}. No files are written by this preview.";
             }
-            return Selected.IsBranch ? $"Preview: {setup.TotalCount:N0} setup × {results.TotalCount:N0} results = {setup.TotalCount * results.TotalCount:N0} file combinations. No files are written by this preview."
+            return Selected.IsBranch ? $"Preview: {setup.TotalCount:N0} setup × {results.TotalCount:N0} results = {FileCombinations(setup.TotalCount * results.TotalCount)}. No files are written by this preview."
                 : $"Preview: {results.TotalCount:N0} results parameter set(s). No files are written by this preview.";
         }
     }
