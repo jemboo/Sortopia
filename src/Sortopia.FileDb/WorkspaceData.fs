@@ -39,12 +39,14 @@ module WorkspaceData =
             selected.Reference
     /// Resolve upstream results using the producer's configuration, not the
     /// consumer's setup projection. Multiple dependency variants are ambiguous.
-    let private sourceKey (source: sourceProjectSnapshot) (entry: setupDataTypeConfig) parameters =
+    let private sourceKey (source: sourceProjectSnapshot) (entry: setupDataTypeConfig) (parameters: parameterSet) =
         if not (Map.containsKey entry.DataType source.Results.DataTypes) then
             invalidOp $"Source project '{source.ProjectName}' does not provide '{entry.DataType}'."
         let settings = source.Results
         let version = settings.FunctionVersion
-        let keys = (ResultsSourceContracts.resolve settings.FunctionName entry.DataType settings.DataTypes[entry.DataType]).QueryKeys
+        let keys =
+            (ResultsSourceContracts.resolve settings.FunctionName entry.DataType settings.DataTypes[entry.DataType]).QueryKeys
+            |> List.filter (fun key -> not (ParamKeys.hasImplicitDefault key) || parameters.ParamMap.ContainsKey key)
         let parameters =
             match selectedGeneration entry parameters with
             | None -> parameters

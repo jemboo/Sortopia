@@ -181,6 +181,7 @@ public sealed partial class PreparedExecutionTests
         var result = RunParameterExecution.executeFile(branch.Path, null!, Token);
         Assert.Equal(runExecutionStatus.Failed, result.Status);
         Assert.Contains(msrs ? "requires Simple MSUF4" : "requires Simple MSRS", result.Error);
+        Assert.Contains(msrs ? "SorterPoolSet contains a Simple MSRS" : "SorterPoolSet contains a Simple MSUF4", result.Error);
         Assert.Empty(DataFiles(branch.Folder, "results"));
     }
 

@@ -53,7 +53,7 @@ public sealed class SnapshotMembersTests : IDisposable
         var mutation = sorterModelMutator.NewSimple(uf4
             ? SimpleSorterModelMutator.getMsuf4ModelMutator(8, rngFactory.SmxFactory, true, 0.4, 0.4, 1, 1, 1, mutatorVariant.V1)
             : SimpleSorterModelMutator.getMsrsModelMutator(rngFactory.SmxFactory, true, 0.4, 1, 1, 1, mutatorVariant.V1));
-        var settings = new standardSgdSettings(poolCount, 3, poolCount * 3, 0, 3, InitialSorterSelection.defaultValue, 4, 17, 2, 1, true, distinctSorterHashes.None,
+        var settings = new standardSgdSettings(poolCount, 3, poolCount * 3, 0, 0, 3, InitialSorterSelection.defaultValue, 4, 17, 2, 1, true, distinctSorterHashes.None,
             SorterEvalMeasure.stageBiased_UnsortedCount, true);
         var observed = new List<sorterPoolSet>();
         StandardSgd.runObservedWithSnapshots(SetModule.OfSeq(new[] { 0, 2, 4 }), FuncConvert.FromAction<sorterPoolSet>(observed.Add),
@@ -83,7 +83,7 @@ public sealed class SnapshotMembersTests : IDisposable
                 sortopiaDataType.NewSorterPoolSet(""), ListModule.OfSeq(query.ParamMap.Keys), query, ListModule.OfSeq(new[] { dependency, testsKey.Reference }));
             var snapshot = observed[generation];
             if (!genealogy) snapshot = new(snapshot.Generation, snapshot.TestsId, snapshot.Pools.Select(p => new sorterPool(p.Id, p.RawCeLength,
-                p.Members.Select(m => new sorterPoolMember(m.Id, m.Model, m.MutationIndex, m.MutationMod, m.Birthday, m.ParentId, m.Evaluation, SorterPoolHistory.empty)).ToArray(), null!)).ToArray(), snapshot.Lattice);
+                p.Members.Select(m => new sorterPoolMember(m.Id, m.Model, m.MutationIndex, m.MutationMod, m.Birthday, m.Lifespan, m.ParentId, m.Evaluation, SorterPoolHistory.empty)).ToArray(), null!)).ToArray(), snapshot.Lattice);
             if (duplicateMembers) snapshot = new(snapshot.Generation, snapshot.TestsId, snapshot.Pools.Select(p =>
                 new sorterPool(p.Id, p.RawCeLength, snapshot.Pools[0].Members, null!)).ToArray(), snapshot.Lattice);
             if (emptyFirstPool)

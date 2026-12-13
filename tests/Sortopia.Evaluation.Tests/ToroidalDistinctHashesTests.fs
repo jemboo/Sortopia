@@ -33,7 +33,7 @@ module ToroidalDistinctHashesTests =
             let memberValue: sorterPoolMember = {
                 Id = UMX.tag (guid (if index = 1 then 1 else 10 + index)); Model = model
                 Evaluation = (StandardSgd.evaluateModels options tests 10<ceIndex> [|model|])[0]
-                Birthday = 0<generation>; MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>; ParentId = None; History = SorterPoolHistory.empty }
+                Birthday = 0<generation>; Lifespan = 0<generation>; MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>; ParentId = None; History = SorterPoolHistory.empty }
             { Id = UMX.tag (guid (200 + index)); RawCeLength = 10<ceIndex>; Members = [|memberValue|]; Genealogy = None })
         let positions = pools |> Array.mapi (fun index pool -> pool.Id, latticePoint.create [|UMX.tag index; 0<latticeDistance>|]) |> Map.ofArray
         { Generation = 0<generation>; TestsId = SortableTests.getId tests; Pools = pools; Lattice = None }
@@ -44,7 +44,7 @@ module ToroidalDistinctHashesTests =
         ParentSorterFraction = 0.0; ChildrenPerParent = 1<sorterCount>; InitialSorterSelection = InitialSorterSelection.defaultValue
         Generations = generations; MutationMod = 0<mutationMod>; AdjustCeLengthFrequency = 1000<adjustCeLengthFrequency>
         SortedFractionForSizeCutoff = 1.0; PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = (if distinct then distinctSorterHashes.Global else distinctSorterHashes.None)
-        SelectionMeasure = sorterEvalMeasure.UnsortedCount (unsortedCountMeasure.create false); TrackGenealogy = track }
+        SelectionMeasure = sorterEvalMeasure.UnsortedCount (unsortedCountMeasure.create false); Lifespan = 0<generation>; TrackGenealogy = track }
     let private scan = { DwellTime = 2<generation> }
     let private migration = { Interval = 1<generation>; Count = 1<sorterCount> }
     let private run scanning boundaries observe configuration value =

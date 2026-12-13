@@ -17,6 +17,7 @@ module internal SgdParameterContract =
         ParamKey.describe ParamKeys.initialSorterSelectionKey
         // Parent candidates and children for each generation.
         ParamKey.describe ParamKeys.parentSorterFractionKey
+        ParamKey.describe ParamKeys.lifespanKey
         ParamKey.describe ParamKeys.sorterChildCountKey
         // Evolution and evaluation policy.
         ParamKey.describe ParamKeys.mutationModKey
@@ -65,6 +66,7 @@ module internal SgdParameterContract =
             ParameterBinding.create ParamKeys.sorterCountPerPoolKey 1
             ParameterBinding.create ParamKeys.initialSorterModelCountKey (int (min (int64 Int32.MaxValue) capacity))
             ParameterBinding.create ParamKeys.parentSorterFractionKey 1.0
+            ParameterBinding.create ParamKeys.lifespanKey 0
             ParameterBinding.create ParamKeys.sorterChildCountKey 1
             ParameterBinding.create ParamKeys.mutationModKey 1
             ParameterBinding.create ParamKeys.adjustCeLengthFrequencyKey 1
@@ -83,6 +85,9 @@ module internal SgdParameterContract =
         |> ParameterDefaults.select context
 
     let private editorRules = Map.ofList [
+        ParameterRules.create ParamKeys.lifespanKey []
+            "Maximum generations a member can stay in the pool. Zero means unlimited. A lifespan of 1 lets each member breed once. Migration preserves age."
+            (fun value -> value >= 0)
         ParameterRules.create ParamKeys.distinctSorterHashesKey ["Local"; "Global"; "None"]
             "Local retains the oldest representative of each evaluated sorter hash within each pool; Global retains one across all pools, including migrant copies; None allows duplicates. Applies to survivor selection; Global also filters generation-zero seeds. Local preserves initial selection. Global may empty pools; interacting pools can refill from neighbors." (fun _ -> true)
         ParameterRules.create ParamKeys.trackGenealogyKey ["True"; "False"]

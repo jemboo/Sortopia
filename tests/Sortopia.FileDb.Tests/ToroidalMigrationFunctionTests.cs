@@ -51,6 +51,7 @@ public sealed partial class PreparedExecutionTests
                 "DistinctSorterHashes" => ParameterBinding.create(ParamKeys.distinctSorterHashesKey, distinctSorterHashes.Global),
                 "ParentSorterFraction" => ParameterBinding.create(ParamKeys.parentSorterFractionKey, 0.0),
                 _ => binding })
+            .Append(ParameterBinding.create(ParamKeys.lifespanKey, 2))
             .Append(ParameterBinding.create(ParamKeys.toroidalModeKey, diffuse ? toroidalMode.NewDiffuse(31)
                 : scan ? toroidalMode.NewScan(new(2)) : toroidalMode.NewStandard(new(migrationInterval, migrationCount)))).ToArray();
         var consumer = Project("Migration", new("Migration", Results(name, defaults), FSharpOption<setupConfig>.Some(setup)));
@@ -184,6 +185,7 @@ public sealed partial class PreparedExecutionTests
         var final = RunOutputFiles.loadSnapshot(folder, item, 6, Token);
         foreach (var snapshot in new[] { initial, final })
         {
+            Assert.All(snapshot.Pools.SelectMany(pool => pool.Members), member => Assert.Equal(2, member.Lifespan));
             var hashes = snapshot.Pools.SelectMany(pool => pool.Members).Select(member => Sortopia.Evaluation.SorterEval.getSequenceHash(member.Evaluation)).ToArray();
             Assert.Equal(hashes.Length, hashes.Distinct().Count());
         }

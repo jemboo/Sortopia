@@ -14,6 +14,88 @@ namespace Sortopia.WPF.Tests;
 public sealed partial class ResultsExecutionSetupQueriesTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Clear_snapshot_removes_only_the_branch_inputs_and_survives_reopening(bool sweep, bool inherited)
+    {
+        var workspace = await Generate(sgd: true, generations: 2, snapshotInterval: 2);
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            var path = workspace.SelectedExecution!.Files.Rows[0].Path;
+            Assert.Equal(runExecutionStatus.Completed, RunParameterExecution.executeFile(path, null!, token).Status);
+            var source = RunParameterFiles.loadFile(path);
+            var folder = RunParameterFiles.projectFolder(Path.GetDirectoryName(path)!);
+            var snapshot = RunOutputFiles.snapshotPath(folder, source, 2);
+            var hash = SHA256.HashData(File.ReadAllBytes(snapshot));
+            Assert.True(await workspace.BranchFromSnapshotAsync(snapshot, source.RunId));
+            var project = workspace.Selected!;
+            var editor = project.Editor!;
+            var run = project.Children.Single().Editor!;
+            var module = project.Parent!.Editor!;
+            if (inherited)
+            {
+                var defaults = module.ToModuleOverrides();
+                var local = editor.ToLocalSettings();
+                defaults.setupSources = local.setupSources;
+                defaults.setupParameterDefaults = local.setupParameterDefaults;
+                module.LoadModuleOverrides(defaults);
+                local.setupSources = null;
+                local.setupParameterDefaults = null;
+                editor.LoadLocalSettings(local);
+            }
+            if (sweep)
+            {
+                editor.SetupQueryOutputs.SelectMany(o => o.FixedParameters).Single(p => p.Key == "SourceGeneration")
+                    .UseAsQueryKeyCommand.Execute(null);
+                var span = Assert.Single(run.SetupParameters);
+                span.AddValueCommand.Execute(null);
+                span.Values[0].Text = "2";
+            }
+            var results = MessagePackSetup.serialize(editor.ToProjectSettings().resultsParameterDefaults);
+            var picker = editor.PoolSnapshotSource;
+            await picker.LoadAsync();
+            Assert.True(picker.ClearCommand.CanExecute(null));
+            picker.ClearCommand.Execute(null);
+            Assert.Null(picker.SelectedProjectId);
+            Assert.Null(picker.SelectedRun);
+            Assert.Null(picker.SelectedSnapshot);
+            Assert.Empty(picker.Runs);
+            Assert.Empty(picker.Error);
+            Assert.False(picker.CanApply);
+            Assert.False(picker.ClearCommand.CanExecute(null));
+            if (inherited) Assert.False(module.ShowSetupSourceSettings);
+            void Check(WorkspaceTreeNode node)
+            {
+                var config = node.Editor!.ToProjectSettings();
+                Assert.True(node.Editor.ShowSetupSourceSettings);
+                Assert.Equal(2, node.Editor.SetupDataTypes.Count);
+                Assert.All(node.Editor.SetupDataTypes, row => Assert.True(row.CanEditSource));
+                Assert.All(config.setupDataTypes, input =>
+                {
+                    Assert.Null(input.sourceData);
+                    Assert.DoesNotContain("SourceGeneration", input.queryParameterKeys);
+                });
+                Assert.DoesNotContain(config.setupParameterDefaults, p => p.keyName == "SourceGeneration");
+                Assert.Empty(node.Children.Single().Editor!.SetupParameters);
+                Assert.Equal(results, MessagePackSetup.serialize(config.resultsParameterDefaults));
+            }
+            Check(project);
+            await workspace.SaveWorkspaceAsync();
+            // The draft still needs its initial pool and tests selected.
+            Assert.Empty(workspace.OperationError);
+            Assert.False(workspace.HasUnsavedChanges);
+            workspace.Cancel();
+            workspace = new WorkspacePageViewModel(() => { }, _ => null, new WorkspaceFolderSettings(Path.Combine(temporary.FullName, "settings.txt")));
+            Check(workspace.Roots[0].DescendantsAndSelf().Single(node => node.Id == project.Id));
+            Assert.Equal(hash, SHA256.HashData(File.ReadAllBytes(snapshot)));
+        }
+        finally { workspace.Cancel(); }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     [InlineData(false, true)]

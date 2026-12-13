@@ -1,12 +1,15 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Sortopia.Functions;
+using Sortopia.Runs;
 using Sortopia.Workspaces.Serialization;
 using Sortopia.WPF.ViewModels.Pages.Workspace;
 using Sortopia.WPF.Views.Pages.Workspace;
@@ -28,6 +31,87 @@ public sealed class SourceProjectPickerTests
         thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
+
+    [Fact]
+    public void Applied_snapshot_hides_source_cards_but_keeps_generation_controls_and_initial_pool_choices() => RunSta(() =>
+    {
+        var initial = SourceEvaluationInputsTests.Source("SorterPoolSet", "InitialSorterCount");
+        initial.Settings.resultsFunctionName = ResultsFunctionNames.toroidalSorterPools;
+        var tests = SourceEvaluationInputsTests.Source("SortableTests", "PrefixLibId");
+        var evolution = SourceEvaluationInputsTests.Source("SorterPoolSet");
+        evolution.Settings.resultsFunctionName = ResultsFunctionNames.toroidalMsuf4SimpleSgd;
+        IEnumerable<WorkspaceSourceProject> Sources() => [initial, tests, evolution];
+        var module = new WorkspaceConfigurationViewModel(WorkspaceEntityKind.Module, true, () => null, () => "Module", Sources);
+        module.SetupFunctionName = SetupFunctionNames.poolSource;
+        module.ResultsFunctionName = ResultsFunctionNames.toroidalMsuf4SimpleSgd;
+        var project = new WorkspaceConfigurationViewModel(WorkspaceEntityKind.Project, true, () => module, () => "Project", Sources);
+        var ordinary = new projectLocalSettingsDto { setupSources = [
+            new() { dataType = new() { kind = "SorterPoolSet", value = "" }, sourceProjectId = initial.Id },
+            new() { dataType = new() { kind = "SortableTests", value = "" }, sourceProjectId = tests.Id }
+        ] };
+        module.LoadModuleOverrides(new() { setupFunctionName = SetupFunctionNames.poolSource,
+            resultsFunctionName = ResultsFunctionNames.toroidalMsuf4SimpleSgd, setupSources = ordinary.setupSources });
+        project.LoadLocalSettings(ordinary);
+        var editor = new WorkspaceConfigurationEditor { DataContext = project, ActiveItemKey = "setupOutputs" };
+        var window = new Window { Content = editor, Width = 700, Height = 900, Left = -20000, Top = -20000,
+            ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None };
+        try
+        {
+            window.Show();
+            var clear = editor.PoolSnapshotEditor.ClearSnapshotButton;
+            void ClickClear() => ((IInvokeProvider)new ButtonAutomationPeer(clear).GetPattern(PatternInterface.Invoke)!).Invoke();
+            void Check(bool showSources)
+            {
+                editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                window.UpdateLayout();
+                Assert.True(editor.PoolSnapshotEditor.IsVisible);
+                Assert.Equal(showSources && project.CanEditDefaults, editor.SetupDataTypesList.IsVisible);
+                Assert.Equal(showSources && !project.CanEditDefaults, editor.InheritedSetupDataTypesList.IsVisible);
+                Assert.True(editor.SetupQueryOutputsList.IsVisible);
+                Assert.Same(editor.FindResource(showSources ? "OutputQuery" : "QueryChoices"), editor.SetupQueryOutputsList.ItemTemplate);
+            }
+            Check(true);
+            Assert.False(clear.IsVisible);
+            project.PoolSnapshotSource.SelectedProjectId = evolution.Id;
+            Check(true); // Browsing an evolution project does not commit its snapshot.
+            Assert.True(clear.IsEnabled);
+            ClickClear();
+            Check(true);
+            Assert.Null(project.PoolSnapshotSource.SelectedProjectId);
+            Assert.Equal(new[] { initial.Id, tests.Id }, project.SetupDataTypes.Select(row => row.SourceProjectId));
+            var pinned = new projectLocalSettingsDto {
+                setupSources = ordinary.setupSources.Select(row => new setupSourceConfigDto {
+                    dataType = row.dataType, sourceProjectId = evolution.Id,
+                    sourceData = new(Guid.NewGuid(), Guid.NewGuid(), row.dataType.kind == "SortableTests")
+                }).ToArray(),
+                setupParameterDefaults = [ParameterBindingDto.fromDomain(ParameterBinding.create(ParamKeys.sourceGenerationKey, 2500))]
+            };
+            project.LoadLocalSettings(pinned);
+            Check(false);
+            Assert.True(clear.IsVisible);
+            Assert.True(clear.IsEnabled); // The saved source folder is unavailable in this fixture.
+            var generation = project.SetupQueryOutputs.SelectMany(row => row.FixedParameters).Single();
+            Assert.Equal("SourceGeneration", generation.Key);
+            generation.UseAsQueryKeyCommand.Execute(null);
+            Check(false);
+            Assert.True(project.SetupQueryOutputs.SelectMany(row => row.Keys).Single().Selected);
+            ClickClear();
+            Check(true);
+            Assert.False(clear.IsVisible);
+            Assert.Empty(project.PoolSnapshotSource.Error);
+            Assert.DoesNotContain(project.SetupQueryOutputs.SelectMany(row => row.Keys), key => key.Selected);
+            Assert.All(project.ToProjectSettings().setupDataTypes, input => Assert.Null(input.sourceData));
+            Assert.Equal(new[] { initial.Id, tests.Id }, project.SetupDataTypes.Select(row => row.SourceProjectId));
+            project.LoadLocalSettings(pinned);
+            project.Freeze();
+            Check(false);
+            Assert.True(clear.IsVisible);
+            Assert.False(clear.IsEnabled);
+            project.PoolSnapshotSource.ClearCommand.Execute(null);
+            Assert.All(project.ToProjectSettings().setupDataTypes, input => Assert.NotNull(input.sourceData));
+        }
+        finally { window.Close(); }
+    });
 
     [Theory]
     [InlineData(true)]

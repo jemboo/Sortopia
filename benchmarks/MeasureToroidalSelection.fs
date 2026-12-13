@@ -52,14 +52,14 @@ let main args =
     let members count = Array.init count (fun index ->
         let model, evaluation = bases[index % bases.Length]
         { Id = UMX.tag (guid $"selection-micro-member-{index}"); Model = model; Evaluation = evaluation
-          Birthday = UMX.tag (index % 3); MutationIndex = UMX.tag (index % 5); MutationMod = 1<mutationMod>
+          Birthday = UMX.tag (index % 3); Lifespan = 0<generation>; MutationIndex = UMX.tag (index % 5); MutationMod = 1<mutationMod>
           ParentId = None; History = SorterPoolHistory.empty })
     let config: standardSgdSettings = {
         PoolCount = 1<sorterPoolCount>; SortersPerPool = 4<sorterCount>; InitialSorterModelCount = 4<sorterCount>
         ParentSorterFraction = 1.; ChildrenPerParent = 1<sorterCount>; InitialSorterSelection = InitialSorterSelection.defaultValue
         Generations = 1<generation>; MutationMod = 1<mutationMod>; AdjustCeLengthFrequency = 1<adjustCeLengthFrequency>
         SortedFractionForSizeCutoff = 0.99; PrioritizeNewMutants = UMX.tag true; DistinctSorterHashes = distinctSorterHashes.Local
-        TrackGenealogy = false; SelectionMeasure = SorterEvalMeasure.stageBiasedFilterUnsorted }
+        Lifespan = 0<generation>; TrackGenealogy = false; SelectionMeasure = SorterEvalMeasure.stageBiasedFilterUnsorted }
     let cases = [|
         "small-local", 8, distinctSorterHashes.Local, 20
         "small-none", 8, distinctSorterHashes.None, 20

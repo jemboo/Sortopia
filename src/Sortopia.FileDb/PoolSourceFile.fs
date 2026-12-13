@@ -146,8 +146,8 @@ module internal PoolSourceFile =
         let version = nextValue<int> reader token
         let generation = nextValue<int> reader token
         let identity = nextValue<Guid> reader token
-        if version < 2 || version > 7 || generation < 0 || identity = Guid.Empty
-           || (version >= 4 && fields < 5) || (version = 6 && fields <> 6) || (version = 7 && fields <> 5) then invalidOp "Unsupported or invalid pool snapshot."
+        if version < 2 || version > SorterPoolSetDto.currentVersion || generation < 0 || identity = Guid.Empty
+           || (version >= 4 && fields < 5) || (version = 6 && fields <> 6) || (version >= 7 && fields <> 5) then invalidOp "Unsupported or invalid pool snapshot."
         if testsId |> Option.exists ((<>) identity) then invalidArg "tests" "Select the exact SortableTests used by the source pool snapshot."
         let count = reader.ReadArrayHeaderAsync(token).GetAwaiter().GetResult()
         if count < 1 then invalidOp "A pool snapshot needs pools."

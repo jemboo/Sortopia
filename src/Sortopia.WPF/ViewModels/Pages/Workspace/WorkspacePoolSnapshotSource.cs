@@ -15,13 +15,14 @@ public sealed class WorkspacePoolSnapshotSource : ViewModelBase
     private readonly Func<setupDataTypeConfigDto?> current;
     private readonly Func<bool> editable;
     private readonly Action<snapshotBranchSource, bool> apply;
+    private readonly Action clear;
     private readonly Func<string?> generationSelection;
     private CancellationTokenSource? cancellation;
     private bool loaded, busy;
     private bool copyEvolutionParameters;
     private string context = "";
     private Task loading = Task.CompletedTask;
-    private Guid selectedProjectId;
+    private Guid? selectedProjectId;
     private WorkspaceSnapshotRun? selectedRun;
     private snapshotBranchChoice? selectedSnapshot;
     private string generationText = "Source generation: not selected";
@@ -29,28 +30,56 @@ public sealed class WorkspacePoolSnapshotSource : ViewModelBase
     private WorkspaceSnapshotRun[] runs = [];
 
     internal WorkspacePoolSnapshotSource(Func<IEnumerable<WorkspaceSourceProject>> projects, Func<setupDataTypeConfigDto?> current,
-        Func<bool> editable, Action<snapshotBranchSource, bool> apply, Func<string?>? generationSelection = null)
+        Func<bool> editable, Action<snapshotBranchSource, bool> apply, Action clear, Func<string?>? generationSelection = null)
     {
-        this.projects = projects; this.current = current; this.editable = editable; this.apply = apply;
+        this.projects = projects; this.current = current; this.editable = editable; this.apply = apply; this.clear = clear;
         this.generationSelection = generationSelection ?? (() => null);
         ReloadCommand = new RelayCommand(async () => await LoadAsync(true), () => !IsBusy);
         ApplyCommand = new RelayCommand(async () => await ApplyAsync(), () => CanApply);
+        ClearCommand = new RelayCommand(ClearSelection, () => CanSelect && ShowClear);
     }
-    public IEnumerable<WorkspaceSourceProject> Projects => projects().Where(project => WorkspaceSourceContracts.HasOutput(project, "SorterPoolSet", ""));
+    private static bool ProducesSnapshots(WorkspaceSourceProject project) =>
+        ResultsFunctionCatalog.functions.TryGetValue(project.Settings.resultsFunctionName, out var definition)
+        && definition.SupportsEvolutionReporting;
+
+    public WorkspaceSourceProject[] Projects { get; private set; } = [];
+    public bool HasSnapshotProject => selectedProjectId.HasValue;
+    public bool ShowClear => HasSnapshotProject || current()?.sourceData is not null;
+    public string ClearHint => !CanEdit
+        ? "Change sources on an editable project. For a locked project, choose Create new version to keep existing results."
+        : current()?.sourceData is null ? "Stop browsing snapshots and keep the current sources."
+        : "Return to initial pools and remove SourceGeneration defaults and spans. Saved snapshots and results are unchanged.";
     public bool CanEdit => editable();
     public bool IsBusy => busy;
     public bool CanSelect => CanEdit && !IsBusy;
     public string GenerationText => generationSelection() ?? generationText;
     public string Error => error;
-    public string Hint => generationSelection() is not null
-        ? "SourceGeneration is a setup parameter: edit its default or use a run span. The selected snapshot fixes the source run and matching tests; new evolution starts at generation 0."
-        : current()?.sourceData is not null
-        ? "Fixed to this saved snapshot and its matching SortableTests. The new evolution starts at generation 0."
-        : "Select a saved source run and generation, then use that snapshot. Only permanent snapshots are listed.";
-    public Guid SelectedProjectId
+    public string Hint
+    {
+        get
+        {
+            var input = current();
+            if (!CanEdit && input?.sourceData is not null
+                && Projects.FirstOrDefault(project => project.Id == input.sourceProjectId) is { } source)
+            {
+                var path = source.Location.Length == 0 ? source.Name : $"{source.Location} / {source.Name}";
+                return $"Source project · {path}\nThe branch uses the matching tests and starts at generation 0.";
+            }
+            if (generationSelection() is not null)
+                return "Set SourceGeneration in setup defaults or a run span. The snapshot fixes the source run and matching tests. New evolution starts at generation 0.";
+            if (input?.sourceData is not null)
+                return "Fixed to this saved snapshot and its matching SortableTests. The new evolution starts at generation 0.";
+            if (!CanEdit) return "";
+            return HasSnapshotProject
+                ? "Select a saved source run and generation, then use that snapshot. Only permanent snapshots are listed."
+                : "Choose initial pools and SortableTests below, or select an evolution project here to branch from a saved snapshot.";
+        }
+    }
+    public Guid? SelectedProjectId
     {
         get => selectedProjectId;
-        set { if (CanSelect && SetProperty(ref selectedProjectId, value)) { selectedRun = null; selectedSnapshot = null; _ = LoadAsync(true); } }
+        // WPF briefly clears SelectedValue when the project list is refreshed.
+        set { if (value.HasValue && CanSelect && SetProperty(ref selectedProjectId, value)) _ = LoadAsync(true); }
     }
     public WorkspaceSnapshotRun[] Runs => runs;
     public WorkspaceSnapshotRun? SelectedRun
@@ -79,21 +108,31 @@ public sealed class WorkspacePoolSnapshotSource : ViewModelBase
     public bool CanApply => CanSelect && selectedSnapshot is not null && selectedRun?.Snapshots.Contains(selectedSnapshot) == true;
     public RelayCommand ReloadCommand { get; }
     public RelayCommand ApplyCommand { get; }
+    public RelayCommand ClearCommand { get; }
+    private void ClearSelection()
+    {
+        selectedProjectId = null;
+        if (current()?.sourceData is not null) clear();
+        else _ = LoadAsync(true);
+    }
     internal void RefreshContext() { if (loaded) _ = LoadAsync(); }
     private void Refresh()
     {
         OnPropertyChanged("");
-        ReloadCommand.RaiseCanExecuteChanged(); ApplyCommand.RaiseCanExecuteChanged();
+        OnPropertyChanged(nameof(SelectedProjectId));
+        ReloadCommand.RaiseCanExecuteChanged(); ApplyCommand.RaiseCanExecuteChanged(); ClearCommand.RaiseCanExecuteChanged();
     }
 
     public Task LoadAsync(bool force = false)
     {
         var input = current();
-        var producer = Projects.FirstOrDefault(project => project.Id == input?.sourceProjectId);
-        var key = $"{producer?.Folder}|{input?.sourceProjectId}|{input?.sourceData?.DataId}|{input?.sourceData?.QueryId}|{CanEdit}";
+        var pools = projects().Where(project => WorkspaceSourceContracts.HasOutput(project, "SorterPoolSet", "")).ToArray();
+        var producer = pools.FirstOrDefault(project => project.Id == input?.sourceProjectId);
+        Projects = pools.Where(ProducesSnapshots).ToArray();
+        var key = $"{producer?.Folder}|{producer?.Settings.resultsFunctionName}|{input?.sourceProjectId}|{input?.sourceData?.DataId}|{input?.sourceData?.QueryId}|{CanEdit}";
         if (loaded && context == key && !force) { Refresh(); return loading; }
         if (!loaded) copyEvolutionParameters = input?.sourceData is null;
-        if (!loaded || context != key) selectedProjectId = input?.sourceProjectId ?? Guid.Empty;
+        if (!loaded || context != key) selectedProjectId = Projects.FirstOrDefault(project => project.Id == input?.sourceProjectId)?.Id;
         loaded = true; context = key;
         cancellation?.Cancel(); cancellation?.Dispose();
         cancellation = new CancellationTokenSource();
@@ -103,7 +142,10 @@ public sealed class WorkspacePoolSnapshotSource : ViewModelBase
 
     private async Task ReadAsync(setupDataTypeConfigDto? input, WorkspaceSourceProject? producer, WorkspaceSourceProject? choice, CancellationToken token)
     {
-        busy = true; error = ""; generationText = input?.sourceData is null ? "Source generation: not selected" : "Source generation: loading…";
+        busy = true; error = "";
+        generationText = input?.sourceData is not null ? "Source generation: loading…"
+            : producer is not null && !ProducesSnapshots(producer) ? "Initial pools selected. No source generation is required."
+            : "Source generation: not selected";
         runs = []; selectedRun = null; selectedSnapshot = null; Refresh();
         try
         {
@@ -179,10 +221,11 @@ public sealed class WorkspacePoolSnapshotSource : ViewModelBase
 public sealed partial class WorkspaceConfigurationViewModel
 {
     private WorkspacePoolSnapshotSource? poolSnapshotSource;
+    private (setupSourceConfigDto[] Sources, resultsDataTypeConfigDto[] Queries)? initialPoolSettings;
     public bool ShowPoolSnapshotSource => IsBranch && SetupFunctionName == SetupFunctionNames.poolSource;
     public WorkspacePoolSnapshotSource PoolSnapshotSource => poolSnapshotSource ??= new(
         sources, () => EffectiveSetupDataTypes.FirstOrDefault(row => row.dataType.kind == "SorterPoolSet" && row.dataType.value == ""),
-        () => CanEditDefaults && ShowPoolSnapshotSource, ApplyPoolSnapshot, SourceGenerationSelection);
+        () => CanEditDefaults && ShowPoolSnapshotSource, ApplyPoolSnapshot, ClearPoolSnapshot, SourceGenerationSelection);
 
     private string? SourceGenerationSelection()
     {
@@ -203,6 +246,9 @@ public sealed partial class WorkspaceConfigurationViewModel
             : [];
         Quietly(() =>
         {
+            // Returning to initial pools in the same editor should restore local choices, including query keys.
+            if (ShowSetupSourceSettings && !UsesSourceGeneration)
+                initialPoolSettings = (LocalSetupSources, setupQueries);
             foreach (var reference in new[] { source.Snapshot, source.Tests })
             {
                 var value = SetupSourceConfigDto.fromDomain(SnapshotBranch.source(reference));
@@ -229,5 +275,47 @@ public sealed partial class WorkspaceConfigurationViewModel
             }
         });
         NotifyChanged();
+    }
+
+    private void ClearPoolSnapshot()
+    {
+        if (!CanEditDefaults || !ShowPoolSnapshotSource) return;
+        Quietly(() =>
+        {
+            var previous = initialPoolSettings;
+            LoadSetupSources(previous?.Sources ?? LocalSetupSources.Where(source => source.sourceData is null).ToArray());
+            if (previous is { } settings) setupQueries = settings.Queries;
+            // Keep ordinary inherited choices. Block inherited pins and enable empty pickers immediately.
+            foreach (var row in EffectiveSetupDataTypes.Where(row => row.sourceData is not null || row.sourceProjectId == Guid.Empty))
+                SetupSourceOverride(row.dataType).Load(Guid.Empty);
+            RemoveSourceGeneration();
+        });
+        NotifyChanged();
+    }
+
+    private void RemoveSourceGeneration()
+    {
+        const string key = "SourceGeneration";
+        foreach (var row in SetupParameterDefaults.Where(row => row.Key == key).ToArray())
+            SetupParameterDefaults.Remove(row);
+        if (SetupParameterDefaults.Count == 0) SetupParameterDefaultsOverride.Load(false);
+        if (Parent?.HasSourceGenerationDefault == true) excludedSetupDefaults.Add(key);
+        else excludedSetupDefaults.Remove(key);
+        foreach (var query in setupQueries.Where(row => row.queryParameterKeys.Contains(key)).ToArray())
+            UpdateQueryKey(query.dataType, true, key, false);
+
+        // A removed query key would otherwise leave an invalid retained span on each run.
+        foreach (var child in childEditors().Where(child => child.IsEditable))
+        {
+            if (child.IsRun)
+                child.Quietly(() =>
+                {
+                    foreach (var span in child.SetupParameters.Where(span => span.Key == key).ToArray())
+                        child.SetupParameters.Remove(span);
+                    child.linkedParameterKeys = child.linkedParameterKeys.Where(name => name != key).ToArray();
+                });
+            else if (child.ShowPoolSnapshotSource && !child.LocalSetupSources.Any(source => source.dataType.kind == "SorterPoolSet"))
+                child.Quietly(child.RemoveSourceGeneration);
+        }
     }
 }

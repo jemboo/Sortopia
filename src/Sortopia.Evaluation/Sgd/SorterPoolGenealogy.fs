@@ -38,6 +38,8 @@ module SorterPoolGenealogy =
                 yield box m.MutationIndex
                 yield box m.MutationMod
                 yield box m.Birthday
+                // Preserve the fingerprints of snapshots written before lifespan limits.
+                if m.Lifespan <> 0<generation> then yield box m.Lifespan
                 yield box (m.ParentId |> Option.map UMX.untag |> Option.defaultValue Guid.Empty)
         } |> GuidUtils.guidFromObjs |> UMX.tag
 

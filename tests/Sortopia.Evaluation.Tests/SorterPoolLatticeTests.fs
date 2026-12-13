@@ -50,7 +50,7 @@ module SorterPoolLatticeTests =
                                 (UMX.tag 0) 1<stageLength> (UMX.tag 1) (UMX.tag false) 0<stageCrossings> (UMX.tag 0) |> sorterEval.V1
             { Id = UMX.tag id; RawCeLength = 1<ceIndex>; Genealogy = None
               Members = [|{ Id = UMX.tag id; Model = model; Evaluation = evaluation; MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>
-                            Birthday = 0<generation>; ParentId = None; History = SorterPoolHistory.empty }|] })
+                            Birthday = 0<generation>; Lifespan = 0<generation>; ParentId = None; History = SorterPoolHistory.empty }|] })
         { Generation = 0<generation>; TestsId = UMX.tag (Guid.NewGuid()); Pools = pools; Lattice = None }
 
     let private source () = sourceWithPoolCount 3

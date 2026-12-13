@@ -29,6 +29,7 @@ internal sealed class PoolMetricRange
     }
     internal double Minimum { get; }
     internal double Maximum { get; }
+    internal IEnumerable<double> DistinctValues => counts.Keys;
     internal double LowerHalfMaximum { get; }
     internal double CycleMaximum { get; }
     internal bool HasValues { get; }

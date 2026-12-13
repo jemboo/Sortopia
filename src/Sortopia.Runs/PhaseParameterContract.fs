@@ -47,7 +47,7 @@ module PhaseParameterContract =
           for key in Set.intersect defaultSet (Set.union spanSet contract.SpanKeys) do
               yield issue parameterIssueKind.DefaultSpanConflict key $"‘{key}’ already has a default. Parameters cannot have both a default and a span: {key}. Query keys require spans and cannot have defaults. Remove or exclude the default on the project."
           yield! spanKeysIssues contract.SpanKeys spans
-          for key in Set.difference contract.DefaultKeys defaultSet do
+          for key in Set.difference contract.DefaultKeys defaultSet |> Set.filter (ParamKeys.hasImplicitDefault >> not) do
               yield issue parameterIssueKind.MissingDefault key $"Missing values for required parameters: {key}. Non-query parameters need fixed defaults on the project or an ancestor module."
           for key, count in List.countBy id defaults do
               if count > 1 then yield issue parameterIssueKind.DuplicateDefault key $"Default keys must be unique: {key}."

@@ -144,6 +144,38 @@ public sealed partial class PreparedExecutionTests
     }
 
     [Fact]
+    public void Lifespan_sweep_partitions_checkpoints_and_retires_members_at_the_limit()
+    {
+        var (world, consumer) = SgdWorkspace(resultsSpans: [new() { keyName = "Lifespan", values = ["0", "1", "2"] }]);
+        Completed(Prepare(world, consumer).Execution);
+        var folder = Isolate(Path.Combine(Root, new WorkspaceDocumentIndex(world).FindProject(consumer.Definition.id).RelativeFolder));
+        var parameters = Path.Combine(folder, "runParameters");
+        var items = RunParameterFiles.listWorkItems(parameters, Token);
+        Assert.Equal(3, items.Length);
+        Assert.Equal(3, items.Select(item => RunOutputFiles.temporarySnapshotPath(folder, item)).Distinct().Count());
+        Completed(RunParameterExecution.executeFolder(parameters, null!, null!, Token));
+        foreach (var item in items)
+        {
+            var limit = item.Parameters.TryFind(ParamKeys.lifespanKey).Value;
+            foreach (var generation in new[] { 0, 3 })
+            {
+                var frame = RunOutputFiles.loadSnapshot(folder, item, generation, Token);
+                var members = Assert.Single(frame.Pools).Members;
+                Assert.NotEmpty(members);
+                foreach (var member in members)
+                {
+                    Assert.Equal(limit, member.Lifespan);
+                    if (limit > 0 && generation == 3)
+                    {
+                        Assert.NotNull(member.ParentId);
+                        Assert.InRange(member.Birthday, generation - limit, generation - 1);
+                    }
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void Tracking_sweep_keeps_outputs_separate_and_preserves_population_contents()
     {
         var (world, consumer) = SgdWorkspace(resultsSpans: [new() { keyName = "TrackGenealogy", values = ["true", "false"] }]);
@@ -162,7 +194,7 @@ public sealed partial class PreparedExecutionTests
         {
             var on = SorterPoolSetDto.fromDomain(RunOutputFiles.loadSnapshot(folder, tracked, generation, Token));
             var off = SorterPoolSetDto.fromDomain(RunOutputFiles.loadSnapshot(folder, disabled, generation, Token));
-            Assert.Equal(7, off.Version);
+            Assert.Equal(8, off.Version);
             foreach (var pool in off.Pools) Assert.Null(pool.Genealogy);
             foreach (var pool in on.Pools) Assert.NotNull(pool.Genealogy);
             var normalized = new sorterPoolSetDto(on.Version, on.Generation, on.TestsId,

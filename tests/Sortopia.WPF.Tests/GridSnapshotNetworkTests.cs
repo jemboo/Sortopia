@@ -45,7 +45,7 @@ public sealed partial class ToroidalLatticeTests
         Assert.Contains(evaluations, evaluation => SorterEval.getUnsortedCount(evaluation) == 0);
         Assert.Contains(evaluations, evaluation => SorterEval.getUnsortedCount(evaluation) > 0);
         var pools = Enumerable.Range(0, 4).Select(index => new sorterPool(PoolId(index), prefixed ? 0 : 100,
-            index == 3 ? [] : models.Select((model, number) => new sorterPoolMember(Guid.NewGuid(), model, 0, 17, 0, null, evaluations[number], SorterPoolHistory.empty)).ToArray(), null)).ToArray();
+            index == 3 ? [] : models.Select((model, number) => new sorterPoolMember(Guid.NewGuid(), model, 0, 17, 0, 0, null, evaluations[number], SorterPoolHistory.empty)).ToArray(), null)).ToArray();
         var lattice = SorterPoolLattice.create([2, 2], MapModule.OfSeq(pools.Select((pool, index) => Tuple.Create(pool.Id, latticePoint.create([index % 2, index / 2])))));
         var population = new sorterPoolSet(0, SortableTests.getId(tests), pools, FSharpOption<sorterPoolLattice>.Some(lattice));
         string SaveValue(dataKey key, sortopiaStorageData value)

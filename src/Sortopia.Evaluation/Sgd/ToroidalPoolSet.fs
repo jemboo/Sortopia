@@ -46,7 +46,7 @@ module ToroidalPoolSet =
                                  yield {
                                      Id = GuidUtils.guidFromObjs [box poolId; box (SorterModel.getId model)] |> UMX.tag
                                      Model = model; Evaluation = evaluations[index]; MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>
-                                     Birthday = 0<generation>; ParentId = None; History = SorterPoolHistory.empty } |]
+                                     Birthday = 0<generation>; Lifespan = 0<generation>; ParentId = None; History = SorterPoolHistory.empty } |]
             { Id = poolId; RawCeLength = rawCeLength; Members = members; Genealogy = None })
         let positions = pools |> Array.mapi (fun index pool ->
             pool.Id, latticePoint.create [|UMX.tag (index % int width); UMX.tag (index / int width)|]) |> Map.ofArray

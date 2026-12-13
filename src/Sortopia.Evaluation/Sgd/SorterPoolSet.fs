@@ -30,10 +30,18 @@ type sorterPoolMember = {
     MutationIndex: int<mutationIndex>
     MutationMod: int<mutationMod>
     Birthday: int<generation>
+    /// Number of generations in the population, or zero for unlimited retention.
+    Lifespan: int<generation>
     ParentId: Guid<sorterPoolMemberId> option
     Evaluation: sorterEval
     History: sorterPoolHistory
 }
+with
+    // A child's Birthday records the transition that produced it. Seeds are
+    // already present at generation zero. Subtract before comparing to avoid overflow.
+    member m.HasExpired(generation: int<generation>) =
+        m.Lifespan > 0<generation> &&
+        generation - m.Birthday - (if m.ParentId.IsSome then 1<generation> else 0<generation>) >= m.Lifespan
 
 /// One deterministic birth, without retaining the ancestor's model or evaluation.
 [<Struct>]
@@ -257,6 +265,8 @@ module SorterPoolSet =
             for memberValue in pool.Members do
                 if memberValue.MutationIndex < 0<mutationIndex> || memberValue.Birthday < 0<generation> || memberValue.Birthday > value.Generation then
                     invalidArg "value" "Invalid SGD mutation cursor or birthday."
+                if memberValue.Lifespan < 0<generation> || memberValue.HasExpired value.Generation then
+                    invalidArg "value" "Invalid lifespan or expired SGD pool member."
                 if SorterModel.getChannelCount memberValue.Model <> SorterEval.getChannelCount memberValue.Evaluation then
                     invalidArg "value" "SGD model and evaluation widths differ."
             match pool.Genealogy with

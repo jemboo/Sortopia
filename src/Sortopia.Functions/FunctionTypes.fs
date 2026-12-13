@@ -276,6 +276,7 @@ module FunctionParameters =
         let errors = [
             for key in required do
                 match parameters.TryFind key.Name with
+                | None when ParamKeys.hasImplicitDefault key.Name -> ()
                 | None -> yield $"Missing required parameter '{key.Name}'."
                 | Some binding when binding.ValueType <> key.ValueType ->
                     yield $"Parameter '{key.Name}' must have type {ParameterValue.label key.ValueType}."

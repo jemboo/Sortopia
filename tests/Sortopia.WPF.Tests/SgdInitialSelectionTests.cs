@@ -52,6 +52,11 @@ public sealed class SgdInitialSelectionTests
         Assert.Empty(editor.ResultsParameterDefaultsError);
         parentFraction.Value.Text = "0";
         Assert.Empty(editor.ResultsParameterDefaultsError);
+        var lifespan = Assert.Single(editor.ResultsParameterDefaults, row => row.Key == "Lifespan");
+        Assert.Equal(parameterValueType.Integer, lifespan.Value.ValueType);
+        Assert.Equal("0", lifespan.Value.Text);
+        lifespan.Value.Text = "10";
+        Assert.Empty(lifespan.Error);
         var tracking = Assert.Single(editor.ResultsParameterDefaults, row => row.Key == "TrackGenealogy");
         Assert.Equal(new[] { "True", "False" }, tracking.Value.Choices);
         Assert.Equal("True", tracking.Value.Text);

@@ -72,9 +72,15 @@ let measure mode fixture workItem (generations: int) (workers: int) output =
     let item = RunParameterFiles.loadFile (Path.Combine(fixture, "runParameters", workItem + ".msgpack"))
     let preparationTimer = Stopwatch.StartNew()
     printfn "Loaded parameters for %s" workItem
-    if string item.Results.FunctionName <> "sorter-sgd.toroidal-scan.msuf4.simple" then invalidOp "This benchmark expects an MSUF4 toroidal scan."
     let p = item.Parameters
     let required key = FunctionParameters.required key p
+    let scan =
+        match string item.Results.FunctionName, p.TryFind ParamKeys.toroidalModeKey with
+        | ("sorter-sgd.toroidal.msuf4.simple" | "sorter-sgd.toroidal-scan.msuf4.simple"), Some (toroidalMode.Scan settings) -> settings
+        | "sorter-sgd.toroidal-scan.msuf4.simple", None ->
+            // Frozen benchmark inputs predate the compound ToroidalMode parameter.
+            { DwellTime = required (ParamKey.integer "DwellTime") |> UMX.tag }
+        | _ -> invalidOp "This benchmark expects an MSUF4 toroidal scan."
     let fileStore = SortopiaFileDb(fixture, item.ProjectId)
     let store = fileStore :> ISortopiaDb
     let load kind =
@@ -103,6 +109,7 @@ let measure mode fixture workItem (generations: int) (workers: int) output =
         SortedFractionForSizeCutoff = required ParamKeys.sortedFractionForSizeCutoffKey
         PrioritizeNewMutants = required ParamKeys.prioritizeNewMutantsKey |> UMX.tag
         DistinctSorterHashes = required ParamKeys.distinctSorterHashesKey
+        Lifespan = p.TryFind ParamKeys.lifespanKey |> Option.defaultValue 0 |> UMX.tag
         TrackGenealogy = required ParamKeys.trackGenealogyKey
         SelectionMeasure = required ParamKeys.sorterEvalMeasureKey |> SorterEvalFunctions.fromCompactString }
     let mutator =
@@ -112,7 +119,6 @@ let measure mode fixture workItem (generations: int) (workers: int) output =
             (required ParamKeys.orthoRateKey |> UMX.tag) (required ParamKeys.paraRateKey |> UMX.tag)
             (required ParamKeys.selfSymRateKey |> UMX.tag) (required ParamKeys.mutatorVariantKey |> MutatorVariant.fromString)
         |> sorterModelMutator.Simple
-    let scan = { DwellTime = required ParamKeys.dwellTimeKey |> UMX.tag }
     let boundaries = SgdReporting.samples $"Constant({item.Sgd.Value.SnapshotInterval})" target |> Seq.map UMX.tag<generation> |> Set.ofSeq
     let options = ParallelOptions(MaxDegreeOfParallelism = workers)
     let run settings observe =

@@ -164,11 +164,17 @@ module ParamKeys =
     let startingReplKey = ParamKey.integer "StartingRepl"
     let textReportNameKey = ParamKey.text "TextReportName"
     let trackGenealogyKey = ParamKey.boolean "TrackGenealogy"
+    let lifespanKey = ParamKey.integer "Lifespan"
     let snapshotIntervalKey = ParamKey.integer "SnapshotInterval"
+
+    /// Older runs omit Lifespan. Read them as unlimited without inserting a
+    /// binding, which would change the identity of their saved parameters.
+    let hasImplicitDefault name = name = lifespanKey.Name
 
     /// Metadata comes from the same typed keys used by execution code.
     let all = [
         ParamKey.describe trackGenealogyKey
+        ParamKey.describe lifespanKey
         ParamKey.describe snapshotIntervalKey
         ParamKey.describe sorterSuccessFractionKey
         ParamKey.describe stageWeightsKey

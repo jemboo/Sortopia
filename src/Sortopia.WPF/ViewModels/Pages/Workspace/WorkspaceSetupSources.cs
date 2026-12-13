@@ -27,6 +27,18 @@ public sealed class WorkspaceSetupSourceOverride : WorkspaceOverrideState
 
 public sealed partial class WorkspaceConfigurationViewModel
 {
+    // Browsing snapshots does not change the source. Only an applied pair replaces the two selectors.
+    public bool ShowSetupSourceSettings
+    {
+        get
+        {
+            if (!ShowPoolSnapshotSource) return true;
+            var inputs = EffectiveSetupDataTypes;
+            return !inputs.Any(row => row.dataType.kind == "SorterPoolSet" && row.sourceData is not null)
+                || !inputs.Any(row => row.dataType.kind == "SortableTests" && row.sourceData is not null);
+        }
+    }
+
     public bool ShowSetupSourcePreview => !CanEditDefaults;
     private readonly Dictionary<(string Kind, string Text), WorkspaceSetupSourceOverride> setupSourceOverrides = [];
     private Guid InheritedSetupSource(sortopiaDataTypeDto type) =>
@@ -55,6 +67,7 @@ public sealed partial class WorkspaceConfigurationViewModel
     }
     private void LoadSetupSources(setupSourceConfigDto[]? sources)
     {
+        initialPoolSettings = null;
         foreach (var state in setupSourceOverrides.Values) state.Changed -= NotifyChanged;
         setupSourceOverrides.Clear();
         foreach (var source in sources ?? []) SetupSourceOverride(source.dataType).Load(source.sourceProjectId, source.sourceData);
@@ -67,6 +80,7 @@ public sealed partial class WorkspaceConfigurationViewModel
             sourceData = WorkspaceSetupSourceOverride.CopyData(row.source.SourceData) }).ToArray();
     internal void PrepareSetupSource(string kind, string text)
     {
+        if (!ShowSetupSourceSettings) return;
         var type = new sortopiaDataTypeDto { kind = kind, value = text };
         if (CanEditDefaults && (DeclaredSetup ?? []).Any(row => SameType(row.dataType, type)) && NeedsSource(type))
             SetupSourceOverride(type).IsOverridden = true;

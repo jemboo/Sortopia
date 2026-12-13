@@ -23,8 +23,8 @@ module ToroidalMigration =
                 match members.TryGetValue m.Id with
                 | true, previous when SorterModel.getId previous.Model <> SorterModel.getId m.Model
                                       || previous.MutationIndex <> m.MutationIndex || previous.MutationMod <> m.MutationMod
-                                      || previous.Birthday <> m.Birthday || previous.ParentId <> m.ParentId ->
-                    invalidArg "pools" "Copies of a migrating member must have the same model, birth and mutation cursor."
+                                      || previous.Birthday <> m.Birthday || previous.ParentId <> m.ParentId || previous.Lifespan <> m.Lifespan ->
+                    invalidArg "pools" "Copies of a migrating member must have the same model, birth, lifespan and mutation cursor."
                 | true, _ -> ()
                 | _ -> members.Add(m.Id, m)
 

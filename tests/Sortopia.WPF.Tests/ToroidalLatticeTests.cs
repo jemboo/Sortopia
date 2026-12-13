@@ -335,17 +335,74 @@ public sealed partial class ToroidalLatticeTests : IDisposable
     {
         using var model = new ToroidalLatticeViewModel(Summary(0, 20));
         Assert.True(model.UsesIntegerCycle);
-        Assert.Equal(12, model.LegendSteps.Select(step => step.Color.Fill.Color).Distinct().Count());
-        Assert.Equal(Enumerable.Range(10, 12).Select(value => value.ToString()), model.LegendSteps.Select(step => step.Label));
+        Assert.Equal(new[] { "10", "20", "30" }, model.LegendSteps.Select(step => step.Label));
         foreach (var value in Enumerable.Range(-24, 72))
         {
             Assert.Same(model.ColorFor(value), model.ColorFor(value + 12));
             Assert.NotSame(model.ColorFor(value), model.ColorFor(value + 1));
         }
         Assert.All(model.LegendSteps, step => Assert.Same(model.ColorFor(step.Value), step.Color));
-        var legend = model.LegendSteps;
+        var color = model.ColorFor(30);
         model.SelectedGeneration = 20;
-        Assert.Same(legend, model.LegendSteps);
+        Assert.Equal(new[] { "30", "40", "50" }, model.LegendSteps.Select(step => step.Label));
+        Assert.Same(color, model.LegendSteps[0].Color);
+    }
+
+    [Fact]
+    public void Integer_legend_tracks_sparse_generations_during_playback_seek_and_backfill() => Sta(() =>
+    {
+        var summary = Summary(0, 500, 5000);
+        int[] values = [61, 67, 73, 61, 63, 87, 49, 49, 49];
+        for (var i = 0; i < values.Length; i++) summary.Rows[i].MinimumCeLength = values[i];
+        using var model = new ToroidalLatticeViewModel(summary);
+        void Check(params int[] expected)
+        {
+            Assert.Equal(expected.Select(value => value.ToString()), model.LegendSteps.Select(step => step.Label));
+            Assert.Equal(expected.First().ToString(), model.LegendMinimumLabel);
+            Assert.Equal(expected.Last().ToString(), model.LegendMaximumLabel);
+            Assert.All(model.Cells.Where(cell => cell.Value.HasValue), cell =>
+                Assert.Contains(model.LegendSteps, step => step.Value == cell.Value && step.Color == model.ColorFor(step.Value)));
+        }
+        Assert.Equal(49, model.Minimum);
+        Assert.Equal(87, model.Maximum);
+        Check(61, 67, 73);
+        Assert.Same(model.LegendSteps[0].Color, model.LegendSteps[2].Color);
+        model.PlayPauseCommand.Execute(null);
+        model.AdvanceFrame();
+        Check(61, 63, 87);
+        model.SelectedGeneration = 5000;
+        Check(49);
+        model.SelectedGeneration = 0;
+        summary.Rows[2].MemberCount = 0;
+        summary.Rows[2].SuccessfulCount = 0;
+        summary.Rows[2].SuccessFraction = 0;
+        model.UpdateSummary(summary);
+        Check(61, 67);
+        model.SelectedMetric = model.Metrics[2];
+        Check(5, 10);
+    });
+
+    [Fact]
+    public void Wide_integer_frames_group_repeated_colors_and_keep_every_value_in_the_tooltip()
+    {
+        var lattice = SorterPoolLattice.create([12, 4], MapModule.OfSeq(Enumerable.Range(0, 48)
+            .Select(index => Tuple.Create(PoolId(index), latticePoint.create([index % 12, index / 12])))));
+        var rows = Enumerable.Range(0, 48).Select(index =>
+        {
+            var row = Row(0, index);
+            row.MinimumScore = index - 12;
+            return row;
+        }).ToArray();
+        using var model = new ToroidalLatticeViewModel(new(TestsId, rows, FSharpOption<sorterPoolLattice>.Some(lattice)));
+        model.SelectedMetric = model.Metrics[4];
+        Assert.Equal(12, model.LegendSteps.Count);
+        foreach (var cell in model.Cells)
+        {
+            var value = cell.Value!.Value;
+            var step = Assert.Single(model.LegendSteps, step => step.Color == model.ColorFor(value));
+            Assert.Contains(value.ToString("0"), step.Description.Split(", "));
+        }
+        Assert.Equal("-12\n…\n24", model.LegendSteps[0].Label);
     }
 
     [Fact]
@@ -460,7 +517,7 @@ public sealed partial class ToroidalLatticeTests : IDisposable
                 var generation = (ComboBox)view.FindName("GenerationSelector"); generation.SelectedItem = 5; Layout(); Assert.Equal(5, model.SelectedGeneration);
                 var scale = (ComboBox)view.FindName("ColorScaleSelector"); Assert.Equal(3, scale.Items.Count);
                 var legend = (ItemsControl)view.FindName("ColorLegendSteps");
-                Assert.Equal(12, legend.Items.Count);
+                Assert.Equal(3, legend.Items.Count);
                 scale.SelectedItem = "Selected generation"; Layout(); Assert.Equal("Selected generation", model.SelectedColorScale);
                 Assert.Same(model.LegendSteps, legend.ItemsSource);
                 Assert.Equal(17, model.Minimum); Assert.Equal(37, model.Maximum);

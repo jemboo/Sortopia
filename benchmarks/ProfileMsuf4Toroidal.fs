@@ -36,7 +36,7 @@ let settings: standardSgdSettings = {
     ParentSorterFraction = 1.; ChildrenPerParent = 1<sorterCount>; InitialSorterSelection = InitialSorterSelection.defaultValue
     Generations = 6<generation>; MutationMod = 1<mutationMod>; AdjustCeLengthFrequency = 2<adjustCeLengthFrequency>
     SortedFractionForSizeCutoff = 0.99; PrioritizeNewMutants = UMX.tag true; DistinctSorterHashes = distinctSorterHashes.Global
-    TrackGenealogy = true
+    Lifespan = 0<generation>; TrackGenealogy = true
     SelectionMeasure = SorterEvalFunctions.fromCompactString "CeSt(stW=1.1000000000000001, fUnsorted=true, fRefl=false, stcXW=0)" }
 let options = ParallelOptions(MaxDegreeOfParallelism = 8)
 let scan = { DwellTime = 2<generation> }

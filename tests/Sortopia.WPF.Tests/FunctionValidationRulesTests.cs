@@ -43,6 +43,7 @@ public sealed class FunctionValidationRulesTests
     [InlineData("SorterPoolCount", "0")]
     [InlineData("InitialSorterModelCount", "0")]
     [InlineData("ParentSorterFraction", "-1")]
+    [InlineData("Lifespan", "-1")]
     [InlineData("ParentSorterFraction", "1.01")]
     [InlineData("ParentSorterFraction", "NaN")]
     [InlineData("ParentSorterFraction", "Infinity")]

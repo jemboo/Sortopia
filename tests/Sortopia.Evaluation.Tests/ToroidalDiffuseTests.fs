@@ -38,7 +38,7 @@ module ToroidalDiffuseTests =
             let memberValue: sorterPoolMember = {
                 Id = UMX.tag (guid $"diffuse-member-{index}"); Model = model
                 Evaluation = (StandardSgd.evaluateModels options tests 5<ceIndex> [|model|])[0]
-                Birthday = 0<generation>; MutationIndex = 7<mutationIndex>; MutationMod = 0<mutationMod>; ParentId = None; History = SorterPoolHistory.empty }
+                Birthday = 0<generation>; Lifespan = 0<generation>; MutationIndex = 7<mutationIndex>; MutationMod = 0<mutationMod>; ParentId = None; History = SorterPoolHistory.empty }
             { Id = UMX.tag (guid $"diffuse-pool-{index}"); RawCeLength = 5<ceIndex>; Members = [|memberValue|]; Genealogy = None })
         let positions = Array.map2 (fun (pool: sorterPool) point -> pool.Id, latticePoint.create point) pools coordinates |> Map.ofArray
         { Generation = 0<generation>; TestsId = SortableTests.getId tests; Pools = pools; Lattice = None }
@@ -48,7 +48,7 @@ module ToroidalDiffuseTests =
         InitialSorterModelCount = UMX.tag source.Pools.Length
         InitialSorterSelection = InitialSorterSelection.defaultValue; ParentSorterFraction = 0.0; ChildrenPerParent = 1<sorterCount>
         Generations = generations; MutationMod = 0<mutationMod>; AdjustCeLengthFrequency = 1000<adjustCeLengthFrequency>; SortedFractionForSizeCutoff = 1.0
-        PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = distinctSorterHashes.None; TrackGenealogy = track
+        PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = distinctSorterHashes.None; Lifespan = 0<generation>; TrackGenealogy = track
         SelectionMeasure = sorterEvalMeasure.UnsortedCount (unsortedCountMeasure.create false) }
     let private diffusion = { RngType = rngType.Smx; GridDiffusionSeed = 123<gridDiffusionSeed> }
     let private run diffuse configuration source =

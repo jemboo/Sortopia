@@ -113,7 +113,7 @@ The F# pool APIs carry UMX tags through evolution, genealogy and reporting:
 
 | Values | Measure |
 | --- | --- |
-| Generation, birthday, genealogy base generation, migration interval | `generation` |
+| Generation, birthday, lifespan, genealogy base generation, migration interval | `generation` |
 | Mutation cursor and birth mutation index | `mutationIndex` |
 | Mutation mod | `mutationMod` |
 | Pool `RawCeLength` (the legacy inclusive last-CE cutoff) | `ceIndex` |
@@ -320,8 +320,8 @@ event logging has been removed. Genealogy still tracks surviving members across
 pools. With `DistinctSorterHashes=Global`, survivor uniqueness now spans the grid,
 as described below.
 
-Snapshot **version 7** stores generation, test identity, pools, and optional
-toroidal lattice. Versions 2, 3, 5, 6, and unmapped version-4 snapshots remain
+Snapshot **version 8** stores generation, test identity, pools, member lifespans
+and optional toroidal lattice. Versions 2, 3, 5, 6, 7 and unmapped version-4 snapshots remain
 readable; the obsolete extra field in version 6 is discarded when reading and
 omitted when re-encoding. Existing files are not rewritten during inspection.
 
@@ -333,14 +333,16 @@ sampled-generation keys. Select a saved generation or use previous/next,
 play/pause, and speed controls to traverse the saved sequence. **Color mapping**
 defaults to **12-step cycle**, a spectral palette from red through violet, with
 magenta closing the cycle back to red. Whole-number statistics repeat every twelve units
-(for example, 42 and 54 share a color), including negative scores. The legend
-shows one cycle in a single row starting at the minimum, with actual numbers below
-the swatches. Fractional labels use two decimal places.
-When any value is fractional, the loaded range is divided into twelve equal-width
-bands instead. Each label gives its band's starting value; hover for the full
-interval. **All generations (fixed)** and **Selected generation** also divide
-their respective ranges into twelve bands; the latter updates on every playback
-frame. Constant ranges show one labeled swatch. Switching mappings preserves
+(for example, 42 and 54 share a color), including negative scores. The integer
+legend follows the displayed generation while each value keeps its color across
+generations. For more than twelve distinct values, the legend groups them by color.
+Hover over a swatch for the full list. Fractional labels use two decimal places.
+For fractional values, the cycle spans the loaded minimum to the lower median
+of all nonempty pool samples. If both endpoints match, the next distinct value
+ends the cycle. The twelve labels mark the starts of equal-width bands. Hover
+for the full interval. **All generations (fixed)** and **Selected generation**
+divide their respective ranges into twelve bands. The latter updates on every
+playback frame. Constant ranges show one labeled swatch. Switching mappings preserves
 the selected generation and playback state.
 
 Older summaries remain readable. When their exact source pool set is available,
@@ -453,6 +455,21 @@ Library entry points are `StandardSgd.runObservedDiffusingPoolsWithSnapshots` an
 `StandardSgd.resumeObservedDiffusingWithSnapshots`. They accept
 `toroidalDiffuseSettings` containing `RngType: rngType` and
 `GridDiffusionSeed: int<gridDiffusionSeed>` before the usual arguments.
+
+## Member lifespan
+
+`standardSgdSettings.Lifespan` sets the `int<generation>` limit for every seed
+and newborn in a run. Zero means unlimited and negative values are invalid.
+A seed starts at generation zero. A child created during transition g first
+appears in generation g + 1, consistent with **Born** in the snapshot viewer.
+
+Members can breed on their last turn. Before ranking the next generation's
+parent candidates, the pool drops residents whose age would reach the limit.
+This frees their slots before cutoff adjustment and duplicate filtering. A
+lifespan of 1 allows only children to carry the population forward. Migration
+preserves each copy's birth and lifespan. A branch starts its members at age
+zero with the new run's limit. Resuming a checkpoint preserves ages and
+requires the same limit. Earlier snapshots have unlimited lifespans.
 
 ## Distinct sorter hash scopes
 

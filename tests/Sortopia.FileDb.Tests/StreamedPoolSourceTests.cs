@@ -348,7 +348,7 @@ public sealed partial class PreparedExecutionTests
         var target = PoolDestination(source.Key.Reference);
         var dto = SorterPoolSetDto.fromDomain(pools);
         var last = dto.Pools[^1].Members[^1];
-        dto.Pools[^1].Members[^1] = new(last.Id, last.Model, -1, last.MutationMod, last.Birthday, last.ParentId, last.Evaluation);
+        dto.Pools[^1].Members[^1] = new(last.Id, last.Model, -1, last.MutationMod, last.Birthday, last.ParentId, last.Evaluation, last.Lifespan);
         var raw = MessagePackSetup.serialize(dto);
         var chunks = raw.Chunk(37).Select(chunk => MessagePackSerializer.Serialize(chunk, DataCodec.chunkOptions, Token)).ToArray();
         var payload = storedPayload.NewChunked(chunks);

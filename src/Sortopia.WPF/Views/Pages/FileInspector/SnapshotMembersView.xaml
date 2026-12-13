@@ -54,6 +54,7 @@
        <DataGridTextColumn Header="Pool" Binding="{Binding PoolNumber}" Width="55" />
        <DataGridTextColumn Header="Member" Binding="{Binding ShortId}" Width="90" />
        <DataGridTextColumn Header="Born" Binding="{Binding Born}" Width="60" />
+       <DataGridTextColumn Header="Lifespan" Binding="{Binding Lifespan}" Width="82" />
        <DataGridTextColumn Header="CEs" Binding="{Binding CeCount}" Width="60" />
        <DataGridTextColumn Header="Stages" Binding="{Binding StageCount}" Width="65" />
        <DataGridTextColumn Header="Unsorted" Binding="{Binding UnsortedCount}" Width="75" />

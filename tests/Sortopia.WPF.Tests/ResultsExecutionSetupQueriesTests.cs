@@ -46,7 +46,7 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
                 ["SorterPoolCount"] = "1", ["SorterCountPerPool"] = "1", ["ParentSorterFraction"] = retainParents ? "1" : "0",
                 ["InitialSorterModelCount"] = "1",
                 ["InitialSorterSelection"] = "Random(rng=SplitMix64, seed=0)",
-                ["TrackGenealogy"] = "true",
+                ["TrackGenealogy"] = "true", ["Lifespan"] = "0",
                 ["SorterChildCount"] = "1", ["MutationMod"] = "0", ["AdjustCeLengthFrequency"] = "2", ["SortedFractionForSizeCutoff"] = "0.99",
                 ["PrioritizeNewMutants"] = "true", ["DistinctSorterHashes"] = "Local", ["RngType"] = "LCG", ["MutatorVariantKey"] = "V2",
                 ["SorterEvalMeasure"] = Sortopia.Evaluation.SorterEvalMeasure.toCompactString(Sortopia.Evaluation.SorterEvalMeasure.stageBiasedFilterUnsorted),

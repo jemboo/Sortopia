@@ -48,7 +48,7 @@ module SorterPoolGenealogyTests =
         PoolCount = 2<sorterPoolCount>; SortersPerPool = 3<sorterCount>; InitialSorterModelCount = 2 * 3<sorterCount>; ParentSorterFraction = 0.0; ChildrenPerParent = 3<sorterCount>
         Generations = 6<generation>; MutationMod = 17<mutationMod>; InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 42))
         AdjustCeLengthFrequency = 2<adjustCeLengthFrequency>; SortedFractionForSizeCutoff = 1.0; PrioritizeNewMutants = UMX.tag true; DistinctSorterHashes = distinctSorterHashes.None
-        SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount; TrackGenealogy = true }
+        SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount; Lifespan = 0<generation>; TrackGenealogy = true }
     let private fixture kind activation (rate: float) =
         let width = if kind = "Msuf6" then 12 else 8
         let channels = UMX.tag<channelCount> width

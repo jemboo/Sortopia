@@ -92,7 +92,10 @@ SGD continues to use replay version 1 and its original per-pool anchors. The fla
 birth table and DTO field layout are unchanged.
 
 The genealogy DTO keys introduced in snapshot version 3 remain unchanged in
-version 7, which includes an optional [toroidal pool lattice](evaluation.md#optional-pool-lattice).
+version 8, which includes an optional [toroidal pool lattice](evaluation.md#optional-pool-lattice).
+Member records store their [lifespan](evaluation.md#member-lifespan). Nonzero
+limits participate in the genealogy fingerprint. Unlimited members preserve
+the fingerprints of earlier snapshots.
 Removing delivered-copy logs does not change genealogy replay. Saving validates and
 flattens the reachable histories into the same sorted roots and deduplicated,
 parent-before-child birth table. IDs are regenerated from the root, original

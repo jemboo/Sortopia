@@ -18,6 +18,7 @@ type standardSgdSettings = {
     SortersPerPool: int<sorterCount>
     InitialSorterModelCount: int<sorterCount>
     ParentSorterFraction: float
+    Lifespan: int<generation>
     ChildrenPerParent: int<sorterCount>
     InitialSorterSelection: initialSorterSelection
     Generations: int<generation>
@@ -47,6 +48,8 @@ module StandardSgd =
     type private evolutionMode = Independent | Migrating of toroidalMigrationSettings | Scanning of toroidalScanSettings | Diffusing of toroidalDiffuseSettings
 
     let private validatePopulationSettings allowEmptyPools settings =
+        if settings.Lifespan < 0<generation> then
+            invalidArg "settings" "Lifespan must be nonnegative. Zero means unlimited."
         if isNull (box settings.DistinctSorterHashes) then invalidArg "settings" "DistinctSorterHashes must be Local, Global, or None."
         if settings.PoolCount < 1<sorterPoolCount> || settings.SortersPerPool < 1<sorterCount> || settings.ChildrenPerParent < 1<sorterCount> then
             invalidArg "settings" "Pool count, sorters per pool, and children per parent must be positive."
@@ -322,7 +325,8 @@ module StandardSgd =
                 count > int settings.InitialSorterModelCount
                 || (settings.DistinctSorterHashes = distinctSorterHashes.None && count <> int settings.InitialSorterModelCount)))
            || snapshot.Pools |> Array.exists (fun pool -> pool.Members.Length > int settings.SortersPerPool
-                                                         || pool.Members |> Array.exists (fun memberValue -> memberValue.MutationMod <> settings.MutationMod)) then
+                                                         || pool.Members |> Array.exists (fun memberValue ->
+                                                             memberValue.MutationMod <> settings.MutationMod || memberValue.Lifespan <> settings.Lifespan)) then
             invalidArg "snapshot" "The checkpoint does not match this run's target, tests or pool settings."
         for pool in snapshot.Pools do
             if pool.Members |> Array.exists (fun memberValue ->
@@ -428,13 +432,18 @@ module StandardSgd =
                         childMembers[childIndex] <- {
                             Id = SorterPoolGenealogy.makeMemberId parent.Id cursor (SorterModelMutator.getId mutator)
                             Model = childModels[index]; MutationIndex = 0<mutationIndex>; MutationMod = parent.MutationMod; Birthday = generation
-                            ParentId = Some parent.Id; Evaluation = evaluations[index]; History = SorterPoolHistory.empty }
+                            Lifespan = settings.Lifespan; ParentId = Some parent.Id; Evaluation = evaluations[index]; History = SorterPoolHistory.empty }
                 // Base the limit on pool capacity, including when the population is smaller.
                 let parentCandidateCount = int (Math.Floor(settings.ParentSorterFraction * float settings.SortersPerPool))
                 // Residents compete with incoming children. Every resident also
                 // breeds toward the chosen neighbor, so advance its cursor even when its children
                 // compete elsewhere. Child evaluations use the receiving cutoff.
-                let parentCandidates = pool.Members |> bestMembers parentCandidateCount settings
+                // All residents breed, including on their final turn. Expired
+                // residents cannot take a parent slot or displace a younger duplicate.
+                let residents =
+                    if settings.Lifespan = 0<generation> || parentCandidateCount = 0 then pool.Members
+                    else pool.Members |> Array.filter (fun m -> not (m.HasExpired(generation + 1<generation>)))
+                let parentCandidates = residents |> bestMembers parentCandidateCount settings
                                             (fun m -> { m with MutationIndex = m.MutationIndex + UMX.tag (int settings.ChildrenPerParent) })
                 let parentCandidates =
                     if adjust then
@@ -543,7 +552,8 @@ module StandardSgd =
                 | initialSorterSelection.InOrder -> identity [box "Sortopia.StandardSgd/ordered-pool/v1"; box initial.SourceId; box initial.TestsId; box initial.Configuration; box poolIndex] |> UMX.tag
             let members = seeds |> Array.map (fun (model, evaluation) -> {
                 Id = identity [box poolId; box (SorterModel.getId model)] |> UMX.tag<sorterPoolMemberId>
-                Model = model; MutationIndex = 0<mutationIndex>; MutationMod = settings.MutationMod; Birthday = 0<generation>; ParentId = None; Evaluation = evaluation; History = SorterPoolHistory.empty })
+                Model = model; MutationIndex = 0<mutationIndex>; MutationMod = settings.MutationMod; Birthday = 0<generation>
+                Lifespan = settings.Lifespan; ParentId = None; Evaluation = evaluation; History = SorterPoolHistory.empty })
             { Id = poolId; RawCeLength = initial.RawCeLength; Members = members; Genealogy = None })
         let pools =
             pools |> distinctSeeds options.CancellationToken settings
@@ -565,7 +575,8 @@ module StandardSgd =
         let pools = source.Pools |> Array.map (fun pool ->
             if pool.Members.Length > int settings.SortersPerPool then invalidArg "SorterCountPerPool" "Capacity must accommodate every member of each selected source pool."
             let members = pool.Members |> Array.map (fun memberValue ->
-                { memberValue with Birthday = 0<generation>; ParentId = None; History = SorterPoolHistory.empty; MutationMod = settings.MutationMod })
+                { memberValue with Birthday = 0<generation>; Lifespan = settings.Lifespan; ParentId = None
+                                   History = SorterPoolHistory.empty; MutationMod = settings.MutationMod })
             { pool with Members = members; Genealogy = None })
         let pools = distinctSeeds options.CancellationToken settings pools
         let settings = { settings with InitialSorterModelCount = pools |> Array.sumBy (fun pool -> pool.Members.Length) |> UMX.tag }

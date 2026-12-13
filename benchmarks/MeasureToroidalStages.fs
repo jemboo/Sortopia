@@ -49,9 +49,15 @@ let measure mode family fixture workItem (generations: int) (workers: int) outpu
     let item = RunParameterFiles.loadFile (Path.Combine(fixture, "runParameters", workItem + ".msgpack"))
     let preparationTimer = Stopwatch.StartNew()
     printfn "Loaded parameters for %s" workItem
-    if string item.Results.FunctionName <> "sorter-sgd.toroidal-scan.msuf4.simple" then invalidOp "This benchmark expects an MSUF4 toroidal scan."
     let p = item.Parameters
     let required key = FunctionParameters.required key p
+    let scan =
+        match string item.Results.FunctionName, p.TryFind ParamKeys.toroidalModeKey with
+        | ("sorter-sgd.toroidal.msuf4.simple" | "sorter-sgd.toroidal-scan.msuf4.simple"), Some (toroidalMode.Scan settings) -> settings
+        | "sorter-sgd.toroidal-scan.msuf4.simple", None ->
+            // Frozen benchmark inputs predate the compound ToroidalMode parameter.
+            { DwellTime = required (ParamKey.integer "DwellTime") |> UMX.tag }
+        | _ -> invalidOp "This benchmark expects an MSUF4 toroidal scan."
     let fileStore = SortopiaFileDb(fixture, item.ProjectId)
     let store = fileStore :> ISortopiaDb
     let load kind =
@@ -95,6 +101,7 @@ let measure mode family fixture workItem (generations: int) (workers: int) outpu
             | "True" -> distinctSorterHashes.Global
             | "False" -> distinctSorterHashes.None
             | value -> DistinctSorterHashes.fromString value
+        Lifespan = p.TryFind ParamKeys.lifespanKey |> Option.defaultValue 0 |> UMX.tag
         TrackGenealogy = required ParamKeys.trackGenealogyKey
         SelectionMeasure = required ParamKeys.sorterEvalMeasureKey |> SorterEvalFunctions.fromCompactString }
     let mutator =
@@ -104,7 +111,6 @@ let measure mode family fixture workItem (generations: int) (workers: int) outpu
             (required ParamKeys.orthoRateKey |> UMX.tag) (required ParamKeys.paraRateKey |> UMX.tag)
             (required ParamKeys.selfSymRateKey |> UMX.tag) (required ParamKeys.mutatorVariantKey |> MutatorVariant.fromString)
         |> sorterModelMutator.Simple
-    let scan = { DwellTime = required ParamKeys.dwellTimeKey |> UMX.tag }
     let boundaries = Set.ofList [permanentGeneration; UMX.tag target]
     let migration = { Interval = 5<generation>; Count = 1<sorterCount> }
     let diffuse = { RngType = required ParamKeys.rngTypeKey |> RngType.fromString; GridDiffusionSeed = 42<gridDiffusionSeed> }

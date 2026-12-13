@@ -20,7 +20,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
 {
     private PoolSummaryFrames summary;
     private Dictionary<(int, int), LatticePoolCell> positions = [];
-    private LatticeMetric selectedMetric;
+    private int selectedMetricIndex;
     private string selectedColorScale;
     private int selectedFrameIndex;
     private Guid? selectedPool;
@@ -36,7 +36,6 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     private ToroidalLatticeViewModel(PoolSummaryFrames summary)
     {
         this.summary = summary;
-        selectedMetric = Metrics[0];
         selectedColorScale = ColorScales[0];
         PreviousCommand = new RelayCommand(() => SelectedFrameIndex--, () => !disposed && SelectedFrameIndex > 0);
         NextCommand = new RelayCommand(() => SelectedFrameIndex++, () => !disposed && SelectedFrameIndex < LastFrameIndex);
@@ -64,7 +63,8 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public double Maximum { get; private set; }
     public string MinimumLabel => Minimum.ToString(legendFormat, CultureInfo.CurrentCulture);
     public string MaximumLabel => Maximum.ToString(legendFormat, CultureInfo.CurrentCulture);
-    public string LegendMaximumLabel => legendMaximum.ToString(legendFormat, CultureInfo.CurrentCulture);
+    public string LegendMinimumLabel => UsesIntegerCycle ? FrameRange.Minimum.ToString("0", CultureInfo.CurrentCulture) : MinimumLabel;
+    public string LegendMaximumLabel => (UsesIntegerCycle ? FrameRange.Maximum : legendMaximum).ToString(legendFormat, CultureInfo.CurrentCulture);
     public string LegendRangeTitle => UsesFractionalCycle ? "Cycle range: " : "Value range: ";
     public bool UsesCyclicColors => SelectedColorScale == ColorScales[0];
     public bool IsPlaying => isPlaying;
@@ -79,8 +79,13 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
 
     public LatticeMetric SelectedMetric
     {
-        get => selectedMetric;
-        set { if (!disposed && !updating && Metrics.Contains(value) && SetProperty(ref selectedMetric, value)) { Pause(); UpdateScale(); RebuildCells(); } }
+        get => Metrics[selectedMetricIndex];
+        set
+        {
+            if (disposed || updating) return;
+            var index = Metrics.ToList().IndexOf(value);
+            if (index >= 0 && SetProperty(ref selectedMetricIndex, index)) { Pause(); UpdateScale(); RebuildCells(); }
+        }
     }
     public string SelectedColorScale
     {
@@ -137,29 +142,59 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         }
         finally { updating = false; }
     }
+    private PoolMetricRange FrameRange => summary.Frames[SelectedFrameIndex].Ranges[selectedMetricIndex];
+
     private void UpdateScale()
     {
-        var metricIndex = Metrics.ToList().IndexOf(SelectedMetric);
-        var range = (ScalePerGeneration ? summary.Frames[SelectedFrameIndex].Ranges : summary.Ranges)[metricIndex];
+        var range = ScalePerGeneration ? FrameRange : summary.Ranges[selectedMetricIndex];
         Minimum = range.Minimum;
         Maximum = range.Maximum;
         // Unit steps must be representable; very large scores use range bands.
         UsesIntegerCycle = UsesCyclicColors && range.HasValues && range.Integer;
         UsesFractionalCycle = UsesCyclicColors && range.HasValues && !range.WholeNumbers;
         legendMaximum = UsesFractionalCycle ? range.CycleMaximum : Maximum;
+        if (UsesIntegerCycle)
+        {
+            legendFormat = "0";
+            LegendSteps = IntegerLegend(FrameRange);
+        }
+        else
+        {
+            UpdateBandLegend(range);
+        }
+        foreach (var name in new[] { nameof(Minimum), nameof(Maximum), nameof(MinimumLabel), nameof(MaximumLabel), nameof(LegendMinimumLabel), nameof(LegendMaximumLabel),
+            nameof(LegendRangeTitle), nameof(UsesCyclicColors), nameof(UsesIntegerCycle), nameof(UsesFractionalCycle), nameof(LegendSteps) }) OnPropertyChanged(name);
+    }
+
+    private LatticeLegendStep[] IntegerLegend(PoolMetricRange frame)
+    {
+        // Colors are absolute across playback. Only the labels follow the values present in the frame.
+        var values = frame.DistinctValues.ToArray();
+        static string Format(double value) => value.ToString("0", CultureInfo.CurrentCulture);
+        if (values.Length <= LatticePalette.Count)
+            return values.Select(value => new LatticeLegendStep(value, Format(value), Format(value), ColorFor(value))).ToArray();
+
+        // Bound the number of swatches even for a wide or sparse score distribution.
+        return values.GroupBy(LatticePalette.IntegerIndex).Select(group =>
+        {
+            var labels = group.Select(Format).ToArray();
+            var label = labels.Length <= 3 ? string.Join("\n", labels) : $"{labels[0]}\n…\n{labels[^1]}";
+            return new LatticeLegendStep(group.First(), label, string.Join(", ", labels), ColorFor(group.First()));
+        }).ToArray();
+    }
+
+    private void UpdateBandLegend(PoolMetricRange range)
+    {
         bandEdges = Enumerable.Range(0, LatticePalette.Count + 1).Select(index => RangeValue(index / (double)LatticePalette.Count)).ToArray();
         double[] labels = !range.HasValues ? [] : Minimum == legendMaximum ? [Minimum]
-            : Enumerable.Range(0, LatticePalette.Count).Select(index => UsesIntegerCycle ? Minimum + index : bandEdges[index]).ToArray();
+            : bandEdges[..^1];
         legendFormat = SelectedMetric.LegendFormat
             ?? (!range.WholeNumbers || labels.Any(value => value != Math.Truncate(value)) ? "F2" : "0");
         LegendSteps = labels.Select((value, index) => new LatticeLegendStep(value,
             value.ToString(legendFormat, CultureInfo.CurrentCulture), Minimum == legendMaximum ? value.ToString("G17", CultureInfo.CurrentCulture)
-                : UsesIntegerCycle ? $"{value:G17}, {value + LatticePalette.Count:G17}, … (repeats every 12 integers)"
                 : UsesFractionalCycle ? $"{value:G17} ≤ value < {bandEdges[index + 1]:G17} (repeats over the cycle {Minimum:G17}–{legendMaximum:G17})"
                 : $"{value:G17} ≤ value {(index == LatticePalette.Count - 1 ? "≤" : "<")} {bandEdges[index + 1]:G17}",
             ColorFor(value))).ToArray();
-        foreach (var name in new[] { nameof(Minimum), nameof(Maximum), nameof(MinimumLabel), nameof(MaximumLabel), nameof(LegendMaximumLabel),
-            nameof(LegendRangeTitle), nameof(UsesCyclicColors), nameof(UsesIntegerCycle), nameof(UsesFractionalCycle), nameof(LegendSteps) }) OnPropertyChanged(name);
     }
     private double RangeValue(double fraction)
     {
@@ -213,7 +248,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     private void SetFrame(int index)
     {
         selectedFrameIndex = index;
-        if (ScalePerGeneration) UpdateScale();
+        if (ScalePerGeneration || UsesIntegerCycle) UpdateScale();
         RebuildCells(); NotifyFrame();
     }
     internal void SelectPool(Guid? id)

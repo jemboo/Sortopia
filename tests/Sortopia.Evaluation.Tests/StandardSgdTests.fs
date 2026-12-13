@@ -40,12 +40,66 @@ module StandardSgdTests =
         PoolCount = 1<sorterPoolCount>; SortersPerPool = 4<sorterCount>; InitialSorterModelCount = 1 * 4<sorterCount>; ParentSorterFraction = 1.0; ChildrenPerParent = 1<sorterCount>
         Generations = 3<generation>; MutationMod = 0<mutationMod>; AdjustCeLengthFrequency = 2<adjustCeLengthFrequency>; SortedFractionForSizeCutoff = 0.99
         InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 0))
-        PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = distinctSorterHashes.None; TrackGenealogy = true
+        PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = distinctSorterHashes.None; Lifespan = 0<generation>; TrackGenealogy = true
         SelectionMeasure = SorterEvalMeasure.stageBiasedFilterUnsorted }
     let private mutator =
         SimpleSorterModelMutator.getMsceModelMutator (RngFactory.create rngType.Lcg) (UMX.tag true)
             (UMX.tag 0.0) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.Simple
     let private run settings models tests = StandardSgd.run (ParallelOptions(MaxDegreeOfParallelism = 1)) settings mutator models tests
+
+    [<Theory>]
+    [<InlineData(0)>]
+    [<InlineData(1)>]
+    [<InlineData(2)>]
+    [<InlineData(3)>]
+    let ``lifespan counts complete breeding turns for seeds and children and survives resume`` (limit: int) =
+        // Equal scores favor residents until their last breeding turn.
+        let configuration = { settings with Lifespan = UMX.tag limit; Generations = 6<generation> }
+        let options = ParallelOptions(MaxDegreeOfParallelism = 1)
+        let tests = inputs prefix
+        let frames = ResizeArray<sorterPoolSet>()
+        let result = StandardSgd.runObserved frames.Add options configuration mutator (models prefix suffix) tests
+        for generation = 0 to 6 do
+            let members = frames[generation].Pools[0].Members
+            Assert.Equal(4, members.Length)
+            let born = if limit = 0 then 0 else generation / limit * limit
+            for m in members do
+                Assert.Equal(limit, int m.Lifespan)
+                Assert.Equal(born, if m.ParentId.IsNone then 0 else int m.Birthday + 1)
+                if born > 0 then
+                    Assert.True(frames[born-1].Pools[0].Members |> Array.exists (fun parent -> parent.Id = m.ParentId.Value))
+        let checkpoint =
+            frames[3] |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize
+            |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain
+        Assert.Equal(result, StandardSgd.resumeObserved ignore options configuration mutator checkpoint tests)
+        Assert.Throws<ArgumentException>(fun () ->
+            StandardSgd.resumeObserved ignore options { configuration with Lifespan = configuration.Lifespan + 1<generation> } mutator checkpoint tests |> ignore) |> ignore
+
+    [<Fact>]
+    let ``version seven members with no lifespan field still resume without a limit`` () =
+        let source, tests = models prefix suffix, inputs prefix
+        let checkpoint = run { settings with Generations = 1<generation> } source tests
+        let dto = SorterPoolSetDto.fromDomain checkpoint
+        // The old wire representation was a seven-element MessagePack array.
+        let legacy (m: sorterPoolMemberDto) =
+            (m.Id, m.Model, m.MutationIndex, m.MutationMod, m.Birthday, m.ParentId, m.Evaluation)
+            |> MessagePackSetup.serialize |> MessagePackSetup.deserialize<sorterPoolMemberDto>
+        let restored =
+            { dto with Version = 7; Pools = dto.Pools |> Array.map (fun pool -> { pool with Members = Array.map legacy pool.Members }) }
+            |> SorterPoolSetDto.toDomain
+        Assert.Equal(checkpoint, restored)
+        let resumed = StandardSgd.resumeObserved ignore (ParallelOptions()) settings mutator restored tests
+        Assert.Equal(run settings source tests, resumed)
+
+    [<Fact>]
+    let ``negative lifespan is invalid and age limits precede duplicate filtering`` () =
+        Assert.Throws<ArgumentException>(fun () -> StandardSgd.validateSettings { settings with Lifespan = -1<generation> }) |> ignore
+        for scope in [distinctSorterHashes.Local; distinctSorterHashes.Global] do
+            let configuration = { settings with Lifespan = 1<generation>; DistinctSorterHashes = scope }
+            let result = run configuration (models prefix suffix) (inputs prefix)
+            let survivor = Assert.Single result.Pools[0].Members
+            Assert.True(survivor.ParentId.IsSome)
+            Assert.Equal(result.Generation - 1<generation>, survivor.Birthday)
 
     [<Fact>]
     let ``selection matches oldest and score ordering across recovery ties and hash scopes`` () =
@@ -74,7 +128,7 @@ module StandardSgdTests =
                             |> simpleSorterModel.Msce |> sorterModel.Simple
                 { Id = UMX.tag (guid $"ordering-member-{index}"); Model = model
                   Evaluation = (StandardSgd.evaluateModels (ParallelOptions(MaxDegreeOfParallelism = 1)) allTests 20<ceIndex> [|model|])[0]
-                  Birthday = 0<generation>; MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>
+                  Birthday = 0<generation>; Lifespan = 0<generation>; MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>
                   ParentId = None; History = SorterPoolHistory.empty })
         let random = Random(3427)
         for iteration = 0 to 359 do
@@ -390,7 +444,7 @@ module StandardSgdTests =
                 SorterSetEval.makeSorterEvals [|sorter.create (UMX.tag id) 4<channelCount> ces|]
                     (inputs [||]) version (UMX.tag false) |> Array.exactlyOne
             { Id = UMX.tag id; Model = model; Evaluation = evaluation
-              MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>; Birthday = 0<generation>; ParentId = None; History = SorterPoolHistory.empty }
+              MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>; Birthday = 0<generation>; Lifespan = 0<generation>; ParentId = None; History = SorterPoolHistory.empty }
         let boundaryA = memberFor "boundary-a" (Array.append [|ce.create 0 0|] network)
         let boundaryB = memberFor "boundary-b" (Array.append [|ce.create 1 1|] alternative)
         let shorter = memberFor "shorter" network
@@ -500,7 +554,7 @@ module StandardSgdTests =
     let ``SGD final state round trips all models evaluations and mutation cursors`` () =
         let value = run { settings with ParentSorterFraction = 0.0 } (models prefix suffix) (inputs prefix)
         let dto = SorterPoolSetDto.fromDomain value
-        Assert.Equal(7, dto.Version)
+        Assert.Equal(8, dto.Version)
         for pool, savedPool in Array.zip value.Pools dto.Pools do
             Assert.Equal(%pool.Id, savedPool.Id)
             for memberValue, savedMember in Array.zip pool.Members savedPool.Members do
@@ -640,7 +694,7 @@ module StandardSgdTests =
                         else evaluate tests oldLimit
                     let parent : sorterPoolMember =
                         { Id = UMX.tag (guid "reuse-parent"); Model = model; Evaluation = saved
-                          MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>; Birthday = 0<generation>; ParentId = None; History = SorterPoolHistory.empty }
+                          MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>; Birthday = 0<generation>; Lifespan = 0<generation>; ParentId = None; History = SorterPoolHistory.empty }
                     let snapshot: sorterPoolSet =
                         { Generation = 1<generation>; TestsId = SortableTests.getId tests; Lattice = None
                           Pools = [|{ Id = UMX.tag (guid "reuse-pool"); RawCeLength = UMX.tag rawLimit; Members = [|parent|]; Genealogy = None }|] }
@@ -682,7 +736,7 @@ module StandardSgdTests =
             let expected = SorterSetEval.makeSorterModelEvalsWithOptions options [|model|] (Some (UMX.tag cutoff)) tests sorterEvalType.V2 (UMX.tag false) |> Array.exactlyOne
             let memberValue : sorterPoolMember =
                 { Id = UMX.tag (guid "detail-member"); Model = model; Evaluation = SorterEval.toV1 expected
-                  MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>; Birthday = 0<generation>; ParentId = None; History = SorterPoolHistory.empty }
+                  MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>; Birthday = 0<generation>; Lifespan = 0<generation>; ParentId = None; History = SorterPoolHistory.empty }
             let compact: sorterPoolSet =
                 { Generation = 0<generation>; TestsId = SortableTests.getId tests; Lattice = None
                   Pools = [|{ Id = UMX.tag (guid "detail-pool"); RawCeLength = 0<ceIndex>; Members = [|memberValue|]; Genealogy = None }|] }

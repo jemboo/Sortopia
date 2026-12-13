@@ -99,6 +99,11 @@ public sealed partial class WorkspaceConfigurationViewModel
             if (state.Defaults.Length > 0 && state.Spans.Length > 0) value = $"Default: {value}; span: [{string.Join(", ", values)}]";
             var source = state.HasIssue ? $"{state.Status}: {state.Error}" : state.Supply == WorkspaceParameterSupply.Default
                 ? $"Default from {state.DefaultEditor?.Name ?? "project"}." : $"{values.Length} value(s) supplied by this run.";
+            if (state.Key == ParamKeys.lifespanKey.Name && !state.IsQuery && state.Defaults.Length == 0 && state.Spans.Length == 0)
+            {
+                value = "0 (unlimited)";
+                source = "No lifespan limit is configured.";
+            }
             return new WorkspaceFunctionParameter(state.Key, value, ParameterValue.label(state.ValueType), state.Supply, source)
             {
                 TargetEditor = state.Defaults.Length > 0 ? state.DefaultEditor

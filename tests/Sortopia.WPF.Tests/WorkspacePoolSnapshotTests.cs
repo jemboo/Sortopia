@@ -9,6 +9,7 @@ using Sortopia.Core.Serialization;
 using Sortopia.FileDb;
 using Sortopia.Functions;
 using Sortopia.Runs;
+using Sortopia.Workspaces.Serialization;
 using Sortopia.WPF.Settings;
 using Sortopia.WPF.ViewModels.Pages.Workspace;
 using Sortopia.WPF.Views.Pages.Workspace;
@@ -18,6 +19,83 @@ namespace Sortopia.WPF.Tests;
 
 public sealed partial class ResultsExecutionSetupQueriesTests
 {
+    [Fact]
+    public async Task Initial_pools_do_not_require_a_generation_or_appear_as_evolution_snapshots()
+    {
+        static WorkspaceSourceProject PoolSource(string function) =>
+            new(Guid.NewGuid(), "Pools", true, new()
+            {
+                resultsFunctionName = function,
+                resultsDataTypes = [new() { dataType = new() { kind = "SorterPoolSet", value = "" }, queryParameterKeys = [] }]
+            }, new WorkspaceTreeNode(WorkspaceEntityKind.Project, "Pools").Editor!);
+
+        var initial = PoolSource(ResultsFunctionNames.toroidalSorterPools);
+        var evolution = PoolSource(ResultsFunctionNames.toroidalMsuf4SimpleSgd);
+        var input = new setupDataTypeConfigDto { sourceProjectId = initial.Id, dataType = new() { kind = "SorterPoolSet", value = "" } };
+        var picker = new WorkspacePoolSnapshotSource(() => [initial, evolution], () => input, () => true,
+            (_, _) => throw new InvalidOperationException("The initial pool selection must not be replaced."),
+            () => throw new InvalidOperationException("The initial pool selection must not be cleared."));
+
+        await picker.LoadAsync();
+        Assert.Equal(evolution.Id, Assert.Single(picker.Projects).Id);
+        Assert.Null(picker.SelectedProjectId);
+        Assert.Empty(picker.Error);
+        Assert.Empty(picker.Runs);
+        Assert.False(picker.CanApply);
+        Assert.Contains("No source generation is required", picker.GenerationText);
+        RenderSnapshotEditor(picker, true);
+        Assert.Equal(initial.Id, input.sourceProjectId);
+    }
+
+    [Fact]
+    public async Task Clearing_a_snapshot_restores_the_previous_local_sources_and_query_keys()
+    {
+        var workspace = await Generate(sgd: true, generations: 2, snapshotInterval: 2);
+        try
+        {
+            var source = workspace.Selected!.Parent!;
+            var path = workspace.SelectedExecution!.Files.Rows[0].Path;
+            Assert.Equal(runExecutionStatus.Completed, RunParameterExecution.executeFile(path, null!, TestContext.Current.CancellationToken).Status);
+            var item = RunParameterFiles.loadFile(path);
+            var evolution = new WorkspaceSourceProject(source.Id, source.Name, true, source.Editor!.ToProjectSettings(), source.Editor)
+            {
+                Folder = RunParameterFiles.projectFolder(Path.GetDirectoryName(path)!)
+            };
+            var initial = SourceEvaluationInputsTests.Source("SorterPoolSet", "InitialSorterCount");
+            initial.Settings.resultsFunctionName = ResultsFunctionNames.toroidalSorterPools;
+            var tests = SourceEvaluationInputsTests.Source("SortableTests", "PrefixLibId");
+            IEnumerable<WorkspaceSourceProject> Sources() => [initial, tests, evolution];
+            var module = new WorkspaceConfigurationViewModel(WorkspaceEntityKind.Module, true, () => null, () => "Module", Sources);
+            module.SetupFunctionName = SetupFunctionNames.poolSource;
+            module.ResultsFunctionName = ResultsFunctionNames.toroidalMsuf4SimpleSgd;
+            var project = new WorkspaceConfigurationViewModel(WorkspaceEntityKind.Project, true, () => module, () => "Project", Sources);
+            project.LoadLocalSettings(new projectLocalSettingsDto
+            {
+                setupSources = [
+                    new() { dataType = initial.Settings.resultsDataTypes[0].dataType, sourceProjectId = initial.Id },
+                    new() { dataType = tests.Settings.resultsDataTypes[0].dataType, sourceProjectId = tests.Id }
+                ],
+                setupQueries = [new() { dataType = initial.Settings.resultsDataTypes[0].dataType, queryParameterKeys = ["InitialSorterCount"] }]
+            });
+            var before = project.ToProjectSettings();
+            Assert.Contains(before.setupDataTypes, row => row.queryParameterKeys.Contains("InitialSorterCount"));
+            var picker = project.PoolSnapshotSource;
+            await picker.LoadAsync();
+            picker.SelectedProjectId = source.Id;
+            await picker.LoadAsync();
+            picker.CopyEvolutionParameters = false;
+            picker.SelectedRun = picker.Runs.Single(row => row.Id == item.Id);
+            picker.SelectedSnapshot = picker.Generations.Single(row => row.Generation == 2);
+            await picker.ApplyAsync();
+            Assert.Empty(picker.Error);
+            Assert.False(project.ShowSetupSourceSettings);
+            picker.ClearCommand.Execute(null);
+            Assert.True(project.ShowSetupSourceSettings);
+            Assert.Equal(MessagePackSetup.serialize(before), MessagePackSetup.serialize(project.ToProjectSettings()));
+        }
+        finally { workspace.Cancel(); }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -58,6 +136,8 @@ public sealed partial class ResultsExecutionSetupQueriesTests
             Assert.Equal("Source generation: not selected", picker.GenerationText);
             picker.SelectedProjectId = sourceProject.Id;
             await picker.LoadAsync();
+            picker.SelectedProjectId = null; // Transient empty selection during a WPF items refresh.
+            Assert.Equal(sourceProject.Id, picker.SelectedProjectId);
             Assert.Empty(picker.Error);
             Assert.Equal(2, picker.Runs.Length);
             Assert.False(picker.CanApply); // Multiple combinations must never select one silently.
@@ -65,10 +145,12 @@ public sealed partial class ResultsExecutionSetupQueriesTests
             Assert.Equal(new[] { 0, 2, 4 }, picker.Generations.Select(value => value.Generation));
             Assert.DoesNotContain(picker.Generations, value => value.Generation == 3);
             picker.SelectedSnapshot = picker.Generations.Single(value => value.Generation == 4);
+            Assert.True(project.Editor.ShowSetupSourceSettings);
             var chosen = picker.SelectedSnapshot;
             var expected = SnapshotBranch.readWorkItem(chosen.Path, other.Id, TestContext.Current.CancellationToken);
             await picker.ApplyAsync();
             Assert.Empty(picker.Error);
+            Assert.False(project.Editor.ShowSetupSourceSettings);
             Assert.Equal("Source generation: 4", picker.GenerationText);
             Assert.False(picker.CopyEvolutionParameters);
             foreach (var value in project.Editor.ToProjectSettings().resultsParameterDefaults)
@@ -125,6 +207,7 @@ public sealed partial class ResultsExecutionSetupQueriesTests
             RenderSnapshotEditor(reloaded, false); // Opening the editor resolves the saved generation automatically.
             Assert.Empty(reloaded.Error);
             Assert.Equal("Source generation: 4", reloaded.GenerationText);
+            Assert.Contains(sourceProject.Name, reloaded.Hint);
             Assert.False(reloaded.CanEdit); Assert.False(reloaded.CanApply);
             Assert.Equal("0.25", workspace.Roots[0].DescendantsAndSelf().Single(node => node.Id == project.Id).Editor!
                 .ToProjectSettings().resultsParameterDefaults.Single(value => value.keyName == "ModificationRate").value);
@@ -177,11 +260,15 @@ public sealed partial class ResultsExecutionSetupQueriesTests
                 Assert.False(source.IsBusy);
                 window.UpdateLayout();
                 Assert.Equal(source.GenerationText, ((TextBlock)control.FindName("SourceGenerationText")).Text);
+                var project = (ComboBox)control.FindName("SnapshotProjectInput");
+                Assert.False(Validation.GetHasError(project));
+                Assert.Equal(source.SelectedProjectId, project.SelectedValue);
+                var showDetails = editable && source.HasSnapshotProject;
                 var input = (ComboBox)control.FindName("SnapshotGenerationInput");
-                Assert.Equal(editable, input.IsVisible); Assert.Equal(editable, input.IsEnabled);
+                Assert.Equal(showDetails, input.IsVisible); Assert.Equal(editable, input.IsEnabled);
                 var copy = (CheckBox)control.FindName("CopySourceEvolutionParametersInput");
                 Assert.Equal(source.CopyEvolutionParameters, copy.IsChecked);
-                Assert.Equal(editable, copy.IsVisible); Assert.Equal(editable, copy.IsEnabled);
+                Assert.Equal(showDetails, copy.IsVisible); Assert.Equal(editable, copy.IsEnabled);
                 Assert.True(control.ActualWidth <= window.ActualWidth);
                 var bitmap = new RenderTargetBitmap(570, 620, 96, 96, PixelFormats.Pbgra32);
                 bitmap.Render(window);

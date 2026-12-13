@@ -32,6 +32,7 @@ public sealed class SnapshotMemberRow(int number, sorterPoolMember member, sorte
     public Guid Id => Member.Id;
     public string ShortId => Id.ToString()[..8];
     public int Born => Member.ParentId is null ? 0 : Member.Birthday + 1;
+    public string Lifespan => Member.Lifespan == 0 ? "Unlimited" : Member.Lifespan.ToString();
     public int MutationIndex => Member.MutationIndex;
     public int CeCount => SorterEval.getCeLength(Evaluation);
     public int StageCount => SorterEval.getStageLength(Evaluation);

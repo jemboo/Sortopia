@@ -30,6 +30,7 @@ module SgdFunctions =
     let private familyName = function Msuf4 -> "MSUF4" | Msrs -> "MSRS"
 
     let private distinctDescription =
+        " Lifespan sets the maximum number of generations each member can participate in. Zero means unlimited. Members breed on their last turn and then leave before survivor selection. Migration preserves age." +
         " DistinctSorterHashes=Local retains one representative per evaluated sorter hash within each pool; Global retains one across all pools, including migrant copies; None allows duplicates (default). " +
         "Keep the oldest birthday, then lowest member ID, then lowest pool ID. Apply hash filtering after survivor selection and migration. Global also filters generation-zero seeds; Local preserves initial selection as in legacy per-pool SGD. " +
         "Global may empty pools; pool identities, positions and CE limits remain. Interacting pools can refill from incoming mutants or migrants; independent empty pools remain empty."
@@ -54,6 +55,7 @@ module SgdFunctions =
           InitialSorterModelCount = (if fromPools then required ParamKeys.sorterPoolCountKey parameters else required ParamKeys.initialSorterModelCountKey parameters) |> UMX.tag
           InitialSorterSelection = if fromPools then InitialSorterSelection.defaultValue else required ParamKeys.initialSorterSelectionKey parameters
           ParentSorterFraction = required ParamKeys.parentSorterFractionKey parameters
+          Lifespan = parameters.TryFind ParamKeys.lifespanKey |> Option.defaultValue 0 |> UMX.tag
           ChildrenPerParent = required ParamKeys.sorterChildCountKey parameters |> UMX.tag
           Generations = EvolutionSampling.target host.Sgd
           MutationMod = required ParamKeys.mutationModKey parameters |> UMX.tag
@@ -127,7 +129,13 @@ module SgdFunctions =
                 host.CancellationToken.ThrowIfCancellationRequested()
                 if pool.Members.Length > int settings.SortersPerPool then invalidArg "SorterCountPerPool" "Capacity must accommodate every member of each selected source pool."
                 for memberValue in pool.Members do
-                    if not (accepts family memberValue.Model) then invalidArg "source" $"Pool-seeded {familyName family} SGD requires Simple {familyName family} models."
+                    if not (accepts family memberValue.Model) then
+                        let actual =
+                            match memberValue.Model with
+                            | sorterModel.Simple (simpleSorterModel.Msrs _) -> "a Simple MSRS model"
+                            | sorterModel.Simple (simpleSorterModel.Msuf4 _) -> "a Simple MSUF4 model"
+                            | _ -> "an unsupported model"
+                        invalidArg "source" $"Pool-seeded {familyName family} SGD requires Simple {familyName family} models. The selected SorterPoolSet contains {actual}. Check the SorterPoolSet source project in setup."
                     if SorterModel.getChannelCount memberValue.Model <> SortableTests.getChannelCount tests then invalidArg "source" "Source pool members and tests must have matching channel counts."
             // Selected seeds begin a new ancestry interval. Do not retain the
             // source's potentially large genealogy in the preparation cache.

@@ -55,7 +55,7 @@
    </controls:PlotViewport>
   </Border>
   <StackPanel Grid.Row="4" Margin="0,8,0,4">
-   <ItemsControl x:Name="ColorLegendSteps" ItemsSource="{Binding LegendSteps}" AutomationProperties.Name="Twelve-step cyclic color legend">
+   <ItemsControl x:Name="ColorLegendSteps" ItemsSource="{Binding LegendSteps}" AutomationProperties.Name="Grid color legend">
     <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
     <ItemsControl.ItemTemplate><DataTemplate>
      <StackPanel Margin="1,0,1,6" ToolTip="{Binding Description}">
@@ -65,7 +65,7 @@
     </DataTemplate></ItemsControl.ItemTemplate>
    </ItemsControl>
    <TextBlock Style="{StaticResource DetailText}" FontSize="11" Margin="0,5,0,0" Foreground="{DynamicResource Workspace.TextSecondary}">
-    <Run Text="{Binding LegendRangeTitle, Mode=OneWay}" /><Run Text="{Binding MinimumLabel, Mode=OneWay}" /><Run Text=" – " /><Run Text="{Binding LegendMaximumLabel, Mode=OneWay}" />
+    <Run Text="{Binding LegendRangeTitle, Mode=OneWay}" /><Run Text="{Binding LegendMinimumLabel, Mode=OneWay}" /><Run Text=" – " /><Run Text="{Binding LegendMaximumLabel, Mode=OneWay}" />
    </TextBlock>
   </StackPanel>
   <TextBlock Style="{StaticResource DetailText}" Grid.Row="5" Text="{Binding Status}" TextWrapping="Wrap" Margin="0,8,0,4" AutomationProperties.LiveSetting="Polite" />

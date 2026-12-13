@@ -123,6 +123,27 @@
                 <local:WorkspaceValueSource x:Name="ValueSource" Margin="0,0,0,4" />
             </StackPanel>
         </DataTemplate>
+        <DataTemplate x:Key="QueryChoices">
+            <StackPanel>
+                <ItemsControl ItemsSource="{Binding Keys}"><ItemsControl.ItemTemplate><DataTemplate>
+                    <StackPanel Margin="0,3,0,5">
+                        <CheckBox Content="{Binding Key}" IsChecked="{Binding Selected}" IsEnabled="{Binding CanChange}" Foreground="{DynamicResource Workspace.TextPrimary}" AutomationProperties.Name="{Binding Key, StringFormat=Query key {0}}" />
+                        <TextBlock Text="{Binding Status}" Style="{StaticResource Help}" Margin="22,0,0,0" />
+                    </StackPanel>
+                </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                <Expander Header="Fixed parameters" Foreground="{DynamicResource Workspace.TextPrimary}" IsExpanded="False" Visibility="{Binding HasFixedParameters, Converter={StaticResource VisibleWhen}}">
+                    <ItemsControl ItemsSource="{Binding FixedParameters}"><ItemsControl.ItemTemplate><DataTemplate>
+                        <StackPanel Margin="0,6,0,6">
+                            <TextBlock Text="{Binding Key}" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding Value}" Style="{StaticResource Help}" />
+                            <Button Content="Use as query key" Command="{Binding UseAsQueryKeyCommand}" HorizontalAlignment="Left"
+                                    ToolTip="Exclude this fixed default on the project and select the key for this output. Run values start empty."
+                                    AutomationProperties.Name="{Binding Key, StringFormat=Use {0} as query key}" />
+                        </StackPanel>
+                    </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                </Expander>
+            </StackPanel>
+        </DataTemplate>
         <DataTemplate x:Key="OutputQuery">
             <Border BorderBrush="{DynamicResource Workspace.Stroke}" BorderThickness="1" CornerRadius="5" Padding="10" Margin="0,6,0,10">
                 <StackPanel>
@@ -150,23 +171,7 @@
                             </DataTrigger></Style.Triggers>
                         </Style></TextBlock.Style>
                     </TextBlock>
-                    <ItemsControl ItemsSource="{Binding Keys}"><ItemsControl.ItemTemplate><DataTemplate>
-                        <StackPanel Margin="0,3,0,5">
-                            <CheckBox Content="{Binding Key}" IsChecked="{Binding Selected}" IsEnabled="{Binding CanChange}" Foreground="{DynamicResource Workspace.TextPrimary}" AutomationProperties.Name="{Binding Key, StringFormat=Query key {0}}" />
-                            <TextBlock Text="{Binding Status}" Style="{StaticResource Help}" Margin="22,0,0,0" />
-                        </StackPanel>
-                    </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-                    <Expander Header="Fixed parameters" Foreground="{DynamicResource Workspace.TextPrimary}" IsExpanded="False" Visibility="{Binding HasFixedParameters, Converter={StaticResource VisibleWhen}}">
-                        <ItemsControl ItemsSource="{Binding FixedParameters}"><ItemsControl.ItemTemplate><DataTemplate>
-                            <StackPanel Margin="0,6,0,6">
-                                <TextBlock Text="{Binding Key}" FontWeight="SemiBold" />
-                                <TextBlock Text="{Binding Value}" Style="{StaticResource Help}" />
-                                <Button Content="Use as query key" Command="{Binding UseAsQueryKeyCommand}" HorizontalAlignment="Left"
-                                        ToolTip="Exclude this fixed default on the project and select the key for this output. Run values start empty."
-                                        AutomationProperties.Name="{Binding Key, StringFormat=Use {0} as query key}" />
-                            </StackPanel>
-                        </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-                    </Expander>
+                    <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource QueryChoices}" />
                     <TextBlock Text="{Binding Summary}" Style="{StaticResource Help}" />
                 </StackPanel>
             </Border>
@@ -524,13 +529,15 @@
 <StackPanel x:Name="SetupOutputsItem">
             <local:WorkspacePoolSnapshotEditor x:Name="PoolSnapshotEditor" DataContext="{Binding PoolSnapshotSource}"
                 Visibility="{Binding DataContext.ShowPoolSnapshotSource, RelativeSource={RelativeSource AncestorType={x:Type local:WorkspaceConfigurationEditor}}, Converter={StaticResource VisibleWhen}}" />
-            <TextBlock Text="{Binding SetupContractHint}" Style="{StaticResource Help}" />
-            <TextBlock Text="Each source inherits independently. Check Define to select a source here, or Override to replace an inherited source. Clear its checkbox to inherit again." Style="{StaticResource Help}" Visibility="{Binding CanEditDefaults, Converter={StaticResource VisibleWhen}}" />
-            <StackPanel Visibility="{Binding CanEditDefaults, Converter={StaticResource VisibleWhen}}">
-                <ItemsControl x:Name="SetupDataTypesList" ItemsSource="{Binding SetupDataTypes}" ItemTemplate="{StaticResource SetupDataTypeEntry}" />
+            <StackPanel x:Name="SetupSourceSettings" Visibility="{Binding ShowSetupSourceSettings, Converter={StaticResource VisibleWhen}}">
+                <TextBlock Text="{Binding SetupContractHint}" Style="{StaticResource Help}" />
+                <TextBlock Text="Each source inherits independently. Check Define to select a source here, or Override to replace an inherited source. Clear its checkbox to inherit again." Style="{StaticResource Help}" Visibility="{Binding CanEditDefaults, Converter={StaticResource VisibleWhen}}" />
+                <StackPanel Visibility="{Binding CanEditDefaults, Converter={StaticResource VisibleWhen}}">
+                    <ItemsControl x:Name="SetupDataTypesList" ItemsSource="{Binding SetupDataTypes}" ItemTemplate="{StaticResource SetupDataTypeEntry}" />
+                </StackPanel>
+                <ItemsControl x:Name="InheritedSetupDataTypesList" ItemsSource="{Binding InheritedSetupDataTypes}" ItemTemplate="{StaticResource SetupDataTypePreview}"
+                              Visibility="{Binding ShowSetupSourcePreview, Converter={StaticResource VisibleWhen}}" />
             </StackPanel>
-            <ItemsControl x:Name="InheritedSetupDataTypesList" ItemsSource="{Binding InheritedSetupDataTypes}" ItemTemplate="{StaticResource SetupDataTypePreview}"
-                          Visibility="{Binding ShowSetupSourcePreview, Converter={StaticResource VisibleWhen}}" />
             <StackPanel Visibility="{Binding ShowQueryConfiguration, Converter={StaticResource VisibleWhen}}">
                 <TextBlock Text="Setup query keys" FontWeight="SemiBold" Margin="0,10,0,4" />
                 <TextBlock Text="{Binding QueryConfigurationHint}" Style="{StaticResource Help}" />
@@ -538,7 +545,19 @@
                     <Hyperlink x:Name="SetupProjectQueriesLink" Command="{Binding DataContext.EditProjectQueryProjectionsCommand, RelativeSource={RelativeSource AncestorType={x:Type local:WorkspacePage}}}"
                                CommandParameter="setupOutputs" Foreground="{DynamicResource Workspace.Accent}">Edit setup projections on project</Hyperlink>
                 </TextBlock>
-                <ItemsControl x:Name="SetupQueryOutputsList" ItemsSource="{Binding SetupQueryOutputs}" ItemTemplate="{StaticResource OutputQuery}" />
+                <ItemsControl x:Name="SetupQueryOutputsList" ItemsSource="{Binding SetupQueryOutputs}">
+                    <ItemsControl.Style>
+                        <Style TargetType="ItemsControl">
+                            <Setter Property="ItemTemplate" Value="{StaticResource OutputQuery}" />
+                            <Style.Triggers>
+                                <!-- Keep SourceGeneration sweep controls without repeating the two source cards. -->
+                                <DataTrigger Binding="{Binding ShowSetupSourceSettings}" Value="False">
+                                    <Setter Property="ItemTemplate" Value="{StaticResource QueryChoices}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ItemsControl.Style>
+                </ItemsControl>
                 <TextBlock Text="{Binding SetupQueryKeysError}" Style="{StaticResource InlineError}" />
             </StackPanel>
             <TextBlock Text="{Binding SetupDataTypesError}" Style="{StaticResource InlineError}" />

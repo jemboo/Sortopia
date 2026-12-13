@@ -21,7 +21,7 @@ module InitialPoolSelectionTests =
                                 (UMX.tag (score - 1)) 1<stageLength> (UMX.tag score) (UMX.tag false) 0<stageCrossings> (UMX.tag 0)
                              |> sorterEval.V1
             { Id = UMX.tag id; Model = model; Evaluation = evaluation; MutationIndex = 7<mutationIndex>; MutationMod = 0<mutationMod>
-              Birthday = 4<generation>; ParentId = None; History = SorterPoolHistory.empty })
+              Birthday = 4<generation>; Lifespan = 0<generation>; ParentId = None; History = SorterPoolHistory.empty })
         { Id = UMX.tag (guid name); RawCeLength = 50<ceIndex>; Members = members; Genealogy = None }
     let private source pools = { Generation = 5<generation>; TestsId = UMX.tag (guid "pool-tests"); Pools = pools; Lattice = None }
 

@@ -28,6 +28,12 @@ public partial class WorkspaceConfigurationEditor : UserControl
             UpdateLayout();
             if (parameter.IsSourceInput)
             {
+                if (!parameter.TargetEditor!.ShowSetupSourceSettings)
+                {
+                    PoolSnapshotEditor.BringIntoView(new Rect(0, 0, PoolSnapshotEditor.ActualWidth, 80));
+                    PoolSnapshotEditor.SnapshotProjectInput.Focus();
+                    return;
+                }
                 var sources = parameter.TargetEditor!.CanEditDefaults ? SetupDataTypesList : InheritedSetupDataTypesList;
                 var source = sources.Items.Cast<WorkspaceSetupDataTypeEntry>()
                     .FirstOrDefault(row => row.DataType.Kind == parameter.SourceKind && row.DataType.Text == parameter.SourceText);

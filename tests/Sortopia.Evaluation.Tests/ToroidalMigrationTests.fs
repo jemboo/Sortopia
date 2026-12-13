@@ -55,7 +55,7 @@ module ToroidalMigrationTests =
             let evaluations = StandardSgd.evaluateModels options tests 5<ceIndex> models
             let members: sorterPoolMember array = models |> Array.mapi (fun index model -> {
                 Id = UMX.tag (guid $"migration-member-{poolIndex}-{index}"); Model = model; Evaluation = evaluations[index]
-                Birthday = 0<generation>; MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>; ParentId = None; History = SorterPoolHistory.empty })
+                Birthday = 0<generation>; Lifespan = 0<generation>; MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>; ParentId = None; History = SorterPoolHistory.empty })
             { Id = UMX.tag (guid $"migration-pool-{poolIndex}"); RawCeLength = 5<ceIndex>; Members = members; Genealogy = None })
         let positions = Array.map2 (fun (pool: sorterPool) point -> pool.Id, latticePoint.create point) pools coordinates |> Map.ofArray
         { Generation = 0<generation>; TestsId = SortableTests.getId tests; Pools = pools; Lattice = None }
@@ -66,13 +66,51 @@ module ToroidalMigrationTests =
         InitialSorterModelCount = source.Pools |> Array.sumBy (fun pool -> pool.Members.Length) |> UMX.tag
         InitialSorterSelection = InitialSorterSelection.defaultValue; ParentSorterFraction = 1.0; ChildrenPerParent = 1<sorterCount>
         Generations = generations; MutationMod = 0<mutationMod>; AdjustCeLengthFrequency = 1000<adjustCeLengthFrequency>; SortedFractionForSizeCutoff = 1.0
-        PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = distinctSorterHashes.None; TrackGenealogy = track
+        PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = distinctSorterHashes.None; Lifespan = 0<generation>; TrackGenealogy = track
         SelectionMeasure = sorterEvalMeasure.UnsortedCount (unsortedCountMeasure.create false) }
     let private run migration settings source =
         StandardSgd.runObservedMigratingPoolsWithSnapshots migration Set.empty ignore options settings mutator source tests
     let private restore value = value |> SorterPoolSetDto.fromDomain |> MessagePackSetup.serialize
                                      |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain
     let private withoutHistory (value: sorterPoolSet) = { value with Pools = value.Pools |> Array.map SorterPoolGenealogy.clear }
+
+    [<Fact>]
+    let ``migration cannot reset a members lifespan and branch generation zero can choose a new limit`` () =
+        let source = ring 1
+        let migration = { Interval = 1<generation>; Count = 1<sorterCount> }
+        let config = { settings source 3<generation> true with Lifespan = 2<generation> }
+        let snapshots = ResizeArray<sorterPoolSet>()
+        let final = StandardSgd.runObservedMigratingPoolsWithSnapshots migration Set.empty snapshots.Add options config mutator source tests
+        let seed = source.Pools[0].Members[0].Id
+        let members (s: sorterPoolSet) = s.Pools |> Array.collect _.Members
+        Assert.True((members snapshots[1] |> Array.filter (fun m -> m.Id = seed)).Length > 1)
+        Assert.All(members snapshots[2], fun m -> Assert.True(m.ParentId.IsSome))
+        let checkpoint = restore snapshots[1]
+        Assert.Equal(final, StandardSgd.resumeObservedMigratingWithSnapshots migration Set.empty ignore options config mutator checkpoint tests)
+        let branch = run migration { config with Generations = 0<generation>; Lifespan = 5<generation> } checkpoint
+        Assert.All(members branch, fun m ->
+            Assert.Equal(5<generation>, m.Lifespan)
+            Assert.Equal(0<generation>, m.Birthday)
+            Assert.True(m.ParentId.IsNone))
+        Assert.All(members checkpoint, fun m -> Assert.Equal(2<generation>, m.Lifespan))
+
+    [<Theory>]
+    [<InlineData(true)>]
+    [<InlineData(false)>]
+    let ``scan and diffuse replace residents on their last turn without dropping incoming children`` scan =
+        let source = ring 1
+        let config = { settings source 4<generation> false with Lifespan = 1<generation> }
+        let frames = ResizeArray<sorterPoolSet>()
+        let run =
+            if scan then StandardSgd.runObservedScanningPoolsWithSnapshots { DwellTime = 1<generation> }
+            else StandardSgd.runObservedDiffusingPoolsWithSnapshots { RngType = rngType.Smx; GridDiffusionSeed = 12<gridDiffusionSeed> }
+        run Set.empty frames.Add options config mutator source tests |> ignore
+        for i = 1 to 4 do
+            for pool in frames[i].Pools do
+                let m = Assert.Single pool.Members
+                Assert.Equal(1<generation>, m.Lifespan)
+                Assert.True(m.ParentId.IsSome)
+                Assert.Equal(i - 1, int m.Birthday)
 
     [<Theory>]
     [<InlineData("None", false)>]
@@ -325,7 +363,7 @@ module ToroidalMigrationTests =
         let restored = legacy |> MessagePackSetup.serialize |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain
         Assert.Equal(first, restored)
         let continued = StandardSgd.resumeObservedMigratingWithSnapshots migration Set.empty ignore options (settings source 2<generation> false) mutator restored tests
-        Assert.Equal(7, (SorterPoolSetDto.fromDomain continued).Version)
+        Assert.Equal(8, (SorterPoolSetDto.fromDomain continued).Version)
         Assert.Equal(run migration (settings source 2<generation> false) source, continued)
 
     [<Fact>]
@@ -337,7 +375,7 @@ module ToroidalMigrationTests =
         let restored = legacy |> MessagePackSetup.serialize |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain
         Assert.Equal(value, restored)
         let current = SorterPoolSetDto.fromDomain restored
-        Assert.Equal(7, current.Version)
+        Assert.Equal(8, current.Version)
         let bytes = MessagePackSetup.serialize current
         let mutable reader = MessagePackReader(ReadOnlyMemory<byte>(bytes))
         Assert.Equal(5, reader.ReadArrayHeader())
