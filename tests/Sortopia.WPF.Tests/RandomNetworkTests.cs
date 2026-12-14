@@ -161,6 +161,18 @@ public sealed class RandomNetworkTests
     }
 
     [Fact]
+    public void Msrs_stage_default_rounds_up_and_can_be_overridden()
+    {
+        var settings = new SgdPageViewModel(() => { }).Setup.Generator;
+        settings.Method = "msrs";
+        settings.ChannelCount = 16;
+        Assert.Equal("224", settings.CountText);
+        Assert.Contains("estimate", settings.StageDefaultDescription);
+        settings.CountText = "149";
+        Assert.Equal(149, settings.Snapshot().Size);
+    }
+
+    [Fact]
     public void Generation_step_uses_distinct_seed_and_unfolding_distributions()
     {
         var vm = new SgdPageViewModel(() => { });

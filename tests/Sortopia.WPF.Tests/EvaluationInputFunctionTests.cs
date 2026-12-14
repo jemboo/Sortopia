@@ -59,7 +59,8 @@ public sealed class EvaluationInputFunctionTests
         var sourceTypes = setup ? SetupFunctionCatalog.require(name).SourceDataTypes : ResultsFunctionCatalog.require(name).SourceDataTypes;
         Assert.False(SetupFunctionCatalog.functions.ContainsKey(group));
         Assert.False(ResultsFunctionCatalog.functions.ContainsKey(group));
-        Assert.Equal((model == "msuf4" ? 9 : 4).ToString(), setup ? SetupFunctionCatalog.require(name).Version : ResultsFunctionCatalog.require(name).Version);
+        var expectedVersion = model switch { "msuf4" => "9", "msrs" => "5", _ => "4" };
+        Assert.Equal(expectedVersion, setup ? SetupFunctionCatalog.require(name).Version : ResultsFunctionCatalog.require(name).Version);
         Assert.DoesNotContain(required, key => key.Name == "SimpleSorterModelType");
         Assert.Equal(model == "msce", required.Any(key => key.Name == "ExcludeSelfCe"));
         Assert.Equal(model == "msrs", required.Any(key => key.Name == "StageWeights"));

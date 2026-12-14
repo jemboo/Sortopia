@@ -20,7 +20,7 @@ public sealed class ModelGenerationDefinitionTests
     [Theory]
     [InlineData("msce", "2", "compare-exchange (MSCE)")]
     [InlineData("mssi", "2", "self-inverse (MSSI)")]
-    [InlineData("msrs", "2", "reflection-symmetric (MSRS)")]
+    [InlineData("msrs", "3", "reflection-symmetric (MSRS)")]
     [InlineData("msuf4", "7", "4-channel seed unfolding (MSUF4)")]
     [InlineData("msuf6", "2", "6-channel seed unfolding (MSUF6)")]
     public void Algorithm_registrations_preserve_published_versions_and_descriptions(string algorithm, string version, string description)

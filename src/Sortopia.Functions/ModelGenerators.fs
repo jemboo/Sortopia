@@ -126,7 +126,8 @@ module internal ModelGenerators =
         let modelType = simpleSorterModelType.Msrs
         { Name = "msrs"
           Parameters = [ParamKey.describe ParamKeys.stageWeightsKey]
-          Version = "2"
+          // Separate the longer suffixes from cached models generated with the original budget.
+          Version = "3"
           Description = description "reflection-symmetric (MSRS)" ""
           CombinationError = ModelGenerationSupport.combinationError modelType (fun _ _ _ _ -> ())
           ParameterSupport = ModelGenerationSupport.create modelType 8

@@ -12,7 +12,7 @@ public sealed class RandomNetworkEducationTests
     [Theory]
     [InlineData("msce", 8, "160")]
     [InlineData("mssi", 8, "196")]
-    [InlineData("msrs", 8, "204")]
+    [InlineData("msrs", 8, "308")]
     [InlineData("msuf4", 8, "1020")]
     [InlineData("msuf6", 12, "474")]
     [InlineData("mssi", 5, "34")]

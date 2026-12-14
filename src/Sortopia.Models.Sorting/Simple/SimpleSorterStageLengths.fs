@@ -119,15 +119,14 @@ module SimpleSorterStageLengths =
         let source = if fullStages > baseStages then basis + "; percentile ordering" else basis
         // Deliberately modest credit: no unmeasured exponential prefix speedup is assumed.
         let suffix = max 1<stageLength> (fullStages - prefixStageLength)
-        // Observed MSUF4 branch runs fell short even at three times the original budget.
-        // Use five times the original suffix at every target and width.
-        // Keep the original measurements and the separate half-merge task intact.
-        let adjusted = smt = simpleSorterModelType.Msuf4
-        if adjusted && int suffix > Int32.MaxValue / 5 then
-            invalidArg "cc" "The adjusted stage length exceeds the supported integer range."
-        let source = if adjusted then source + "; provisional MSUF4 5x suffix adjustment" else source
-        { Stages = if adjusted then suffix * 5 else suffix
-          IsEstimate = adjusted || estimated || fullStages <> baseStages || prefixStageLength > 0<stageLength>
+        // Scale only the remaining full-sort suffix. Keep reference rows and half merges unchanged.
+        let stages, source =
+            match smt with
+            | Msrs -> roundUp (float suffix * 1.5), source + "; provisional MSRS 1.5x suffix adjustment"
+            | Msuf4 -> roundUp (float suffix * 5.0), source + "; provisional MSUF4 5x suffix adjustment"
+            | _ -> suffix, source
+        { Stages = stages
+          IsEstimate = stages <> suffix || estimated || fullStages <> baseStages || prefixStageLength > 0<stageLength>
           IsSupported = SimpleSorterModelType.supportsChannelCount (int cc) smt
           Source = if prefixStageLength = 0<stageLength> then source else source + "; provisional prefix credit" }
 

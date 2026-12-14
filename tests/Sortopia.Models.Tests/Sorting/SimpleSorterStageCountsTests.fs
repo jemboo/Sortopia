@@ -97,13 +97,27 @@ let ``msuf4 uses five times the original suffix budget at every target and prefi
     // Reference access remains evidence, independent of the adjusted recommendation.
     Assert.Equal(Some 180<stageLength>, tryFullSort99 simpleSorterModelType.Msuf4 16<channelCount>)
 
+[<Theory>]
+[<InlineData(4, 5, 9, 14)>]
+[<InlineData(10, 34, 52, 64)>]
+[<InlineData(16, 77, 113, 149)>]
+[<InlineData(32, 228, 329, 468)>]
+let ``msrs adds half the original suffix rounded up after prefix credit`` width old50 old90 old99 =
+    for percent, oldFull in [50, old50; 90, old90; 99, old99] do
+        for prefix in [0..5] do
+            let suffix = max 1 (oldFull - prefix)
+            let info = SimpleSorterStageLengths.recommend percent (width * 1<channelCount>) (prefix * 1<stageLength>) simpleSorterModelType.Msrs
+            Assert.Equal(suffix + (suffix + 1) / 2, int info.Stages)
+            Assert.True(info.IsEstimate)
+            Assert.Contains("MSRS 1.5x", info.Source)
+
 [<Fact>]
-let ``mssi and msrs budgets are unchanged by the msuf4 adjustment`` () =
-    for model, expected in [simpleSorterModelType.Mssi, [66; 92; 132]; simpleSorterModelType.Msrs, [76; 112; 148]] do
-        let actual = [50; 90; 99] |> List.map (fun percent ->
-            SimpleSorterStageLengths.recommend percent 16<channelCount> 1<stageLength> model)
-        Assert.Equal<int list>(expected, actual |> List.map (fun info -> int info.Stages))
-        Assert.All(actual, fun info -> Assert.DoesNotContain("MSUF4", info.Source))
+let ``msrs adjustment leaves raw reference rows half merges and mssi unchanged`` () =
+    Assert.Equal(Some 149<stageLength>, tryFullSort99 simpleSorterModelType.Msrs 16<channelCount>)
+    Assert.Equal(351<stageLength>, (halfMergeDefault simpleSorterModelType.Msrs 32<channelCount>).Stages)
+    let mssi = [50; 90; 99] |> List.map (fun percent ->
+        (SimpleSorterStageLengths.recommend percent 16<channelCount> 1<stageLength> simpleSorterModelType.Mssi).Stages |> int)
+    Assert.Equal<int list>([66; 92; 132], mssi)
 
 [<Theory>]
 [<InlineData(1, 0, 99)>]
@@ -135,10 +149,11 @@ let ``four channel recommendations are checked against every input on independen
         [0..count-1] |> List.filter succeeds |> List.length |> float |> fun successes -> successes / float count
     for model in [simpleSorterModelType.Msce; simpleSorterModelType.Mssi; simpleSorterModelType.Msrs; simpleSorterModelType.Msuf4] do
         for percent in [50;90;99] do
-            let stages = (SimpleSorterStageLengths.recommend percent 4<channelCount> 0<stageLength> model).Stages
+            let info = SimpleSorterStageLengths.recommend percent 4<channelCount> 0<stageLength> model
+            let stages = info.Stages
             let actual = successFraction model stages
             Assert.True(actual >= float percent / 100.0 - 0.04, $"{model} at {stages}: requested {percent} percent, observed {actual:P1}")
-            // The empirical safety adjustment is intentionally above the minimum.
-            if model <> simpleSorterModelType.Msuf4 then
+            // Only direct reference rows target the minimum passing budget.
+            if not info.IsEstimate then
                 let previous = successFraction model (stages - 1<stageLength>)
                 Assert.True(previous < float percent / 100.0 + 0.04, $"{model} at {stages - 1<stageLength>}: threshold already exceeded ({previous:P1})")
