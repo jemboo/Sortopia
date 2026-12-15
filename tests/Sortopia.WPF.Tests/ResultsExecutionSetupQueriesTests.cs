@@ -762,6 +762,93 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
     }
 
     [Fact]
+    public async Task Execution_remembers_the_row_order_and_sort_arrows_when_returning_to_a_folder()
+    {
+        var workspace = await Generate();
+        try
+        {
+            using var model = await WorkspaceRunExecutionTests.OpenExecutionAsync(workspace);
+            var folder = model.Folder;
+            model.Rows[^1].IsSelected = true;
+            await WorkspaceRunExecutionTests.ExecuteCheckedFilesAsync(model);
+            Assert.Equal("Complete", model.Rows[^1].Status);
+            Assert.Equal("Pending", model.Rows[0].Status);
+            Exception? failure = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var dispatcher = Dispatcher.CurrentDispatcher;
+                    SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+                    var view = new ResultsExecutionPanel { DataContext = model };
+                    void Layout()
+                    {
+                        dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                        view.Measure(new Size(1350, 850)); view.Arrange(new Rect(0, 0, 1350, 850)); view.UpdateLayout();
+                    }
+                    void OpenFolder(string path)
+                    {
+                        var loading = model.SetFolderAsync(path);
+                        if (!loading.IsCompleted)
+                        {
+                            var frame = new DispatcherFrame();
+                            loading.GetAwaiter().OnCompleted(() => frame.Continue = false);
+                            Dispatcher.PushFrame(frame);
+                        }
+                        loading.GetAwaiter().GetResult();
+                        Layout();
+                        Assert.Empty(model.Error);
+                    }
+                    Layout();
+                    var grid = (DataGrid)view.FindName("RunParametersGrid");
+                    DataGridColumn Column(string name) => grid.Columns.Single(c => Equals(c.Header, name));
+                    string[] Order() => grid.Items.Cast<WorkItemStatusRow>().Select(row => row.FileName).ToArray();
+                    CheckSorting(grid, Column("Setup · Repl"), Layout);
+                    var secondary = Column("SorterEvalType");
+                    grid.Items.SortDescriptions.Add(new SortDescription(secondary.SortMemberPath, ListSortDirection.Ascending));
+                    secondary.SortDirection = ListSortDirection.Ascending;
+                    var expected = Order();
+                    void CheckOrder()
+                    {
+                        Assert.Equal(expected, Order());
+                        Assert.Equal(ListSortDirection.Descending, Column("Setup · Repl").SortDirection);
+                        Assert.Equal(ListSortDirection.Ascending, Column("SorterEvalType").SortDirection);
+                        Assert.Equal(2, grid.Items.SortDescriptions.Count);
+                    }
+                    view.DataContext = null;
+                    Layout();
+                    view = new ResultsExecutionPanel { DataContext = model };
+                    grid = (DataGrid)view.FindName("RunParametersGrid");
+                    Layout();
+                    CheckOrder();
+
+                    var other = Directory.CreateDirectory(Path.Combine(temporary.FullName, "Other", "runParameters")).FullName;
+                    OpenFolder(other);
+                    Assert.Empty(grid.Items.SortDescriptions);
+                    OpenFolder(folder);
+                    CheckOrder();
+                    // The final file is the only complete one. Sorting on the
+                    // initial "Checking" values alone leaves it at the bottom.
+                    ClickHeader(grid, Column("Status"), Layout);
+                    var byStatus = Order();
+                    Assert.Equal(model.Rows[^1].FileName, byStatus[0]);
+                    OpenFolder(folder);
+                    Assert.Equal(ListSortDirection.Ascending, Column("Status").SortDirection);
+                    Assert.Single(grid.Items.SortDescriptions);
+                    Assert.Equal("Complete", grid.Items.Cast<WorkItemStatusRow>().First().Status);
+                    Assert.Equal(byStatus, Order());
+                    view.DataContext = null;
+                }
+                catch (Exception error) { failure = error; }
+                finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); }
+            });
+            thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
+            if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+        finally { workspace.Cancel(); }
+    }
+
+    [Fact]
     public async Task Setup_values_are_visible_and_copyable_without_an_execution_error()
     {
         var workspace = await Generate();
@@ -803,6 +890,28 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
                     text.SelectAll(); Assert.Equal(text.Text, text.SelectedText);
                     Assert.InRange(text.ActualWidth, 200, grid.ActualWidth - 24);
                     Assert.Equal(5, grid.FrozenColumnCount); Assert.True(grid.IsReadOnly);
+                    var picker = ((Button)panel.FindName("ColumnsButton")).ContextMenu!;
+                    picker.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+                    void Choose(string label, bool visible)
+                    {
+                        var item = picker.Items.OfType<MenuItem>().Single(item => Equals(item.Header, label));
+                        if (item.IsCheckable) item.IsChecked = visible;
+                        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                        Layout();
+                    }
+                    var parameter = grid.Columns.Single(c => Equals(c.Header, "SorterEvalType"));
+                    Choose("Setup · Repl", false);
+                    Assert.Equal(Visibility.Collapsed, column.Visibility);
+                    Assert.Equal(Visibility.Visible, parameter.Visibility);
+                    Choose("File name", false);
+                    Assert.Equal(Visibility.Collapsed, grid.Columns[2].Visibility);
+                    Choose("Hide setup and run parameters", false);
+                    Assert.Equal(Visibility.Collapsed, parameter.Visibility);
+                    Assert.Equal(Visibility.Visible, grid.Columns[1].Visibility);
+                    Choose("SorterEvalType", true);
+                    Assert.Equal(Visibility.Visible, parameter.Visibility);
+                    Assert.Equal(Visibility.Collapsed, column.Visibility);
+                    Assert.True(row.IsExpanded);
                     workspace.SelectConfigurationItem("execution");
                     var workspaceView = new Sortopia.WPF.Views.Pages.Workspace.WorkspacePage { DataContext = workspace };
                     void WorkspaceLayout() { workspaceView.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle); workspaceView.Measure(new Size(1400, 1000)); workspaceView.Arrange(new Rect(0, 0, 1400, 1000)); workspaceView.UpdateLayout(); }
@@ -821,7 +930,10 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
                     var files = (DataGrid)workspaceView.FindName("RunParameterFilesTable");
                     var setupColumn = files.Columns.Single(column => Equals(column.Header, "Setup · Repl"));
                     Assert.Equal(4, files.Items.Count);
+                    Assert.Equal(Visibility.Visible, setupColumn.Visibility);
                     CheckSorting(files, setupColumn, WorkspaceLayout);
+                    Choose("Show all columns", true);
+                    Assert.All(grid.Columns, c => Assert.Equal(Visibility.Visible, c.Visibility));
                 }
                 catch (Exception error) { failure = error; }
                 finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); }
@@ -857,19 +969,19 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
             foreach (var nested in Descendants(child)) yield return nested;
         }
     }
-    private static void CheckSorting(DataGrid grid, DataGridColumn column, Action layout)
+    private static void ClickHeader(DataGrid grid, DataGridColumn column, Action layout)
     {
         Assert.True(grid.CanUserSortColumns); Assert.True(column.CanUserSort);
-        void Click()
-        {
-            var header = Descendants(grid).OfType<DataGridColumnHeader>().Single(header => header.Column == column);
-            typeof(DataGridColumnHeader).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(header, null);
-            layout();
-        }
-        Click();
+        var header = Descendants(grid).OfType<DataGridColumnHeader>().Single(header => header.Column == column);
+        typeof(DataGridColumnHeader).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(header, null);
+        layout();
+    }
+    private static void CheckSorting(DataGrid grid, DataGridColumn column, Action layout)
+    {
+        ClickHeader(grid, column, layout);
         Assert.Equal(ListSortDirection.Ascending, column.SortDirection);
         Assert.Equal(new[] { "2", "2", "10", "10" }, grid.Items.Cast<ISetupQueryRow>().Select(row => row.SetupQueries.Cells[0].Text));
-        Click();
+        ClickHeader(grid, column, layout);
         Assert.Equal(ListSortDirection.Descending, column.SortDirection);
         Assert.Equal(new[] { "10", "10", "2", "2" }, grid.Items.Cast<ISetupQueryRow>().Select(row => row.SetupQueries.Cells[0].Text));
     }

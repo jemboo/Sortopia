@@ -1,5 +1,6 @@
 using System.IO;
 using Sortopia.WPF.Commands;
+using Sortopia.WPF.Settings;
 using Sortopia.Workspaces.Persistence;
 using Sortopia.WPF.ViewModels.Shared.Controls;
 using Sortopia.WPF.ViewModels.Shared;
@@ -27,8 +28,11 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
     private InspectorRunContext? producingRun;
     private readonly Func<ProducingRun, Task>? openRun;
 
-    public FileInspectorPageViewModel(Action goBack, Func<string?, string?> pickFolder, Func<ProducingRun, Task>? openRun = null, Func<string, Guid?, Task>? branchSnapshot = null)
+    private readonly ExecutionColumnSettings columnSettings;
+    public FileInspectorPageViewModel(Action goBack, Func<string?, string?> pickFolder, Func<ProducingRun, Task>? openRun = null, Func<string, Guid?, Task>? branchSnapshot = null, ExecutionColumnSettings? columnSettings = null)
     {
+        this.columnSettings = columnSettings ?? new();
+        this.columnSettings.Changed += NotifyGridHeader;
         this.openRun = openRun;
         OpenRunCommand = new RelayCommand(async () =>
         {
@@ -310,6 +314,7 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
     public void Cancel() { StopHistoryMonitoring(); browseCancellation?.Cancel(); inspectionCancellation?.Cancel(); BinMovie?.Pause(); Lattice?.Pause(); SnapshotMembers?.Cancel(); }
     public void Dispose()
     {
+        columnSettings.Changed -= NotifyGridHeader;
         snapshotBranchDisposed = true;
         Cancel(); IsGridViewer = false; BinMovie = null; Lattice = null; SnapshotMembers = null;
         ClearGridSnapshots(); GridPoolNetworks.Dispose(); GridBinNetworks.Dispose(); gridHistoryCache = null; gridDisplayedHistory = null;

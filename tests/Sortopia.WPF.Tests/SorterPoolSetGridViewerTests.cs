@@ -9,9 +9,13 @@ using Microsoft.FSharp.Collections;
 using Microsoft.FSharp.Core;
 using Sortopia.Evaluation.Sgd;
 using Sortopia.FileDb;
+using Sortopia.Functions;
 using Sortopia.Permutations;
+using Sortopia.Runs;
 using Sortopia.Workspaces.Persistence;
+using Sortopia.WPF.Settings;
 using Sortopia.WPF.ViewModels.Pages.FileInspector;
+using Sortopia.WPF.ViewModels.Shared;
 using Sortopia.WPF.ViewModels.Shared.Controls;
 using Sortopia.WPF.Views.Pages.FileInspector;
 using Sortopia.WPF.Views.Shared.Controls;
@@ -30,12 +34,55 @@ public sealed partial class ToroidalLatticeTests
         var parameters = new Dictionary<string, string> { ["ToroidalMode"] = ToroidalMode.toString(ToroidalMode.defaultForKind(ToroidalModeKind.fromString(mode))) };
         var json = System.Text.Json.JsonSerializer.Serialize(new { FunctionName = "sorter-sgd.toroidal.msuf4.simple",
             Parameters = parameters.Select(value => new { Key = value.Key, Value = value.Value }) });
-        var info = GridFileInfo.Read(Path.Combine(temporary.FullName, "runParameters", "test.msgpack"), new("Run parameters", "", json));
+        var info = GridFileInfo.Read(Path.Combine(temporary.FullName, "runParameters", "test.msgpack"), new("Run parameters", "", json), Token);
         Assert.NotNull(info);
-        Assert.Contains("Mode " + mode, info.Parameters);
-        Assert.Contains(included, info.Parameters);
-        Assert.DoesNotContain(excluded1, info.Parameters);
-        Assert.DoesNotContain(excluded2, info.Parameters);
+        var settings = new ExecutionColumnSettings();
+        var header = info.VisibleAttributes(settings);
+        Assert.Contains("Mode " + mode, header);
+        Assert.Contains(included, header);
+        Assert.DoesNotContain(excluded1, header);
+        Assert.DoesNotContain(excluded2, header);
+        settings.SetVisible([ExecutionColumnId.Parameter("ToroidalMode")], false);
+        Assert.Empty(info.VisibleAttributes(settings));
+    }
+
+    [Fact]
+    public async Task Summary_header_uses_visible_columns_on_open_refresh_and_reopen()
+    {
+        var path = Save(Store(), Summary(0, 5), repl: 8);
+        var settingsPath = Path.Combine(temporary.FullName, "columns.json");
+        var settings = new ExecutionColumnSettings(settingsPath);
+        using var model = new FileInspectorPageViewModel(() => { }, _ => null, columnSettings: settings);
+        await model.OpenFileAsync(temporary.FullName, path);
+        Assert.Equal("Repl 8", model.GridHeader);
+        settings.SetVisible([ExecutionColumnId.Parameter("Repl"), ExecutionColumnId.File("File name"),
+            ExecutionColumnId.File("Generations"), ExecutionColumnId.File("Executor")], false);
+        Assert.Empty(model.GridHeader);
+        Assert.Empty(model.GridFileName);
+        Assert.DoesNotContain("generations", model.GridContext);
+        Assert.DoesNotContain("sorter-sgd", model.GridContext);
+        await model.RefreshAsync();
+        Assert.Empty(model.GridHeader);
+        var restored = new ExecutionColumnSettings(settingsPath);
+        Assert.Empty(model.GridFile!.VisibleAttributes(restored));
+        restored.SetVisible([ExecutionColumnId.Parameter("Repl")], true);
+        Assert.Equal("Repl 8", model.GridFile.VisibleAttributes(restored));
+    }
+
+    [Fact]
+    public void Grid_header_distinguishes_each_setup_input_from_same_named_results_parameters()
+    {
+        var pools = sortopiaDataType.NewSorterPoolSet("");
+        var tests = sortopiaDataType.NewSortableTests("");
+        var setup = new SetupQueryData();
+        setup.Inputs[pools] = [ParameterBinding.create(ParamKeys.replKey, 1)];
+        setup.Inputs[tests] = [ParameterBinding.create(ParamKeys.replKey, 2)];
+        var info = new GridFileInfo("x", "Project", "executor",
+            new Dictionary<string, string> { ["Repl"] = "3", ["Lifespan"] = "400", ["SorterCountPerPool"] = "8" }, "") { Setup = setup };
+        var settings = new ExecutionColumnSettings();
+        settings.SetVisible([new SetupQueryKey(tests, "Repl").ColumnId, ExecutionColumnId.Parameter("Repl"),
+            ExecutionColumnId.Parameter("SorterCountPerPool")], false);
+        Assert.Equal("Setup · SorterPoolSet · Repl 1 · Lifespan 400", info.VisibleAttributes(settings));
     }
 
     [Theory]
@@ -61,8 +108,8 @@ public sealed partial class ToroidalLatticeTests
         {
             Assert.Equal(path, model.GridFile!.FullPath);
             Assert.Equal(Path.GetFileName(path), model.GridFile.FileName);
-            Assert.Contains("4 × 2 torus", model.GridHeader);
-            Assert.Contains("File generations 0–5", model.GridHeader);
+            Assert.Contains("4 × 2 torus", model.GridContext);
+            Assert.Contains("File generations 0–5", model.GridContext);
             Assert.Empty(model.ProducingRuns);
             Assert.Equal("2 saved generations · 0–5", model.GridHistoryStatus);
             await model.RefreshAsync();
@@ -124,7 +171,7 @@ public sealed partial class ToroidalLatticeTests
             try
             {
                 page.Measure(new Size(1100, 780)); page.Arrange(new Rect(0, 0, 1100, 780)); page.UpdateLayout();
-                Assert.Equal("SorterPoolSet Grid viewer", ((TextBlock)page.FindName("PageTitle")).Text);
+                Assert.Null(page.FindName("PageTitle"));
                 Assert.Equal(model.GridHeader, ((TextBlock)page.FindName("SelectedFileSummary")).Text);
                 Assert.Equal(Path.GetFileName(path), ((TextBlock)page.FindName("SelectedFileName")).Text);
                 var map = (ToroidalLatticeView)page.FindName("PoolLatticeView");

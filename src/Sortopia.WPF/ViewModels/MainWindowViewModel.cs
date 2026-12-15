@@ -32,8 +32,9 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         networksPage = new NetworksPageViewModel(ReturnHome);
         randomNetworksPage = new RandomNetworksPageViewModel(ReturnHome);
         sgdPage = new SgdPageViewModel(ReturnHome);
-        fileInspectorPage = new FileInspectorPageViewModel(ReturnHome, pickWorkspaceFolder, OpenProducingRunAsync, BranchFromSnapshotAsync);
-        resultsExecutionPage = new ResultsExecutionPageViewModel(ReturnHome, pickWorkspaceFolder, launchSettings: new ResultsLaunchSettings(), openRun: OpenProducingRunAsync, inspectHistory: OpenEvolutionHistoryAsync);
+        var columns = ExecutionColumnSettings.Local();
+        fileInspectorPage = new FileInspectorPageViewModel(ReturnHome, pickWorkspaceFolder, OpenProducingRunAsync, BranchFromSnapshotAsync, columns);
+        resultsExecutionPage = new ResultsExecutionPageViewModel(ReturnHome, pickWorkspaceFolder, launchSettings: new ResultsLaunchSettings(), openRun: OpenProducingRunAsync, inspectHistory: OpenEvolutionHistoryAsync, columnSettings: columns);
         workspacePage = new WorkspacePageViewModel(ReturnHome, pickWorkspaceFolder, workspaceSettings ?? new WorkspaceFolderSettings(), confirmWorkspaceChanges, pickExistingWorkspaceFolder, openWorkspaceFolder,
             () => OpenFileInspector(true), OpenWorkspaceResultsExecutionAsync, confirmWorkspaceReset, () => resultsExecutionPage.IsBusy, pickWorkspaceExportFolder);
         resultsExecutionPage.PropertyChanged += (_, e) =>

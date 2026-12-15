@@ -18,7 +18,7 @@ public static class SetupQueryColumns
     public static int GetInsertIndex(DependencyObject target) => (int)target.GetValue(InsertIndexProperty);
     public static void SetInsertIndex(DependencyObject target, int value) => target.SetValue(InsertIndexProperty, value);
     private static void Changed(DependencyObject target, DependencyPropertyChangedEventArgs _) { if (target is DataGrid grid) Refresh(grid); }
-    private sealed class QueryColumn(SetupQueryKey key) : DataGridTextColumn { internal SetupQueryKey Key => key; }
+    internal sealed class QueryColumn(SetupQueryKey key) : DataGridTextColumn { internal SetupQueryKey Key => key; }
 
     internal static void Refresh(DataGrid grid)
     {

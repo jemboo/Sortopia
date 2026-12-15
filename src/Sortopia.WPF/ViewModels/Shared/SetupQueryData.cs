@@ -1,4 +1,5 @@
 using Sortopia.Runs;
+using Sortopia.WPF.Settings;
 
 namespace Sortopia.WPF.ViewModels.Shared;
 
@@ -9,6 +10,7 @@ public interface ISetupQueryRow
 
 internal sealed record SetupQueryKey(sortopiaDataType DataType, string Name)
 {
+    internal ExecutionColumnId ColumnId => new("Setup", Name, SortopiaDataType.kindName(DataType), SortopiaDataType.text(DataType));
     internal string DataTypeLabel => SortopiaDataType.kindName(DataType)
         + (SortopiaDataType.text(DataType) is { Length: > 0 } label ? $" · {label}" : "");
 }

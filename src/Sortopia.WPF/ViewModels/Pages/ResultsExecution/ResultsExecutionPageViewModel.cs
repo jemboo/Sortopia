@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.IO;
 using Sortopia.FileDb;
 using Sortopia.Functions;
@@ -108,8 +109,20 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
     private readonly Func<ProducingRun, Task>? openRun;
     private readonly Func<string, string, Task>? inspectHistory;
 
-    public ResultsExecutionPageViewModel(Action goBack, Func<string?, string?> pickFolder, Action<string, string>? launchTerminal = null, ResultsLaunchSettings? launchSettings = null, Func<ProducingRun, Task>? openRun = null, Func<string, string, Task>? inspectHistory = null)
+    internal ExecutionColumnSettings ColumnSettings { get; }
+    internal event Action? RowsInspected;
+    // The shell keeps this model when navigation replaces the execution table.
+    // Store column identities because the cell indices depend on the current run filter.
+    private readonly Dictionary<string, (ExecutionColumnId Column, ListSortDirection Direction)[]> sortOrders = new(StringComparer.OrdinalIgnoreCase);
+    internal (ExecutionColumnId Column, ListSortDirection Direction)[] SortOrder
     {
+        get => sortOrders.GetValueOrDefault(Folder, []);
+        set => sortOrders[Folder] = value;
+    }
+
+    public ResultsExecutionPageViewModel(Action goBack, Func<string?, string?> pickFolder, Action<string, string>? launchTerminal = null, ResultsLaunchSettings? launchSettings = null, Func<ProducingRun, Task>? openRun = null, Func<string, string, Task>? inspectHistory = null, ExecutionColumnSettings? columnSettings = null)
+    {
+        ColumnSettings = columnSettings ?? new();
         this.inspectHistory = inspectHistory;
         OpenEvolutionHistoryCommand = new RelayCommand(async () => await OpenEvolutionHistoryAsync(), () => CanOpenEvolutionHistory);
         OpenSnapshotCommand = new RelayCommand(async () => await OpenSnapshotAsync(), () => CanOpenEvolutionHistory);
@@ -474,6 +487,7 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
             finally
             {
                 foreach (var row in toCheck) row.CancelInspection();
+                if (ReferenceEquals(files, loaded)) RowsInspected?.Invoke();
             }
         }
     }

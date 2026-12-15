@@ -2,18 +2,23 @@ using System.IO;
 using System.Text.Json;
 using Sortopia.Evaluation.Sgd;
 using Sortopia.FileDb;
+using Sortopia.Functions;
+using Sortopia.Runs;
 using Sortopia.Workspaces.Persistence;
 using Sortopia.WPF.Commands;
 using Sortopia.WPF.Models;
+using Sortopia.WPF.Settings;
+using Sortopia.WPF.ViewModels.Shared;
 using Sortopia.WPF.ViewModels.Shared.Controls;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
-public sealed record GridFileInfo(string FullPath, string ProjectName, string FunctionName, string Parameters, string Generations)
+public sealed record GridFileInfo(string FullPath, string ProjectName, string FunctionName, IReadOnlyDictionary<string, string> Values, string Generations)
 {
     public string FileName => Path.GetFileName(FullPath);
+    internal SetupQueryData Setup { get; init; } = new();
 
-    internal static GridFileInfo? Read(string path, dataFileInspection inspection)
+    internal static GridFileInfo? Read(string path, dataFileInspection inspection, CancellationToken token = default)
     {
         if (inspection.Json.Length == 0) return null;
         using var json = JsonDocument.Parse(inspection.Json);
@@ -29,31 +34,51 @@ public sealed record GridFileInfo(string FullPath, string ProjectName, string Fu
             || !data.TryGetProperty("DataType", out var type) || type.GetString() != "SorterPoolSummarySet")) return null;
         var values = data.GetProperty(parameters ? "Parameters" : "QueryParameters").EnumerateArray()
             .ToDictionary(value => value.GetProperty("Key").GetString()!, value => value.GetProperty("Value").GetString()!);
-        var labels = new List<string>();
-        if (values.TryGetValue("ToroidalMode", out var modeText))
-        {
-            switch (ToroidalMode.tryParse(modeText)?.Value)
-            {
-                case toroidalMode.Standard mode:
-                    labels.Add($"Mode Standard · Migration interval {mode.Item.Interval} · Migrants/neighbor {mode.Item.Count}"); break;
-                case toroidalMode.Scan mode:
-                    labels.Add($"Mode Scan · Dwell {mode.Item.DwellTime}"); break;
-                case toroidalMode.Diffuse mode:
-                    labels.Add($"Mode Diffuse · Diffusion seed {mode.gridDiffusionSeed}"); break;
-                default: labels.Add($"Mode {modeText}"); break;
-            }
-        }
-        foreach (var (key, label) in new[] { ("SorterCountPerPool", "Capacity/pool"), ("MutationMod", "MutationMod") })
-        {
-            if (values.TryGetValue(key, out var value)) labels.Add($"{label} {value}");
-        }
         var generations = "";
         if (values.TryGetValue("GenerationCurrent", out var last))
             generations = values.TryGetValue("GenerationFirst", out var first) && first != last
                 ? $"File generations {first}–{last}" : $"File generation {last}";
         var folder = Path.GetDirectoryName(path)!;
         var project = parameters ? Path.GetDirectoryName(folder)! : Directory.GetParent(folder)!.Parent!.Parent!.FullName;
-        return new(path, Path.GetFileName(project), name, string.Join(" · ", labels), generations);
+        var info = new GridFileInfo(path, Path.GetFileName(project), name, values, generations);
+        if (parameters || !data.TryGetProperty("First100Dependencies", out var dependencies)) return info;
+        // Summary files carry the exact setup references even without a parameter file.
+        var inputs = dependencies.EnumerateArray().Where(d => d.GetProperty("Phase").GetString() == "Setup")
+            .Select(d => new storedDataReference(d.GetProperty("ProjectId").GetGuid(), d.GetProperty("DataId").GetGuid(),
+                d.GetProperty("QueryId").GetGuid(), runExecutionPhase.Setup,
+                SortopiaDataType.create(d.GetProperty("DataType").GetString()!, d.GetProperty("Label").GetString()!))).ToArray();
+        return info with { Setup = new SavedSetupQueries(project).Read(data.GetProperty("ProjectId").GetGuid(), inputs, token).Queries };
+    }
+
+    internal string VisibleAttributes(ExecutionColumnSettings columns)
+    {
+        var labels = new List<string>();
+        var setupKeys = Setup.Keys.OrderBy(key => key.Name, StringComparer.Ordinal).ThenBy(key => key.DataTypeLabel, StringComparer.Ordinal).ToArray();
+        foreach (var key in setupKeys.Where(key => columns.IsVisible(key.ColumnId)))
+        {
+            var input = setupKeys.Count(other => other.Name == key.Name) > 1 ? key.DataTypeLabel + " · " : "";
+            var value = Setup.Inputs[key.DataType]!.Single(binding => binding.KeyName == key.Name).FormattedValue;
+            labels.Add($"Setup · {input}{key.Name} {value}");
+        }
+        foreach (var (key, value) in Values.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            // Summary coordinates identify a sampled file, not execution parameter columns.
+            if (key is "SummaryGenerations" or "GenerationFirst" or "GenerationCurrent" or "SnapshotInterval"
+                || !columns.IsVisible(ExecutionColumnId.Parameter(key))) continue;
+            labels.Add(key switch
+            {
+                "ToroidalMode" => ToroidalMode.tryParse(value)?.Value switch
+                {
+                    toroidalMode.Standard mode => $"Mode Standard · Migration interval {mode.Item.Interval} · Migrants/neighbor {mode.Item.Count}",
+                    toroidalMode.Scan mode => $"Mode Scan · Dwell {mode.Item.DwellTime}",
+                    toroidalMode.Diffuse mode => $"Mode Diffuse · Diffusion seed {mode.gridDiffusionSeed}",
+                    _ => $"Mode {value}"
+                },
+                "SorterCountPerPool" => $"Capacity/pool {value}",
+                _ => $"{key} {value}"
+            });
+        }
+        return string.Join(" · ", labels);
     }
 }
 
@@ -70,10 +95,14 @@ public sealed partial class FileInspectorPageViewModel
     public object? GridPlayback => IsGridViewer ? (object?)Lattice ?? BinMovie : null;
     public GridFileInfo? GridFile { get => gridFile; private set { SetProperty(ref gridFile, value); NotifyGridHeader(); } }
     public RelayCommand GridReturnCommand { get; private set; } = null!;
-    public string GridHeader => GridFile is null ? "Reading selected file…" : string.Join(" · ", new[] {
+    public string GridHeader => GridFile?.VisibleAttributes(columnSettings) ?? "";
+    public string GridFileName => columnSettings.IsVisible(ExecutionColumnId.File("File name")) ? GridFile?.FileName ?? "" : "";
+    public string GridContext => GridFile is null ? "Reading selected file…" : string.Join(" · ", new[] {
         GridFile.ProjectName,
         Lattice is null ? "" : $"{Lattice.Width} × {Lattice.Height} torus",
-        GridFile.Parameters, GridFile.Generations }.Where(value => value.Length > 0));
+        columnSettings.IsVisible(ExecutionColumnId.File("Generations")) ? GridFile.Generations : "",
+        columnSettings.IsVisible(ExecutionColumnId.File("Executor")) ? GridFile.FunctionName : ""
+        }.Where(value => value.Length > 0));
     public string GridHistoryStatus => BinMovie is { Generations.Count: > 0 } movie
         ? $"{movie.Generations.Count:N0} saved generations · {movie.Generations[0]:N0}–{movie.Generations[^1]:N0}" + GridLoadingStatus
         : IsLoadingGridHistory ? $"Loading saved summaries… {gridFilesLoaded:N0} files loaded"
@@ -92,6 +121,8 @@ public sealed partial class FileInspectorPageViewModel
     private void NotifyGridHeader()
     {
         OnPropertyChanged(nameof(GridHeader));
+        OnPropertyChanged(nameof(GridContext));
+        OnPropertyChanged(nameof(GridFileName));
         OnPropertyChanged(nameof(GridHistoryStatus));
         OnPropertyChanged(nameof(GridLatticeMessage));
     }

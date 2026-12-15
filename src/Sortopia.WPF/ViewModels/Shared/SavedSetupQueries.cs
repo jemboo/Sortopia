@@ -10,20 +10,23 @@ internal sealed class SavedSetupQueries(string projectFolder)
     private readonly Dictionary<storedDataReference, (string Values, string Details, parameterBinding[]? Bindings)> cache = [];
     private readonly Dictionary<Guid, SortopiaFileDb> stores = [];
 
-    internal (string Values, string Details, SetupQueryData Queries) Read(runParameters item, CancellationToken token)
+    internal (string Values, string Details, SetupQueryData Queries) Read(runParameters item, CancellationToken token) =>
+        Read(item.ProjectId, item.SetupInputs, token);
+
+    internal (string Values, string Details, SetupQueryData Queries) Read(Guid projectId, IReadOnlyCollection<storedDataReference> inputs, CancellationToken token)
     {
         var queries = new SetupQueryData();
-        if (item.SetupInputs.IsEmpty) return ("—", "These results do not consume setup files.", queries);
-        if (!stores.TryGetValue(item.ProjectId, out var store))
-            stores[item.ProjectId] = store = new SortopiaFileDb(projectFolder, item.ProjectId);
+        if (inputs.Count == 0) return ("—", "These results do not consume setup files.", queries);
+        if (!stores.TryGetValue(projectId, out var store))
+            stores[projectId] = store = new SortopiaFileDb(projectFolder, projectId);
         var rows = new List<(string Values, string Details)>();
-        foreach (var reference in item.SetupInputs.Distinct().OrderBy(input => SortopiaDataType.kindName(input.DataType), StringComparer.Ordinal)
+        foreach (var reference in inputs.Distinct().OrderBy(input => SortopiaDataType.kindName(input.DataType), StringComparer.Ordinal)
             .ThenBy(input => SortopiaDataType.text(input.DataType), StringComparer.Ordinal))
         {
             token.ThrowIfCancellationRequested();
             var text = SortopiaDataType.text(reference.DataType);
             var label = SortopiaDataType.kindName(reference.DataType) + (text.Length == 0 ? "" : $" · {text}");
-            if (reference.Phase != runExecutionPhase.Setup || reference.ProjectId != item.ProjectId)
+            if (reference.Phase != runExecutionPhase.Setup || reference.ProjectId != projectId)
             {
                 rows.Add(($"{label}: Unavailable", $"{label}: The input is not a setup file in this project."));
                 queries.Inputs[reference.DataType] = null;

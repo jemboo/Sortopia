@@ -18,14 +18,18 @@
         <Grid MinWidth="880" MinHeight="640" Width="{Binding ViewportWidth, ElementName=GridViewport}" Height="{Binding ViewportHeight, ElementName=GridViewport}">
             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
             <Grid x:Name="FileHeader" Margin="0,0,0,14">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                <TextBlock x:Name="PageTitle" Text="SorterPoolSet Grid viewer" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,20,0" />
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" ToolTip="{Binding GridFile.FullPath}">
-                    <TextBlock x:Name="SelectedFileSummary" Text="{Binding GridHeader}" TextWrapping="Wrap" />
-                    <TextBlock x:Name="SelectedFileName" Text="{Binding GridFile.FileName}" TextTrimming="CharacterEllipsis"
-                               Foreground="{StaticResource Workspace.TextSecondary}" FontSize="11" Margin="0,3,0,0" />
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <ScrollViewer MaxHeight="72" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  AutomationProperties.Name="Visible run attributes">
+                        <TextBlock x:Name="SelectedFileSummary" Text="{Binding GridHeader}" TextWrapping="Wrap" FontWeight="SemiBold" LineHeight="18" />
+                    </ScrollViewer>
+                    <WrapPanel ToolTip="{Binding GridFile.FullPath}" Margin="0,3,0,0" TextElement.Foreground="{StaticResource Workspace.TextSecondary}" TextElement.FontSize="11">
+                        <TextBlock Text="{Binding GridContext}" TextTrimming="CharacterEllipsis" Margin="0,0,12,0" />
+                        <TextBlock x:Name="SelectedFileName" Text="{Binding GridFileName}" TextTrimming="CharacterEllipsis" />
+                    </WrapPanel>
                 </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                     <Button Content="_Refresh" Command="{Binding RefreshCommand}" ToolTip="Reload saved summaries for this file" Margin="0,0,8,0" />
                     <Button Content="Branch from this snapshot" Command="{Binding BranchFromSnapshotCommand}" ToolTip="{Binding BranchSnapshotHint}" Margin="0,0,8,0" />
                     <Button Content="← _Back" Command="{Binding GridReturnCommand}" Style="{StaticResource PageReturnButtonStyle}" />

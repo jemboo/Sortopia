@@ -6,6 +6,7 @@ using Sortopia.Workspaces.Persistence;
 using Sortopia.FileDb;
 using Sortopia.Runs;
 using Sortopia.Evaluation.Sgd;
+using Sortopia.WPF.ViewModels.Shared;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
@@ -193,6 +194,8 @@ internal sealed record InspectionReport(string Kind, string Description, IReadOn
                 gridFile = gridFile with { Generations = $"Target {SgdRun.target(item.Sgd.Value):N0} generations" };
             if (item.Sgd is null) return new(data.Kind, data.Description, details, []);
             var project = RunParameterFiles.projectFolder(Path.GetDirectoryName(path)!);
+            if (gridFile is not null)
+                gridFile = gridFile with { Setup = new SavedSetupQueries(project).Read(item, token).Queries };
             var store = new SortopiaFileDb(project, item.ProjectId);
             source = new(project, RunOutputFiles.samples(item).Summaries.Select(batch => store.GetPath(batch.Item2.Reference))
                 .Append(path).Append(Path.Combine(project, "runs", $"{item.RunId:D}.msgpack")).ToArray());
@@ -242,7 +245,7 @@ internal sealed record InspectionReport(string Kind, string Description, IReadOn
         {
             if (category.Equals("runParameters", StringComparison.OrdinalIgnoreCase) && data.Kind == "Run parameters")
                 return ReadParameterHistory(path, data, token);
-            var gridFile = GridFileInfo.Read(path, data);
+            var gridFile = GridFileInfo.Read(path, data, token);
             if (gridFile is not null)
                 return new(data.Kind, "Saved pool summaries load one file at a time.", DecodeDetails(data.Json), [],
                     HistorySource: new(Directory.GetParent(folder)!.Parent!.Parent!.FullName, [path], true),
@@ -254,7 +257,7 @@ internal sealed record InspectionReport(string Kind, string Description, IReadOn
             return new(data.Kind, summary is null ? data.Description
                 : $"Saved pool statistics from {history!.Files.Length:N0} related summary sets. Choose a metric and generation, or play the saved sequence. New summaries appear automatically while this page is open.",
                 DecodeDetails(data.Json), [], summary, HistorySource: source, SummaryOnly: summary is not null,
-                PoolSnapshot: category.Equals("SorterPoolSet", StringComparison.OrdinalIgnoreCase), GridFile: GridFileInfo.Read(path, data));
+                PoolSnapshot: category.Equals("SorterPoolSet", StringComparison.OrdinalIgnoreCase));
         }
         var config = WorkspaceFileInspection.inspectConfiguration(root, path, token);
         var description = config.Description + (config.References.Length > 200 ? $" Showing the first 200 of {config.References.Length:N0} referenced-file links; browse the child folder for the rest." : "");
