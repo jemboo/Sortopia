@@ -15,7 +15,7 @@
         xmlns:randomVm="clr-namespace:Sortopia.WPF.ViewModels.Pages.RandomNetworks"
         xmlns:sgdViews="clr-namespace:Sortopia.WPF.Views.Pages.Sgd"
         xmlns:sgdVm="clr-namespace:Sortopia.WPF.ViewModels.Pages.Sgd"
-        Title="Sortopia"
+        Title="{Binding PageTitle, StringFormat='Sortopia - {0}'}"
         Icon="/Sortopia.WPF;component/Assets/sortopia.ico"
         Width="1100"
         Height="780"

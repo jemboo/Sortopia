@@ -60,6 +60,101 @@ module ToroidalDistinctHashesTests =
         Assert.Equal(hashes.Length, (Array.distinct hashes).Length)
         SorterPoolSet.validate value |> ignore
 
+    let private sorted = [|ce.create 0 1; ce.create 2 3; ce.create 0 2; ce.create 1 3; ce.create 1 2|]
+    let private otherSorted = [|ce.create 0 2; ce.create 1 3; ce.create 0 1; ce.create 2 3; ce.create 1 2|]
+    let private unsorted = [|ce.create 0 1|]
+    let private fallbackSettings value =
+        { settings value 2<generation> true false with
+            ParentSorterFraction = 1.0
+            SelectionMeasure = sorterEvalMeasure.CeLength (ceLengthMeasure.create true false) }
+
+    [<Theory>]
+    [<InlineData("scan")>]
+    [<InlineData("diffuse")>]
+    [<InlineData("migration")>]
+    let ``a rejected replacement restores the resident with its advanced cursor and ancestry`` mode =
+        let checkpoint = { source [|sorted; unsorted|] with Generation = 1<generation> }
+        let before = restore checkpoint
+        let configuration = { fallbackSettings checkpoint with TrackGenealogy = true; Generations = 3<generation> }
+        let evolve =
+            match mode with
+            | "migration" -> StandardSgd.resumeObservedMigratingWithSnapshots migration
+            | "diffuse" ->
+                let diffuse =
+                    Seq.initInfinite (fun seed -> { RngType = rngType.Smx; GridDiffusionSeed = UMX.tag seed })
+                    |> Seq.find (fun s -> fst (ToroidalDiffuse.direction s checkpoint.Generation) = 0)
+                StandardSgd.resumeObservedDiffusingWithSnapshots diffuse
+            | _ -> StandardSgd.resumeObservedScanningWithSnapshots scan
+        let boundaries = set [1<generation>; 2<generation>; 3<generation>]
+        let snapshots = ResizeArray<sorterPoolSet>()
+        let final = evolve boundaries snapshots.Add options configuration mutator checkpoint tests
+        let next = snapshots[1]
+        assertDistinct next
+        let resident = Assert.Single snapshots[0].Pools[1].Members
+        Assert.Equal({ resident with MutationIndex = 1<mutationIndex> }, Assert.Single next.Pools[1].Members)
+        Assert.Equal(checkpoint.Pools[0].Members[0].Id, (Assert.Single next.Pools[0].Members).Id)
+        Assert.Equal(before, checkpoint)
+        Assert.Equal(final, evolve boundaries ignore (ParallelOptions(MaxDegreeOfParallelism = 4)) configuration mutator (restore next) tests)
+        // Local permits the two successful copies and never attempts fallback.
+        let local = evolve boundaries ignore options { configuration with DistinctSorterHashes = distinctSorterHashes.Local; Generations = 2<generation> } mutator checkpoint tests
+        Assert.True(SorterEval.getIsSorted (Assert.Single local.Pools[1].Members).Evaluation)
+
+    [<Fact>]
+    let ``fallback respects expiry and cannot claim a hash that survived elsewhere`` () =
+        let value = source [|sorted; unsorted|]
+        let pools = value.Pools |> Array.mapi (fun i p ->
+            { p with Members = [| { p.Members[0] with Lifespan = 2<generation>; Birthday = if i = 0 then 1<generation> else 0<generation> } |] })
+        let checkpoint = { value with Generation = 1<generation>; Pools = pools }
+        let expired = resume true Set.empty { fallbackSettings checkpoint with Lifespan = 2<generation> } checkpoint
+        Assert.Empty expired.Pools[1].Members
+        Assert.Single expired.Pools[0].Members |> ignore
+        // The middle resident loses to an incoming duplicate, but its own
+        // child has already taken the last pool with the resident's hash.
+        let middle = [|ce.create 0 1; ce.create 2 3; ce.create 0 2; ce.create 1 3|]
+        let checkpoint = { source [|sorted; middle; unsorted|] with Generation = 1<generation> }
+        let result = resume true Set.empty { settings checkpoint 2<generation> true false with ParentSorterFraction = 1.0 } checkpoint
+        assertDistinct result
+        Assert.Empty result.Pools[1].Members
+        Assert.Equal(Some checkpoint.Pools[1].Members[0].Id, (Assert.Single result.Pools[2].Members).ParentId)
+
+    [<Fact>]
+    let ``competing fallback claims from an older checkpoint use the existing tie rules`` () =
+        let value = source [|sorted; unsorted; otherSorted; unsorted|]
+        let checkpoint = { value with Generation = 1<generation> }
+        let configuration = fallbackSettings checkpoint
+        let result = resume true Set.empty configuration checkpoint
+        assertDistinct result
+        Assert.Equal(value.Pools[1].Members[0].Id, (Assert.Single result.Pools[1].Members).Id)
+        Assert.Empty result.Pools[3].Members
+        let reversed = resume true Set.empty configuration { checkpoint with Pools = Array.rev checkpoint.Pools }
+        Assert.Equal<sorterPool>(result.Pools, Array.rev reversed.Pools)
+
+    [<Fact>]
+    let ``fallback restores multiple vacancies but only from the admitted parent fraction`` () =
+        let value = source [|sorted; unsorted|]
+        let extra = source [|sorted; unsorted; otherSorted; [|ce.create 0 1; ce.create 2 3|]|]
+        let pools = value.Pools |> Array.mapi (fun i p ->
+            { p with Members = [|p.Members[0]; extra.Pools[i + 2].Members[0]|] })
+        let checkpoint = { value with Generation = 1<generation>; Pools = pools }
+        let configuration = { fallbackSettings checkpoint with SortersPerPool = 2<sorterCount> }
+        let result = resume true Set.empty configuration checkpoint
+        assertDistinct result
+        let ids (pool: sorterPool) = pool.Members |> Array.map _.Id |> Set.ofArray
+        Assert.True(ids pools[1] = ids result.Pools[1])
+        Assert.All(result.Pools[1].Members, fun m -> Assert.Equal(1<mutationIndex>, m.MutationIndex))
+        let limited = resume true Set.empty { configuration with ParentSorterFraction = 0.5 }
+                          { checkpoint with Pools = [|value.Pools[0]; pools[1]|] }
+        assertDistinct limited
+        Assert.Equal(pools[1].Members[0].Id, (Assert.Single limited.Pools[1].Members).Id)
+
+    [<Fact>]
+    let ``fallback does not undo an explicit CE cutoff adjustment`` () =
+        let longResident = Array.append (Array.create 5 (ce.create 0 0)) unsorted
+        let value = source [|sorted; longResident|]
+        let result = run true Set.empty ignore { fallbackSettings value with Generations = 1<generation> } value
+        Assert.Equal(4<ceIndex>, result.Pools[1].RawCeLength)
+        Assert.Empty result.Pools[1].Members
+
     [<Theory>]
     [<InlineData("independent")>]
     [<InlineData("migration")>]

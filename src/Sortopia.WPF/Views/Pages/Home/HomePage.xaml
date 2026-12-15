@@ -14,8 +14,6 @@
                             <Setter Property="Margin" Value="0,0,0,8" />
                         </Style>
                     </StackPanel.Resources>
-                    <TextBlock Text="Sortopia" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,4" />
-                    <TextBlock Text="Sorting network tools" Foreground="{StaticResource Workspace.TextSecondary}" Margin="0,0,0,20" />
                     <Button Content="_Sorting networks" Command="{Binding OpenNetworksCommand}"
                             AutomationProperties.Name="Sorting networks" ToolTip="Explore the sorting network catalog" />
                     <Button Content="_Random networks" Command="{Binding OpenRandomNetworksCommand}"

@@ -3486,8 +3486,10 @@ public sealed class RandomNetworkTests
             }
             Layout();
             var home = Assert.IsType<HomePageViewModel>(shell.CurrentPage);
+            Assert.Equal("Sortopia - Home", window.Title);
             home.OpenSgdCommand.Execute(null);
             Layout();
+            Assert.Equal("Sortopia - SGD Setup", window.Title);
             var presenter = Assert.IsType<ContentPresenter>(VisualTreeHelper.GetChild(content, 0));
             var page = Assert.IsType<Sortopia.WPF.Views.Pages.Sgd.SgdPage>(VisualTreeHelper.GetChild(presenter, 0));
             var vm = Assert.IsType<SgdPageViewModel>(page.DataContext);
@@ -3527,6 +3529,7 @@ public sealed class RandomNetworkTests
             channels.GetBindingExpression(ComboBox.SelectedItemProperty)!.UpdateSource();
             vm.SamplingStepCommand.Execute(null);
             Layout();
+            Assert.Equal("Sortopia - SGD Sampling", window.Title);
             Assert.Equal(2, (int)vm.CurrentStep);
             var makeOne = (Button)FindSgdElement(page, "MakeOneButton");
             var batch = (Button)FindSgdElement(page, "BatchButton");
@@ -3561,6 +3564,7 @@ public sealed class RandomNetworkTests
             evolve.Command.Execute(evolve.CommandParameter);
             Assert.Equal(3, (int)vm.CurrentStep);
             Layout();
+            Assert.Equal("Sortopia - SGD Evolution", window.Title);
             Assert.Equal("CE swap frequency", ((TextBlock)FindSgdElement(page, "UsageLegendTitle")).Text);
             var index = (TextBox)FindSgdElement(page, "NetworkIndex");
             var parent = Results(vm).NetworkHistory.Current!;
@@ -3579,12 +3583,14 @@ public sealed class RandomNetworkTests
             vm.ReturnHomeCommand.Execute(null);
             home.OpenWorkspaceCommand.Execute(null);
             Layout();
+            Assert.Equal("Sortopia - Workspace", window.Title);
             presenter = Assert.IsType<ContentPresenter>(VisualTreeHelper.GetChild(content, 0));
             Assert.IsType<Sortopia.WPF.Views.Pages.Workspace.WorkspacePage>(VisualTreeHelper.GetChild(presenter, 0));
             Assert.IsType<WorkspacePageViewModel>(shell.CurrentPage).ReturnHomeCommand.Execute(null);
             home.OpenSgdCommand.Execute(null);
             Layout();
             Assert.Same(vm, shell.CurrentPage);
+            Assert.Equal("Sortopia - SGD Evolution", window.Title);
             presenter = Assert.IsType<ContentPresenter>(VisualTreeHelper.GetChild(content, 0));
             var original = Assert.IsType<Sortopia.WPF.Views.Pages.Sgd.SgdPage>(VisualTreeHelper.GetChild(presenter, 0));
             Assert.Same(vm, original.DataContext);

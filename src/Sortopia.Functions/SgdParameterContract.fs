@@ -89,7 +89,7 @@ module internal SgdParameterContract =
             "Maximum generations a member can stay in the pool. Zero means unlimited. A lifespan of 1 lets each member breed once. Migration preserves age."
             (fun value -> value >= 0)
         ParameterRules.create ParamKeys.distinctSorterHashesKey ["Local"; "Global"; "None"]
-            "Local retains the oldest representative of each evaluated sorter hash within each pool; Global retains one across all pools, including migrant copies; None allows duplicates. Applies to survivor selection; Global also filters generation-zero seeds. Local preserves initial selection. Global may empty pools; interacting pools can refill from neighbors." (fun _ -> true)
+            "Local keeps the oldest representative of each evaluated sorter hash in each pool. Global keeps one across all pools, including migrant copies and generation-zero seeds. When Global rejects a replacement, an eligible resident with an unused hash can return. None allows duplicates." (fun _ -> true)
         ParameterRules.create ParamKeys.trackGenealogyKey ["True"; "False"]
             "Record survivor ancestry back to the previous permanent snapshot. False skips history tracking; snapshots still support continuation and member inspection." (fun _ -> true)
         for key in [ParamKeys.sorterPoolCountKey; ParamKeys.sorterCountPerPoolKey; ParamKeys.sorterChildCountKey; ParamKeys.adjustCeLengthFrequencyKey] do

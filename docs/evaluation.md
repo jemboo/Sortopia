@@ -493,6 +493,16 @@ only one destination, including the original pool. Hashes reflect each member's
 saved evaluation at its pool's CE limit. Equality is hash equality, including
 the existing possibility of a fingerprint collision.
 
+After either survivor selection or migration, a pool that loses a global
+duplicate can reclaim a displaced resident. Each winning hash is reserved
+first. Only the vacated slots are available, and only for residents with
+unclaimed hashes. The original parent fraction, lifespan check, CE adjustment,
+and destination evaluations still apply. If the last successful candidate was
+removed, the usual recovery rule can retain an unsuccessful resident.
+Competing fallback claims use the same age and ID ordering. Any further
+vacancies can use the next available residents. A restored member keeps its
+birthday, genealogy, and already advanced mutation cursor.
+
 Selection caches scores and uses one candidate ranking buffer, retaining the
 same birthday, member-ID, score, recovery and mutation-cursor rules. Small pools
 find local hash representatives without a hash-table allocation. Global filtering
@@ -509,10 +519,9 @@ continues assigning every source model once.
 
 Deduplication may reduce pool sizes to zero. Empty pools keep their IDs, lattice
 positions, and CE limits. They generate no children, but scan/diffusion neighbors or
-migration can provide members later. Independent empty pools remain empty. Discarded local candidates are not retained
-for backfilling: holes are filled by later evolution. The extra storage is one
-representative per surviving hash, with linear passes over the population;
-whole-grid mutant storage is unnecessary.
+migration can provide members later. Independent empty pools remain empty.
+The fallback keeps resident references only for the current selection pass.
+It does not retain discarded mutants or add data to checkpoints.
 
 Snapshots, continuation, and cross-pool ancestry support empty lattice pools.
 Summary rows record `MemberCount=0`, empty success/failure histograms, and finite

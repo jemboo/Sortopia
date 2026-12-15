@@ -158,38 +158,68 @@ module StandardSgd =
     let prune settings pool = prunePool false settings pool
 
     /// Extend the local oldest-representative rule across the surviving population.
-    /// Pool IDs break ties between copies of the same member. Two linear passes
-    /// retain only one index per hash, without keeping a grid's worth of mutants.
-    let private globalHashFilter (token: System.Threading.CancellationToken) (capacity: int) =
+    /// Pool IDs break ties between copies of the same member.
+    let private globalHashFilter (token: System.Threading.CancellationToken) (capacity: int) settings (reserves: sorterPoolMember array array) =
         // A run owns this scratch dictionary; parallel pool workers never use it.
         // Reuse its storage, but clear member references before returning a snapshot.
         let winners = Dictionary<int<sequenceHash>, struct (int * sorterPoolMember)>(capacity)
-        fun (pools: sorterPool array) ->
-            try
-                pools |> Array.iteri (fun poolIndex pool ->
-                    for memberValue in pool.Members do
-                        token.ThrowIfCancellationRequested()
-                        let hash = SorterEval.getSequenceHash memberValue.Evaluation
-                        let keepPrevious =
-                            match winners.TryGetValue hash with
-                            | true, struct (previousPool, previous) ->
-                                let order = compareOldest previous memberValue
-                                order < 0 || (order = 0 && pools[previousPool].Id <= pool.Id)
-                            | _ -> false
-                        if not keepPrevious then winners[hash] <- struct (poolIndex, memberValue))
+        let offered = HashSet<int<sequenceHash>>()
+        let unclaimed (m: sorterPoolMember) = not (winners.ContainsKey (SorterEval.getSequenceHash m.Evaluation))
+        let refill poolIndex (pool: sorterPool) kept =
+            let residents = if reserves.Length = 0 then [||] else reserves[poolIndex]
+            if residents.Length = 0 then kept
+            elif pool.Members.Length = 1 && residents.Length = 1 then
+                // With one vacant slot and one resident the ranking is trivial.
+                if unclaimed residents[0] then residents else kept
+            else
+                let available = Array.filter unclaimed residents
+                if Array.isEmpty available then kept
+                else
+                    // The winners keep their ranks. Reuse local selection so
+                    // recovery applies if the last successful candidate lost.
+                    let retry = prunePool true settings { pool with Members = Array.append kept available }
+                    Array.truncate pool.Members.Length retry.Members
+        let rec resolve (pools: sorterPool array) =
+            winners.Clear()
+            offered.Clear()
+            pools |> Array.iteri (fun poolIndex pool ->
+                for memberValue in pool.Members do
+                    token.ThrowIfCancellationRequested()
+                    let hash = SorterEval.getSequenceHash memberValue.Evaluation
+                    let keepPrevious =
+                        match winners.TryGetValue hash with
+                        | true, struct (previousPool, previous) ->
+                            let order = compareOldest previous memberValue
+                            order < 0 || (order = 0 && pools[previousPool].Id <= pool.Id)
+                        | _ -> false
+                    if not keepPrevious then winners[hash] <- struct (poolIndex, memberValue))
+            let mutable conflict = false
+            let selected =
                 pools |> Array.mapi (fun poolIndex pool ->
                     token.ThrowIfCancellationRequested()
                     let isWinner (memberValue: sorterPoolMember) =
                         let struct (winnerPool, winner) = winners[SorterEval.getSequenceHash memberValue.Evaluation]
                         winnerPool = poolIndex && winner.Id = memberValue.Id
                     if pool.Members |> Array.forall isWinner then pool
-                    else { pool with Members = pool.Members |> Array.filter isWinner })
-            finally winners.Clear()
+                    else
+                        let members = pool.Members |> Array.filter isWinner |> refill poolIndex pool
+                        for m in members do
+                            if unclaimed m && not (offered.Add(SorterEval.getSequenceHash m.Evaluation)) then conflict <- true
+                        { pool with Members = members })
+            // Re-evaluation or an older checkpoint can give two reserves the
+            // same hash. Resolve simultaneous claims by age and ID, never pool
+            // iteration order. Each retry has strictly more occupied hashes.
+            if conflict then resolve selected else selected
+        fun pools ->
+            try resolve pools
+            finally
+                winners.Clear()
+                Array.Fill(reserves, Array.empty)
 
     let private distinctSeeds token settings pools =
         match settings.DistinctSorterHashes with
         | distinctSorterHashes.None -> pools
-        | distinctSorterHashes.Global -> globalHashFilter token (pools |> Array.sumBy (fun pool -> pool.Members.Length)) pools
+        | distinctSorterHashes.Global -> globalHashFilter token (pools |> Array.sumBy (fun pool -> pool.Members.Length)) settings [||] pools
         // Preserve the legacy per-pool policy: initial selection owns the seeds;
         // Local hash filtering begins with the first survivor selection.
         | distinctSorterHashes.Local -> pools
@@ -340,10 +370,15 @@ module StandardSgd =
             | _ -> ()
         let testsId = snapshot.TestsId
         let lattice = snapshot.Lattice
+        // Workers write only their own destination's reserve. The global pass
+        // consumes and clears it before migration or the next generation.
+        let reserves =
+            if settings.DistinctSorterHashes = distinctSorterHashes.Global then Array.create snapshot.Pools.Length Array.empty
+            else [||]
         let prune = prunePool true settings
         let distinct =
             if settings.DistinctSorterHashes = distinctSorterHashes.Global then
-                globalHashFilter options.CancellationToken (snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length))
+                globalHashFilter options.CancellationToken (snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length)) settings reserves
             else id
         let mapPools transform (source: sorterPool array) =
             let maximum = if options.MaxDegreeOfParallelism > 0 then options.MaxDegreeOfParallelism else Environment.ProcessorCount
@@ -449,10 +484,15 @@ module StandardSgd =
                     if adjust then
                         reevaluateRetained options evaluationTests pool.RawCeLength parentCandidates
                     else parentCandidates
-                let selected =
-                    { pool with Members = Array.append parentCandidates childMembers }
-                    |> (if adjust then adjustCeLength settings.SortedFractionForSizeCutoff else id)
-                    |> prune
+                let expanded = { pool with Members = Array.append parentCandidates childMembers }
+                let candidates = if adjust then adjustCeLength settings.SortedFractionForSizeCutoff expanded else expanded
+                if reserves.Length > 0 then
+                    // Reuse the advanced, unexpired parent candidates. Never
+                    // restore a member removed by the explicit CE adjustment.
+                    reserves[destination] <-
+                        if candidates.Members.Length = expanded.Members.Length then parentCandidates
+                        else parentCandidates |> Array.filter (fun m -> SorterEval.getLastCeIndex m.Evaluation <= candidates.RawCeLength)
+                let selected = prune candidates
                 if settings.TrackGenealogy then
                     let survivors = System.Collections.Generic.Dictionary<_, int>()
                     selected.Members |> Array.iteri (fun index memberValue -> survivors.Add(memberValue.Id, index))
@@ -486,10 +526,10 @@ module StandardSgd =
                     let candidates = Array.append pool.Members incoming |> Array.distinctBy _.Id
                     // The receiving pool owns the CE limit. Refresh evaluations
                     // where necessary before comparing local and incoming models.
-                    let selected =
-                        { pool with Members = reevaluateRetained poolOptions evaluationTests pool.RawCeLength candidates }
-                        |> prune
-                    selected) |> distinct
+                    let evaluated = reevaluateRetained poolOptions evaluationTests pool.RawCeLength candidates
+                    // Residents precede incoming copies and have already advanced this turn.
+                    if reserves.Length > 0 then reserves[destination] <- Array.take pool.Members.Length evaluated
+                    prune { pool with Members = evaluated }) |> distinct
             | _ -> ()
             report (generation + 1<generation>)
         options.CancellationToken.ThrowIfCancellationRequested()

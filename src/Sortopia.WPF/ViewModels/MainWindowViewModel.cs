@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Sortopia.WPF.Settings;
 using Sortopia.WPF.ViewModels.Pages.FileInspector;
 using Sortopia.WPF.ViewModels.Pages.ResultsExecution;
@@ -42,12 +43,35 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             if (e.PropertyName == nameof(ResultsExecutionPageViewModel.IsBusy)) workspacePage.NotifyResetAvailability();
         };
         currentPage = homePage;
+        fileInspectorPage.PropertyChanged += OnSubpageChanged;
+        sgdPage.PropertyChanged += OnSubpageChanged;
     }
 
     public ViewModelBase CurrentPage
     {
         get => currentPage;
-        private set => SetProperty(ref currentPage, value);
+        private set
+        {
+            if (SetProperty(ref currentPage, value)) OnPropertyChanged(nameof(PageTitle));
+        }
+    }
+
+    public string PageTitle => CurrentPage switch
+    {
+        NetworksPageViewModel => "Sorting networks",
+        RandomNetworksPageViewModel => "Random networks",
+        SgdPageViewModel sgd => $"SGD {sgd.CurrentStep}",
+        WorkspacePageViewModel => "Workspace",
+        FileInspectorPageViewModel { IsGridViewer: true } => "SorterPoolSet Grid viewer",
+        FileInspectorPageViewModel => "File inspector",
+        ResultsExecutionPageViewModel => "Results execution",
+        _ => "Home"
+    };
+
+    private void OnSubpageChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender == CurrentPage && e.PropertyName is nameof(FileInspectorPageViewModel.IsGridViewer) or nameof(SgdPageViewModel.CurrentStep))
+            OnPropertyChanged(nameof(PageTitle));
     }
 
     private void OpenWorkspace() => CurrentPage = workspacePage;

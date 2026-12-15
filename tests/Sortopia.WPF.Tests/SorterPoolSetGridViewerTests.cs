@@ -14,7 +14,9 @@ using Sortopia.Permutations;
 using Sortopia.Runs;
 using Sortopia.Workspaces.Persistence;
 using Sortopia.WPF.Settings;
+using Sortopia.WPF.ViewModels;
 using Sortopia.WPF.ViewModels.Pages.FileInspector;
+using Sortopia.WPF.ViewModels.Pages.Home;
 using Sortopia.WPF.ViewModels.Shared;
 using Sortopia.WPF.ViewModels.Shared.Controls;
 using Sortopia.WPF.Views.Pages.FileInspector;
@@ -127,18 +129,64 @@ public sealed partial class ToroidalLatticeTests
     public async Task Grid_back_restores_the_browser_or_returns_to_the_navigation_caller()
     {
         var path = Save(Store(), Summary(0, 5));
-        var returned = false;
-        using var model = new FileInspectorPageViewModel(() => returned = true, _ => null);
+        using var shell = new MainWindowViewModel(_ => null, new WorkspaceFolderSettings(Path.Combine(temporary.FullName, "settings.txt")));
+        var home = Assert.IsType<HomePageViewModel>(shell.CurrentPage);
+        string? title = null;
+        shell.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(shell.PageTitle)) title = shell.PageTitle; };
+        home.OpenFileInspectorCommand.Execute(null);
+        var model = Assert.IsType<FileInspectorPageViewModel>(shell.CurrentPage);
+        Assert.Equal("File inspector", title);
         await model.OpenRootAsync(temporary.FullName);
         await model.InspectAsync(new(WorkspaceFileInspection.entry(path)));
         Assert.True(model.IsGridViewer);
+        Assert.Equal("SorterPoolSet Grid viewer", title);
         model.GridReturnCommand.Execute(null);
         Assert.False(model.IsGridViewer);
-        Assert.False(returned);
+        Assert.Same(model, shell.CurrentPage);
+        Assert.Equal("File inspector", title);
         await model.OpenFileAsync(temporary.FullName, path);
         Assert.True(model.IsGridViewer);
+        Assert.Equal("SorterPoolSet Grid viewer", title);
         model.GridReturnCommand.Execute(null);
-        Assert.True(returned);
+        Assert.Same(home, shell.CurrentPage);
+        Assert.Equal("Home", title);
+    }
+
+    [Fact]
+    public async Task Grid_header_copies_selected_attributes_or_both_lines_without_hidden_columns()
+    {
+        var path = Save(Store(), Summary(0, 5), repl: 8);
+        var columns = new ExecutionColumnSettings();
+        using var model = new FileInspectorPageViewModel(() => { }, _ => null, columnSettings: columns);
+        await model.OpenFileAsync(temporary.FullName, path);
+        Sta(() =>
+        {
+            var page = new SorterPoolSetGridPage { DataContext = model };
+            try
+            {
+                page.Measure(new Size(1100, 780)); page.Arrange(new Rect(0, 0, 1100, 780)); page.UpdateLayout();
+                var header = Assert.IsType<RichTextBox>(page.FindName("HeaderText"));
+                Assert.True(header.IsReadOnly);
+                string? copied = null;
+                DataObject.AddCopyingHandler(header, (_, e) =>
+                {
+                    e.CancelCommand(); // Inspect the copy payload without changing the system clipboard.
+                    copied = e.DataObject.GetData(DataFormats.UnicodeText) as string;
+                });
+                var attributes = header.Document.Blocks.FirstBlock!;
+                header.Selection.Select(attributes.ContentStart, attributes.ContentEnd);
+                header.Copy();
+                Assert.Equal("Repl 8", copied);
+                header.SelectAll();
+                header.Copy();
+                Assert.Equal($"Repl 8\r\n{model.GridContext} {Path.GetFileName(path)}", copied?.TrimEnd());
+                columns.SetVisible([ExecutionColumnId.File("File name")], false);
+                header.SelectAll();
+                header.Copy();
+                Assert.Equal($"Repl 8\r\n{model.GridContext}", copied?.TrimEnd());
+            }
+            finally { page.DataContext = null; }
+        });
     }
 
     [Fact]
@@ -172,8 +220,6 @@ public sealed partial class ToroidalLatticeTests
             {
                 page.Measure(new Size(1100, 780)); page.Arrange(new Rect(0, 0, 1100, 780)); page.UpdateLayout();
                 Assert.Null(page.FindName("PageTitle"));
-                Assert.Equal(model.GridHeader, ((TextBlock)page.FindName("SelectedFileSummary")).Text);
-                Assert.Equal(Path.GetFileName(path), ((TextBlock)page.FindName("SelectedFileName")).Text);
                 var map = (ToroidalLatticeView)page.FindName("PoolLatticeView");
                 var histogram = (SorterBinMovie)page.FindName("sorterBinMovie");
                 Assert.Same(model.Lattice, map.DataContext); Assert.Same(model.BinMovie, histogram.DataContext);

@@ -33,7 +33,7 @@ module SgdFunctions =
         " Lifespan sets the maximum number of generations each member can participate in. Zero means unlimited. Members breed on their last turn and then leave before survivor selection. Migration preserves age." +
         " DistinctSorterHashes=Local retains one representative per evaluated sorter hash within each pool; Global retains one across all pools, including migrant copies; None allows duplicates (default). " +
         "Keep the oldest birthday, then lowest member ID, then lowest pool ID. Apply hash filtering after survivor selection and migration. Global also filters generation-zero seeds; Local preserves initial selection as in legacy per-pool SGD. " +
-        "Global may empty pools; pool identities, positions and CE limits remain. Interacting pools can refill from incoming mutants or migrants; independent empty pools remain empty."
+        "When Global removes a duplicate, an eligible resident with an unused hash can reclaim the vacant slot. Interacting pools can refill from incoming mutants or migrants. Independent empty pools remain empty."
 
     let private accepts family = function
         | sorterModel.Simple (simpleSorterModel.Msuf4 _) -> family = Msuf4
