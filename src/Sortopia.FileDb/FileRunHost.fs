@@ -106,8 +106,7 @@ type FileRunDatabase internal (store: ISortopiaDb, plan: Map<runDataOutput, plan
 module FileResultsHost =
     let plan projectId (config: resultsConfig) parameters (inputs: storedDataReference list) =
         let definition = ResultsFunctionCatalog.requireVersion config.FunctionName config.FunctionVersion
-        FunctionConfiguration.validateOutputs definition config.DataTypes
-        FunctionValidation.validate definition parameters
+        FunctionConfiguration.validateResultsInvocation definition config parameters
         if inputs |> List.exists (fun reference -> reference.ProjectId <> projectId || reference.Phase <> runExecutionPhase.Setup) then
             invalidArg "inputs" "Results inputs must be project-local setup references."
         OutputPlan.create projectId (string config.DatabaseName) false (string config.FunctionName) config.FunctionVersion
@@ -198,7 +197,7 @@ module FileResultsHost =
         let database = FileRunDatabase(store, plan, token, reads, (fun _ -> HostStorage.noSources ()), ?temporarySnapshots = temporary,
                                        validation = validation, reuseHistory = reuseHistory,
                                        selectPools = (fun (reference, selection, count) -> fileStore.SelectPoolSource(reference, selection, count, token)))
-        { Phase = runExecutionPhase.Results; Parameters = parameters; CancellationToken = token; EvaluationParallelism = evaluationParallelism; Reporting = reporting; PreparationCache = None
+        { Phase = runExecutionPhase.Results; Parameters = FunctionParameters.project definition.RequiredParameters parameters; CancellationToken = token; EvaluationParallelism = evaluationParallelism; Reporting = reporting; PreparationCache = None
           Database = database; Outputs = database.Outputs; GenerationProgress = None; EvaluationBudget = None; Sgd = sgd; ResumeSnapshot = resume }
 
     let internal createWithPreparedInputs evaluationParallelism folder projectId config parameters outputs prepared reporting sgd token =

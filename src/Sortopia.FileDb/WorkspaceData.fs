@@ -50,6 +50,7 @@ module WorkspaceData =
         let parameters =
             match selectedGeneration entry parameters with
             | None -> parameters
+            | Some _ when List.contains ParamKeys.sourceGenerationKey.Name keys -> parameters
             | Some generation ->
                 if not (List.contains ParamKeys.generationCurrentKey.Name keys) then invalidArg "SourceGeneration" "This source has no evolution generations."
                 if generation < 0 then invalidArg "SourceGeneration" "SourceGeneration must be nonnegative."

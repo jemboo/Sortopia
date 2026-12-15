@@ -52,6 +52,28 @@ public sealed class WorkspaceResultsSetupQueryTests
     }
 
     [Fact]
+    public void Carrying_a_setup_query_key_publishes_it_without_adding_a_results_span()
+    {
+        var (_, project, run) = Evaluation();
+        var editor = project.Editor!;
+        var choices = Assert.Single(editor.ResultsQueryOutputs).CarryForwardKeys;
+        Assert.Equal(new[] { "ChannelCount", "Repl" }, choices.Select(choice => choice.Key));
+        choices.Single(choice => choice.Key == "Repl").Selected = true;
+        foreach (var current in new[] { editor, run.Editor! })
+        {
+            Assert.Equal(new[] { "Repl" }, Assert.Single(current.ToProjectSettings().resultsDataTypes).queryParameterKeys);
+            Assert.Contains("carried into results: Repl", Assert.Single(current.ResultsQueryOutputs).InspectorSummary);
+            Assert.Empty(current.ResultsQueryKeysError);
+        }
+        Assert.Empty(run.Editor!.ResultsParameters);
+        Assert.Empty(run.Editor.ResultsParametersError);
+        Assert.False(Assert.Single(run.Editor.ResultsQueryOutputs).CarryForwardKeys.Single(key => key.Selected).CanChange);
+        Assert.Single(editor.ResultsQueryOutputs).CarryForwardKeys.Single(key => key.Selected).Selected = false;
+        Assert.Empty(Assert.Single(run.Editor.ToProjectSettings().resultsDataTypes).queryParameterKeys);
+        Assert.Contains(run.Editor.SetupParameters, row => row.Key == "Repl");
+    }
+
+    [Fact]
     public void Results_keys_and_inherited_setup_keys_remain_independent_and_follow_project_changes()
     {
         var (_, project, run) = Evaluation();

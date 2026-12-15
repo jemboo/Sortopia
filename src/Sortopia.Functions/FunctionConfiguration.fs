@@ -9,22 +9,56 @@ module FunctionConfiguration =
         if String.IsNullOrWhiteSpace saved then invalidArg "functionVersion" $"Function '{name}' needs a saved version."
         if saved <> current then invalidOp $"Function '{name}' is fixed at version {saved} in this project, but the installed version is {current}. Create a new project version to execute the current function. Existing saved data remains readable."
 
-    let validateOutputs (definition: functionDefinition<'executor>) (outputs: Map<sortopiaDataType, string<paramKeyName> list>) =
+    let private validateProjections acceptsSetupKey (definition: functionDefinition<'executor>) (outputs: Map<sortopiaDataType, string<paramKeyName> list>) =
         if (outputs |> Map.toList |> List.map fst) <> definition.SortopiaDataTypes then
             invalidArg "dataTypes" "Saved data types, including their text, must exactly match the selected function."
         let required = (if definition.ParametersFromSources then ParamKeys.all else definition.RequiredParameters) |> List.map (fun key -> key.Name) |> Set.ofList
         for dataType in definition.SortopiaDataTypes do
             let actual = outputs[dataType]
-            if not (Set.isSubset (Set.ofList actual) required) || actual.Length <> (Set.ofList actual).Count then
-                invalidArg "queryParameterKeys" $"Query keys for '{dataType}' must be unique required parameters of the selected function."
+            let valid key = required.Contains key || acceptsSetupKey dataType key
+            if not (List.forall valid actual) || actual.Length <> (Set.ofList actual).Count then
+                invalidArg "queryParameterKeys" $"Query keys for '{dataType}' must be unique required parameters of the selected function or query keys of its setup inputs."
+
+    let validateOutputs definition outputs = validateProjections (fun _ _ -> false) definition outputs
+
+    // Algorithm inputs and the snapshot's own sampling coordinates take precedence.
+    let canCarrySetupKey (definition: functionDefinition<resultsFunction>) key =
+        not (definition.RequiredParameters |> List.exists (fun p -> p.Name = key))
+        && not (definition.SupportsEvolutionReporting &&
+                (key = ParamKeys.snapshotIntervalKey.Name || key = ParamKeys.generationCurrentKey.Name || key = ParamKeys.generationFirstKey.Name))
+
+    let resultsSpanKeys (config: resultsConfig) =
+        let definition = ResultsFunctionCatalog.require config.FunctionName
+        config.QueryParameterKeys |> List.filter (fun key -> definition.RequiredParameters |> List.exists (fun p -> p.Name = key))
 
     // A sealed snapshot remains readable when the installed implementation changes.
-    let validateResults (config: resultsConfig) =
+    let private validateResultsWithSetup (setup: setupConfig option) (config: resultsConfig) =
         let definition = ResultsFunctionCatalog.require config.FunctionName
         if String.IsNullOrWhiteSpace config.FunctionVersion then invalidArg "resultsFunctionVersion" "A results function version is required."
         if config.FunctionVersion = definition.Version then
-            validateOutputs definition config.DataTypes
+            let dependencies = definition.OutputDependencies
+            let carried dataType key =
+                canCarrySetupKey definition key &&
+                setup |> Option.exists (fun settings -> settings.Outputs |> List.exists (fun input ->
+                    List.contains input.DataType dependencies[dataType] && List.contains key input.QueryParameterKeys))
+            validateProjections carried definition config.DataTypes
             FunctionValidation.validateDefaults definition config.ParameterDefaults
+
+    let validateResults config = validateResultsWithSetup None config
+    let validateProjectResults (project: projectConfiguration) = validateResultsWithSetup project.Setup project.Results
+
+    /// Portable invocations have frozen setup references, not the producer's
+    /// workspace. Accept typed metadata only on projections with dependencies.
+    let validateResultsInvocation (definition: functionDefinition<resultsFunction>) (config: resultsConfig) (parameters: parameterSet) =
+        let dependencies = definition.OutputDependencies
+        let carried dataType key =
+            not dependencies[dataType].IsEmpty && canCarrySetupKey definition key && (ParamKeys.tryFind key).IsSome
+        validateProjections carried definition config.DataTypes
+        let extra = config.QueryParameterKeys |> List.filter (canCarrySetupKey definition)
+        if extra.IsEmpty then FunctionValidation.validate definition parameters
+        else
+            FunctionParameters.validate (definition.RequiredParameters @ FunctionParameters.sourceRequirements extra) parameters
+            FunctionParameters.project definition.RequiredParameters parameters |> FunctionValidation.validate definition
 
     let requiresSource name dataType =
         let definition = SetupFunctionCatalog.require name
@@ -88,7 +122,8 @@ module FunctionConfiguration =
         if executable && results.SupportsEvolutionReporting && value.Sgd.IsNone then
             invalidArg "sgd" "Set SnapshotInterval and SnapshotCount on the SGD run."
         if config.FunctionVersion = results.Version then
-            FunctionValidation.validateInputs results value.ResultsQueryParameterKeys value.ResultsParameterDefaults value.ResultsParameterSpans
+            validateProjectResults value.ProjectConfiguration
+            FunctionValidation.validateInputs results (resultsSpanKeys config) value.ResultsParameterDefaults value.ResultsParameterSpans
         match value.Setup with
         | None ->
             if executable && not results.SourceDataTypes.IsEmpty then invalidArg "resultsFunctionName" "This results function requires a branch run with setup data."

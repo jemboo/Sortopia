@@ -10,6 +10,15 @@ namespace Sortopia.FileDb.Tests;
 public sealed partial class PreparedExecutionTests
 {
     [Fact]
+    public void Carried_source_generation_does_not_replace_the_selected_snapshot_generation()
+    {
+        var contract = ResultsSourceContracts.forSetup(SetupFunctionNames.poolSource, true, false,
+            ResultsFunctionNames.fromPoolsMsuf4SimpleSgd, sortopiaDataType.NewSorterPoolSet(""), new[] { "SourceGeneration" });
+        Assert.Single(contract.QueryKeys, key => key == "SourceGeneration");
+        Assert.Single(contract.QueryKeys, key => key == "GenerationCurrent");
+    }
+
+    [Fact]
     public void Source_generation_keeps_old_input_identity_and_resolves_only_the_selected_run()
     {
         var branch = PoolBranch(false, "Random(rng=LCG, seed=17)", exact: true);

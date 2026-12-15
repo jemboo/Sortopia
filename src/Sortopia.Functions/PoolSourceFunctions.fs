@@ -28,7 +28,8 @@ module PoolSourceFunctions =
                 let testsValue = host.Database.Load testsReference
                 let pools = match poolValue with sortopiaStorageData.SorterPoolSet value -> SorterPoolSet.validate value | _ -> invalidOp "Expected source SorterPoolSet."
                 let tests = match testsValue with sortopiaStorageData.SortableTests value -> value | _ -> invalidOp "Expected source SortableTests."
-                host.Parameters.TryFind ParamKeys.sourceGenerationKey |> Option.iter (fun generation ->
+                host.Parameters.TryFind ParamKeys.sourceGenerationKey |> Option.iter (fun source ->
+                    let generation = host.Parameters.TryFind ParamKeys.generationCurrentKey |> Option.defaultValue source
                     if int pools.Generation <> generation then invalidArg "SourceGeneration" "The source population does not match SourceGeneration.")
                 if pools.TestsId <> SortableTests.getId tests then invalidArg "tests" "Select the exact SortableTests used by the source pool snapshot."
                 if pools.Pools |> Array.exists (fun pool -> pool.Members |> Array.exists (fun m -> SorterModel.getChannelCount m.Model <> SortableTests.getChannelCount tests)) then

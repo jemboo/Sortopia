@@ -157,7 +157,15 @@
                                 <TextBox Text="{Binding KeysSummary, Mode=OneWay}" Style="{StaticResource SelectableMessage}" />
                             </StackPanel>
                         </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-                        <TextBlock Text="Results inherit these keys through the setup files they consume. Supply their spans under setup; no additional results spans are needed for them." Style="{StaticResource Help}" />
+                        <StackPanel Visibility="{Binding HasCarryForwardKeys, Converter={StaticResource VisibleWhen}}" Margin="0,6,0,4">
+                            <TextBlock Text="Carry setup keys into results" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="Select keys that other projects can use to find this output. Enter their values once in the setup spans." Style="{StaticResource Help}" />
+                            <ItemsControl ItemsSource="{Binding CarryForwardKeys}"><ItemsControl.ItemTemplate><DataTemplate>
+                                <CheckBox Content="{Binding Key}" IsChecked="{Binding Selected}" IsEnabled="{Binding CanChange}"
+                                          Foreground="{DynamicResource Workspace.TextPrimary}" Margin="0,3,0,3"
+                                          AutomationProperties.Name="{Binding Key, StringFormat=Carry setup key {0} into results}" />
+                            </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                        </StackPanel>
                         <TextBlock TextWrapping="Wrap">
                             <Hyperlink x:Name="InheritedSetupQueriesLink" Command="{Binding DataContext.EditProjectQueryProjectionsCommand, RelativeSource={RelativeSource AncestorType={x:Type local:WorkspacePage}}}"
                                        CommandParameter="setupOutputs" Foreground="{DynamicResource Workspace.Accent}">View setup query keys on project</Hyperlink>

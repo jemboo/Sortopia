@@ -36,7 +36,7 @@ public sealed partial class PreparedExecutionTests : IDisposable
             return spans.ToArray();
         }
         var settings = SettingsDto.fromDomain(configuration);
-        results = Spans(settings.resultsDataTypes.SelectMany(output => output.queryParameterKeys), settings.resultsParameterDefaults.Select(ParameterBindingDto.toDomain), results);
+        results = Spans(FunctionConfiguration.resultsSpanKeys(configuration.Results), settings.resultsParameterDefaults.Select(ParameterBindingDto.toDomain), results);
         setup = Spans(settings.setupDataTypes.SelectMany(output => output.queryParameterKeys), settings.setupParameterDefaults.Select(ParameterBindingDto.toDomain), setup);
         settings.resultsParameterDefaults = settings.resultsParameterDefaults.Where(binding => !results.Any(span => span.keyName == binding.keyName)).ToArray();
         settings.setupParameterDefaults = settings.setupParameterDefaults.Where(binding => !setup.Any(span => span.keyName == binding.keyName)).ToArray();
@@ -45,7 +45,7 @@ public sealed partial class PreparedExecutionTests : IDisposable
         var run = RunDto.toDomain(parent.Snapshot(), new runDto
         {
             schemaVersion = RunDtoSchema.version, id = Guid.NewGuid(), parentProjectId = parent.Definition.id, runName = "Trial", runKind = parent.Configuration().HasSetup ? "branch" : "root",
-            resultsParameterSpans = Spans(parent.Configuration().ResultsQueryParameterKeys, parent.Configuration().ResultsParameterDefaults, results),
+            resultsParameterSpans = Spans(FunctionConfiguration.resultsSpanKeys(parent.Configuration().Results), parent.Configuration().ResultsParameterDefaults, results),
             setupParameterSpans = parent.Configuration().HasSetup ? Spans(parent.Configuration().Setup.Value.Outputs.SelectMany(output => output.QueryParameterKeys), parent.Configuration().Setup.Value.ParameterDefaults, setup) : []
         });
         return WorkspaceFixtures.WithRuns(parent, [run]);
@@ -94,8 +94,10 @@ public sealed partial class PreparedExecutionTests : IDisposable
         if (branch) Completed(FileRunExecution.executeInScope(WorkspaceRunDocument.resolveByRunId(world, source.Runs[0].id), Root, null!, Token));
         return (world, new WorkspaceDocumentIndex(world).TryFindRun(target.Runs[0].id).Value.Parent.Document);
     }
-    [Fact]
-    public void Configurable_projections_reuse_outputs_with_disjoint_defaults_and_spans()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Configurable_projections_reuse_outputs_with_disjoint_defaults_and_spans(bool carryRepl)
     {
         var testsType = sortopiaDataType.NewSortableTests("");
         var modelsType = sortopiaDataType.NewSorterModelSet("");
@@ -106,7 +108,7 @@ public sealed partial class PreparedExecutionTests : IDisposable
                 new setupDataTypeConfig(modelsType, Guid.Empty, ListModule.OfArray(new[] { "Repl" }), null) }),
             ListModule.OfArray<parameterBinding>([.. Models, .. InitialSelection, Bind("SortableDataFormat", "Bools", parameterValueType.Text)]));
         var results = new resultsConfig("Results", ResultsFunctionNames.sorterEval, ResultsFunctionCatalog.require(ResultsFunctionNames.sorterEval).Version,
-            ListModule.OfArray(new[] { new resultsDataTypeConfig(evalType, ListModule.Singleton("CollectSortableTests")) }),
+            [new(evalType, carryRepl ? ["CollectSortableTests", "Repl"] : ["CollectSortableTests"])],
             ListModule.OfArray(new[] { Bind("SorterEvalType", "V1", parameterValueType.Text), Bind("CollectSortableTests", "false", parameterValueType.Boolean) }));
         var target = Project("Subsets", new projectConfiguration("Subsets", results, FSharpOption<setupConfig>.Some(setup)),
             [new() { keyName = "CollectSortableTests", values = ["false", "true"] }], [new() { keyName = "Repl", values = ["0", "1"] }]);
@@ -124,8 +126,23 @@ public sealed partial class PreparedExecutionTests : IDisposable
         Assert.Single(Directory.GetFiles(Path.Combine(folder, "data", "setup", "SortableTests"), "*.msgpack"));
         Assert.Equal(2, Directory.GetFiles(Path.Combine(folder, "data", "setup", "SorterModelSet"), "*.msgpack").Length);
         Assert.Equal(4, Directory.GetFiles(Path.Combine(folder, "data", "results", "SorterSetEval"), "*.msgpack").Length);
+        Assert.Equal("CollectSortableTests", Assert.Single(value.ResultsParameterSpans).KeyName);
+        foreach (var file in DataFiles(folder, "results"))
+        {
+            var query = FileInspection.readDataQuery(file, Token);
+            Assert.Equal(carryRepl, query.Parameters.Any(binding => binding.KeyName == "Repl"));
+        }
         var generation = RunParameterExecution.generateInScope(WorkspaceRunDocument.resolveByRunId(world, (value).Id), Root, null!, Token);
         Completed(generation.Execution);
+        Assert.Equal(4, generation.WorkItemIds.Length);
+        if (carryRepl)
+            foreach (var id in generation.WorkItemIds)
+            {
+                var work = RunParameterFiles.loadWorkItem(folder, id);
+                var input = work.SetupInputs.Single(reference => reference.DataType.IsSorterModelSet);
+                var query = FileInspection.readDataQuery(Path.Combine(folder, "data", "setup", "SorterModelSet", $"{input.Id}.msgpack"), Token);
+                Assert.Equal(query.Parameters.Single(binding => binding.KeyName == "Repl").FormattedValue, work.Parameters.TryFindText("Repl").Value);
+            }
         var copied = Isolate(folder);
         var rerun = RunParameterExecution.executeFolder(Path.Combine(copied, "runParameters"), null!, null!, Token);
         Completed(rerun);

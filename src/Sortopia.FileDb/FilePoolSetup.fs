@@ -38,10 +38,11 @@ module internal FilePoolSetup =
         validateExactTests poolEntry (sourceStore.GetPath poolReference) testsData.Reference token
         let sourceFunction = (scope.FindProject poolEntry.SourceProjectId).Value.Snapshot.Results.FunctionName
         let generation =
-            if parameters.TryFind ParamKeys.sourceGenerationKey |> Option.isSome then parameters.TryFind ParamKeys.sourceGenerationKey
-            elif poolEntry.SourceData.IsSome then None
+            if poolEntry.SourceData.IsSome then parameters.TryFind ParamKeys.sourceGenerationKey
             elif (ResultsFunctionCatalog.require sourceFunction).SupportsEvolutionReporting then
-                Some (FunctionParameters.required ParamKeys.generationCurrentKey parameters)
+                match parameters.TryFind ParamKeys.generationCurrentKey with
+                | Some generation -> Some generation
+                | None -> Some (FunctionParameters.required ParamKeys.sourceGenerationKey parameters)
             else None
         // The full source is validated before either input is published.
         let pools = store.CopyPoolSource(poolKey, sourceStore.GetPath poolReference, poolReference,

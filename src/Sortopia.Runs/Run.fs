@@ -216,7 +216,12 @@ module Run =
         if config.DescriptionOverride |> Option.exists isNull then nullArg "description"
         config.Reporting |> Option.iter (SgdReporting.validate >> ignore)
         config.Sgd |> Option.iter (SgdRun.validate >> ignore)
-        RunConfiguration.spans settings.Results.QueryParameterKeys settings.Results.ParameterDefaults config.ResultsParameterSpans
+        // A results projection may also expose a setup key. A same-named results
+        // span still belongs to results (including explicitly linked spans).
+        let setupKeys = settings.Setup |> Option.map (fun s -> s.Outputs |> List.collect _.QueryParameterKeys |> Set.ofList) |> Option.defaultValue Set.empty
+        let resultKeys = settings.Results.QueryParameterKeys |> List.filter (fun key ->
+            not (setupKeys.Contains key) || config.ResultsParameterSpans |> List.exists (fun span -> span.KeyName = key))
+        RunConfiguration.spans resultKeys settings.Results.ParameterDefaults config.ResultsParameterSpans
         match settings.Setup, config.SetupParameterSpans with
         | None, None -> ()
         | Some setup, Some spans -> RunConfiguration.spans (setup.Outputs |> List.collect _.QueryParameterKeys) setup.ParameterDefaults spans

@@ -10,6 +10,7 @@ module ResultsSourceContracts =
             match ResultsFunctionCatalog.functions |> Map.tryFind functionName with
             | Some definition when dataType.IsSorterPoolSet && definition.SupportsEvolutionReporting ->
                 (definition.RequiredParameters |> List.map _.Name) @ [ParamKeys.snapshotIntervalKey.Name; ParamKeys.generationCurrentKey.Name]
+                @ Seq.toList queryKeys |> List.distinct
             | _ -> Seq.toList queryKeys
         SourceContracts.resolve keys
 
@@ -22,7 +23,10 @@ module ResultsSourceContracts =
             else SourceContracts.resolve []
         else
             let contract = resolve functionName dataType queryKeys
-            if setupName = SetupFunctionNames.poolSource && usesGeneration && dataType.IsSorterPoolSet then
+            // If the producer itself published SourceGeneration, its starting
+            // generation and the snapshot's GenerationCurrent are distinct keys.
+            if setupName = SetupFunctionNames.poolSource && usesGeneration && dataType.IsSorterPoolSet
+               && not (List.contains ParamKeys.sourceGenerationKey.Name contract.QueryKeys) then
                 contract.QueryKeys |> List.map (fun key -> if key = ParamKeys.generationCurrentKey.Name then ParamKeys.sourceGenerationKey.Name else key)
                 |> SourceContracts.resolve
             else contract

@@ -74,8 +74,12 @@ module ProjectResolution =
             setup.Sources |> Option.iter validateSources)
     let internal validateConfiguration (value: projectConfiguration) =
         validateDescription value.Description
-        if UMX.untag value.Results.FunctionName <> "" then FunctionConfiguration.validateResults value.Results
-        validateParameters (resultsRequirements value.Results.FunctionName) value.Results.ParameterDefaults value.Results.QueryParameterKeys
+        let resultKeys =
+            if UMX.untag value.Results.FunctionName = "" then value.Results.QueryParameterKeys
+            else
+                FunctionConfiguration.validateProjectResults value
+                FunctionConfiguration.resultsSpanKeys value.Results
+        validateParameters (resultsRequirements value.Results.FunctionName) value.Results.ParameterDefaults resultKeys
         ParameterBinding.validateUnique value.Results.ParameterDefaults
         value.Setup |> Option.iter (fun setup ->
             if UMX.untag setup.FunctionName <> "" then FunctionConfiguration.validateSetup false setup

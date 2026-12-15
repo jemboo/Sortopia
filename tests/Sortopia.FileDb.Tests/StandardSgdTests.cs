@@ -37,7 +37,7 @@ public sealed partial class PreparedExecutionTests
         Bind("OrthoRate", "4.001", parameterValueType.Floating), Bind("ParaRate", "1.15", parameterValueType.Floating),
         Bind("SelfSymRate", "1.75", parameterValueType.Floating) ];
 
-    private (WorkspaceDocument World, ProjectDocument Consumer) SgdWorkspace(bool wrongFamily = false, parameterSpanDto[]? resultsSpans = null, sgdReportingConfig? reporting = null, sgdRunConfig? sgd = null, bool msrs = false, int sourceCount = 4, int width = 8)
+    private (WorkspaceDocument World, ProjectDocument Consumer) SgdWorkspace(bool wrongFamily = false, parameterSpanDto[]? resultsSpans = null, sgdReportingConfig? reporting = null, sgdRunConfig? sgd = null, bool msrs = false, int sourceCount = 4, int width = 8, bool carryPrefix = false)
     {
         if (resultsSpans is not null)
             foreach (var span in resultsSpans.Where(span => span.keyName == "InitialSorterSelection"))
@@ -66,6 +66,7 @@ public sealed partial class PreparedExecutionTests
         var functionName = msrs ? ResultsFunctionNames.standardMsrsSimpleSgd : ResultsFunctionNames.standardMsuf4SimpleSgd;
         var definition = ResultsFunctionCatalog.require(functionName);
         var queryKeys = (resultsSpans?.Select(span => span.keyName) ?? []).Distinct();
+        if (carryPrefix) queryKeys = queryKeys.Append("PrefixLibId");
         var outputs = definition.SortopiaDataTypes.Select(type => new resultsDataTypeConfig(type, ListModule.OfSeq(queryKeys)));
         var parameters = SgdParameters.Where(value => !msrs || value.KeyName != "SeedModificationRate");
         var consumer = Project("SorterSgd", new projectConfiguration("Standard SGD", new resultsConfig("Results", functionName, definition.Version, ListModule.OfSeq(outputs), ListModule.OfSeq(parameters)), FSharpOption<setupConfig>.Some(setup)), resultsSpans);
@@ -83,6 +84,28 @@ public sealed partial class PreparedExecutionTests
         foreach (var source in new[] {models, tests})
             Completed(FileRunExecution.executeInScope(WorkspaceRunDocument.resolveByRunId(world, source.Runs[0].id), Root, null!, Token));
         return (world, new WorkspaceDocumentIndex(world).TryFindRun(consumer.Runs[0].id).Value.Parent.Document);
+    }
+
+    [Fact]
+    public void Carried_setup_key_is_queryable_on_saved_snapshots_and_survives_resume()
+    {
+        var (world, consumer) = SgdWorkspace(carryPrefix: true);
+        var run = Assert.Single(consumer.ResolvedRuns());
+        Assert.Empty(run.ResultsParameterSpans);
+        var expected = Assert.Single(Assert.Single(run.SetupParameterSpans.Value).Values);
+        var prepared = Prepare(world, consumer);
+        Completed(prepared.Execution);
+        var folder = Path.Combine(Root, new WorkspaceDocumentIndex(world).FindProject(consumer.Definition.id).RelativeFolder);
+        var item = RunParameterFiles.loadWorkItem(folder, Assert.Single(prepared.WorkItemIds));
+        var path = Assert.Single(Directory.GetFiles(Path.Combine(folder, "runParameters"), "*.msgpack"));
+        Completed(RunParameterExecution.executeFile(path, null!, Token));
+        var contract = ResultsSourceContracts.resolve(item.Results.FunctionName, sortopiaDataType.NewSorterPoolSet(""), item.Results.QueryParameterKeys);
+        Assert.Contains("PrefixLibId", contract.QueryKeys);
+        foreach (var file in DataFiles(folder, "results"))
+            Assert.Equal(expected, FileInspection.readDataQuery(file, Token).Parameters.Single(b => b.KeyName == "PrefixLibId").FormattedValue);
+        var retry = RunParameterExecution.executeFile(path, null!, Token);
+        Completed(retry);
+        Assert.All(Assert.Single(retry.Results).StoredOutputs, output => Assert.True(output.Reused));
     }
 
     [Theory]

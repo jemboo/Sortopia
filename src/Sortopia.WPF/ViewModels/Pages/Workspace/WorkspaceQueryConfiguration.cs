@@ -30,6 +30,8 @@ public sealed record WorkspaceOutputQuery(string Kind, string Text, WorkspaceQue
     public WorkspaceFixedQueryChoice[] FixedParameters { get; init; } = [];
     public bool HasFixedParameters => FixedParameters.Length > 0;
     public WorkspaceInheritedSetupQuery[] InheritedSetupQueries { get; init; } = [];
+    public WorkspaceQueryKeyChoice[] CarryForwardKeys { get; init; } = [];
+    public bool HasCarryForwardKeys => CarryForwardKeys.Length > 0;
     public bool HasSetupInputs => InheritedSetupQueries.Length > 0;
     public bool HasInheritedSetupKeys => InheritedSetupQueries.Any(input => input.Keys.Length > 0);
     public bool HasNoQueryKeys => HasEmptyProjection && !HasInheritedSetupKeys;
@@ -43,7 +45,9 @@ public sealed record WorkspaceOutputQuery(string Kind, string Text, WorkspaceQue
         {
             var own = HasEmptyProjection ? "none" : string.Join(", ", Keys.Where(key => key.Selected).Select(key => key.Key));
             var inherited = InheritedSetupQueries.SelectMany(input => input.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-            return HasSetupInputs ? $"{Kind} · inherited setup keys: {(inherited.Length == 0 ? "none" : string.Join(", ", inherited))} · additional results keys: {own}"
+            var carried = CarryForwardKeys.Where(key => key.Selected).Select(key => key.Key).ToArray();
+            var published = carried.Length == 0 ? "" : $" · carried into results: {string.Join(", ", carried)}";
+            return HasSetupInputs ? $"{Kind} · inherited setup keys: {(inherited.Length == 0 ? "none" : string.Join(", ", inherited))}{published} · additional results keys: {own}"
                 : $"{Kind} · query keys: {own}";
         }
     }
@@ -61,9 +65,9 @@ public sealed partial class WorkspaceConfigurationViewModel
         : IsRun && Parent is { IsEditable: true } ? "Edit query projections on the project before generating run parameters."
         : "Remove generated parameter files from every run in the project to resume editing, or create a new version to choose different query keys.";
     public string QueryConfigurationHint => IsModule ? "Query keys are selected on each project."
-        : IsRun ? $"Inherited from project ‘{Parent?.Name}’ · Read-only on this run. Every selected key requires an explicit span in this run. {QuerySelectionGuidance}"
-        : CanEditQuerySelection ? $"Project ‘{Name}’: choose query keys before creating runs. Each output can use a different subset. Every run must supply exactly the combined query keys for each phase; other required parameters need fixed defaults. Choices are fixed when run parameters are generated."
-        : "Query keys are locked while this project has generated parameter files. Remove them from all its runs to resume editing, or create a new version. Every selected key requires an explicit span in each run.";
+        : IsRun ? $"Inherited from project ‘{Parent?.Name}’ · Read-only on this run. Supply each span in its own phase. {QuerySelectionGuidance}"
+        : CanEditQuerySelection ? $"Project ‘{Name}’ · Choose query keys for each output. Supply each span in its own phase and use fixed defaults for other required inputs. Choices are fixed when run parameters are generated."
+        : "Query keys are locked while this project has generated parameter files. Remove them from all its runs to resume editing, or create a new version.";
     public IEnumerable<WorkspaceOutputQuery> ResultsQueryOutputs => QueryRows(false);
     public IEnumerable<WorkspaceOutputQuery> SetupQueryOutputs => QueryRows(true);
     public string ResultsProjectionNotice => ProjectionNotice(false);
@@ -133,6 +137,17 @@ public sealed partial class WorkspaceConfigurationViewModel
         if (setup && SetupParametersFromSources && selected && !SourceKeysFor(EffectiveSetupDataTypes.Single(entry => SameType(entry.dataType, type))).Contains(key, StringComparer.Ordinal)) return;
         UpdateQueryKey(type, setup, key, selected);
     }
+    private string[] CarryForwardCandidates(WorkspaceInheritedSetupQuery[] inherited)
+    {
+        if (inherited.Length == 0 || !ResultsFunctionCatalog.functions.TryGetValue(ResultsFunctionName, out var definition)) return [];
+        return inherited.SelectMany(input => input.Keys).Distinct(StringComparer.Ordinal)
+            .Where(key => FunctionConfiguration.canCarrySetupKey(definition, key)).Order(StringComparer.Ordinal).ToArray();
+    }
+    private void SetCarriedKey(sortopiaDataTypeDto type, string key, bool selected)
+    {
+        if (!CanEditQuerySelection || selected && !CarryForwardCandidates(InheritedSetupQueries(type)).Contains(key)) return;
+        UpdateQueryKey(type, false, key, selected);
+    }
     private void UpdateQueryKey(sortopiaDataTypeDto type, bool setup, string key, bool selected)
     {
         var entries = (setup ? setupQueries : resultsQueries).Where(entry => !SameType(entry.dataType, type)).ToList();
@@ -149,7 +164,11 @@ public sealed partial class WorkspaceConfigurationViewModel
         var defaults = (setup ? EffectiveSetupDefaults : EffectiveOutputDefaults).Select(value => value.keyName).ToHashSet(StringComparer.Ordinal);
         foreach (var output in outputs)
         {
-            var chosen = output.queryParameterKeys;
+            var inherited = setup ? [] : InheritedSetupQueries(output.dataType);
+            var candidates = CarryForwardCandidates(inherited);
+            var carried = candidates.Select(key => new WorkspaceQueryKeyChoice(key, output.queryParameterKeys.Contains(key),
+                true, CanEditQuerySelection, "Value supplied by the setup span", selected => SetCarriedKey(output.dataType, key, selected))).ToArray();
+            var chosen = output.queryParameterKeys.Where(key => !candidates.Contains(key)).ToArray();
             var sourceKeys = setup && SetupParametersFromSources ? SourceKeysFor(EffectiveSetupDataTypes.Single(entry => SameType(entry.dataType, output.dataType))) : null;
             var availableForOutput = sourceKeys is null ? available : available.Intersect(sourceKeys, StringComparer.Ordinal).ToArray();
             var keys = (IsRun ? chosen : availableForOutput.Concat(chosen)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(key => {
@@ -163,7 +182,6 @@ public sealed partial class WorkspaceConfigurationViewModel
                 return new WorkspaceQueryKeyChoice(key, chosen.Contains(key, StringComparer.Ordinal), supported && fromSource && !defaults.Contains(key), CanEditQuerySelection, status,
                     selected => SetQueryKey(output.dataType, setup, key, selected));
             }).ToArray();
-            var inherited = setup ? [] : InheritedSetupQueries(output.dataType);
             var summary = inherited.Length > 0
                 ? (chosen.Length == 0 ? "No additional results query keys selected. " : "Selected results keys distinguish outputs within each setup combination. ")
                     + "Different setup input files produce separate results. Changes to other results spans reuse the output when the setup inputs are unchanged. " + QuerySelectionGuidance
@@ -175,7 +193,7 @@ public sealed partial class WorkspaceConfigurationViewModel
                 .Where(value => PhaseContract(setup).RequiredKeys.Contains(value.keyName) && (sourceKeys is null || sourceKeys.Contains(value.keyName)))
                 .Select(value => new WorkspaceFixedQueryChoice(value.keyName, value.value,
                     new RelayCommand(() => UseAsQueryKey(output.dataType, setup, value.keyName), () => CanEditQuerySelection))).ToArray() : [];
-            yield return new(output.dataType.kind, output.dataType.value, keys, summary) { InheritedSetupQueries = inherited, FixedParameters = fixedParameters };
+            yield return new(output.dataType.kind, output.dataType.value, keys, summary) { InheritedSetupQueries = inherited, CarryForwardKeys = carried, FixedParameters = fixedParameters };
         }
     }
     private WorkspaceInheritedSetupQuery[] InheritedSetupQueries(sortopiaDataTypeDto output)

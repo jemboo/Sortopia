@@ -25,7 +25,7 @@ module WorkspaceDefinitionResolution =
                 let inherited = Option.defaultValue (SettingsDto.toDomain kind captured) parent
                 ProjectResolution.resolve inherited (ProjectLocalSettingsDto.toDomain inherited local)
         ProjectConfiguration.validate configuration
-        if value.isSealed then FunctionConfiguration.validateResults configuration.Results
+        if value.isSealed then FunctionConfiguration.validateProjectResults configuration
         configuration.Setup |> Option.iter (FunctionConfiguration.validateSetup true)
         configuration
 

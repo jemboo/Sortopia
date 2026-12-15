@@ -31,8 +31,12 @@ public sealed partial class WorkspaceConfigurationViewModel
     internal phaseParameterContract PhaseContract(bool setup)
     {
         var outputs = setup ? EffectiveSetupDataTypes.Select(row => row.queryParameterKeys) : EffectiveResultsDataTypes.Select(row => row.queryParameterKeys);
-        var required = Requirements(setup)?.Select(key => key.Name)
+        var requirements = Requirements(setup);
+        var required = requirements?.Select(key => key.Name)
             ?? outputs.SelectMany(keys => keys).Concat((setup ? EffectiveSetupDefaults : EffectiveOutputDefaults).Select(row => row.keyName));
+        // Setup-only projections are checked per output, and have no results span.
+        if (!setup && IsBranch && requirements is not null)
+            outputs = outputs.Select(keys => keys.Where(key => requirements.Any(p => p.Name == key)).ToArray());
         return PhaseParameterContract.create(required, outputs);
     }
 

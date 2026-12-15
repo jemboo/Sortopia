@@ -693,6 +693,9 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     private string QueryContractError(bool setup, string[] keys)
     {
         var outside = Requirements(setup) is { } required ? keys.Where(key => !required.Any(value => value.Name == key)).ToArray() : [];
+        if (!setup && IsBranch && outside.Length > 0)
+            outside = outside.Intersect(EffectiveResultsDataTypes.SelectMany(output => output.queryParameterKeys
+                .Except(CarryForwardCandidates(InheritedSetupQueries(output.dataType))))).ToArray();
         if (setup && HasSetupContract && outside.Length > 0)
             return $"The source project requires parameters outside the setup function’s contract: {string.Join(", ", outside)}. Choose a compatible source project or change the setup function on the module.";
         var defaults = (setup ? EffectiveSetupDefaults : EffectiveOutputDefaults).Select(value => value.keyName);

@@ -26,11 +26,16 @@ module EvolutionSampling =
         let snapshots = SgdReporting.samples $"Constant({controls.SnapshotInterval})" final |> Seq.map UMX.tag<generation> |> Seq.toArray
         let summarySchedule = reporting |> Option.map _.SummarySchedule |> Option.defaultValue "Constant(1)"
         let summaries = SgdReporting.samples summarySchedule final |> Seq.map UMX.tag<generation> |> Seq.toArray
+        // During execution the host exposes only algorithm inputs. Include the
+        // setup values carried by the planned output in every sampled identity.
+        let queryBase =
+            basis.QueryParameters.ParamMap |> Map.fold (fun (p: parameterSet) key binding ->
+                if p.ParamMap.ContainsKey key then p else p.WithBinding binding) parameters
+        let queryBase = queryBase.WithBinding(ParameterBinding.create ParamKeys.snapshotIntervalKey controls.SnapshotInterval)
         let output dataType bindings =
             // The interval changes the ancestry anchor, even at the same generation.
             // Separate checkpoints (including the temporary checkpoint identity)
             // across intervals, while allowing the target count to grow.
-            let queryBase = parameters.WithBinding(ParameterBinding.create ParamKeys.snapshotIntervalKey controls.SnapshotInterval)
             let query = bindings |> List.fold (fun (p: parameterSet) binding -> p.WithBinding binding) queryBase
             RunDataOutput.create dataType (query.ParamMap |> Map.toList |> List.map fst) query basis.Dependencies
         // The target is deliberately absent from identities so a run can be extended.

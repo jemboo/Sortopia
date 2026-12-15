@@ -126,7 +126,6 @@ module RunParameterExecution =
             let sets = RunParameterSets.create value
             let config = value.ProjectConfiguration.Results
             let resultsDefinition = ResultsFunctionCatalog.requireVersion value.ResultsFunctionName config.FunctionVersion
-            FunctionConfiguration.validateResults config
             let resultsCount = RunParameterSets.resultCount value sets
             if resultsCount = 0L || resultsCount > int64 Array.MaxLength then invalidOp "The run must generate a nonempty, supported number of results work items. Reduce the parameter spans if the product is too large."
             // Setup prepares inputs. Only published work items are parameter files.

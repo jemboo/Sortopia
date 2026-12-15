@@ -51,7 +51,6 @@ module RunExecution =
                 SetupFunctionCatalog.functions |> Map.tryFind name
                 |> Option.defaultWith (fun () -> invalidOp $"Unknown setup function '{name}'."))
             let sets = RunParameterSets.create value
-            FunctionConfiguration.validateResults config
             value.Setup |> Option.iter (FunctionConfiguration.validateSetup true)
             // Validate both phases before generating or reusing any data.
             for i = 0 to sets.Results.Length - 1 do
@@ -95,7 +94,8 @@ module RunExecution =
                     let matched = RunParameterSets.resultsForSetup value batch.Parameters sets.Results
                     for i = 0 to matched.Length - 1 do
                         invoke runExecutionPhase.Results (UMX.untag value.ResultsFunctionName) (Some batch.SetNumber)
-                            (i + 1) matched[i] (fun () -> factory.ForResults(matched[i], batch.StoredOutputs)) resultsFunction.Execute results
+                            (i + 1) matched[i] (fun () -> factory.ForResults(matched[i], batch.StoredOutputs))
+                            (fun host -> resultsFunction.Execute {host with Parameters = FunctionParameters.project resultsFunction.RequiredParameters host.Parameters}) results
             | _ ->
                 for i = 0 to sets.Results.Length - 1 do
                     invoke runExecutionPhase.Results (UMX.untag value.ResultsFunctionName) None (i + 1) sets.Results[i]
