@@ -154,29 +154,25 @@ public sealed class ModelParameterEditorVisibilityTests
     [Fact]
     public void Wpf_default_lists_update_when_the_function_family_changes()
     {
-        Exception? failure = null;
-        var thread = new Thread(() => {
-            try {
-                var (module, _, _) = Hierarchy();
-                var view = new Sortopia.WPF.Views.Pages.Workspace.WorkspaceConfigurationEditor { DataContext = module.Editor };
-                void Layout()
+        WpfTestThread.Run(() =>
+        {
+            var (module, _, _) = Hierarchy();
+            var view = new Sortopia.WPF.Views.Pages.Workspace.WorkspaceConfigurationEditor { DataContext = module.Editor };
+            void Layout()
+            {
+                view.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                view.Measure(new Size(620, double.PositiveInfinity)); view.Arrange(new Rect(0, 0, 620, view.DesiredSize.Height)); view.UpdateLayout();
+            }
+            foreach (var setup in new[] { false, true })
+            {
+                view.ActiveItemKey = setup ? "setupDefaults" : "resultsDefaults";
+                var list = (ItemsControl)view.FindName(setup ? "SetupParameterDefaultsList" : "ResultsParameterDefaultsList");
+                foreach (var family in new[] { "Simple", "SimpleR", "SimpleS" })
                 {
-                    view.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-                    view.Measure(new Size(620, double.PositiveInfinity)); view.Arrange(new Rect(0, 0, 620, view.DesiredSize.Height)); view.UpdateLayout();
+                    Family(module.Editor!, setup, family); Layout();
+                    Fields(list.Items.Cast<WorkspaceParameterBinding>().Select(row => row.Key), family);
                 }
-                foreach (var setup in new[] { false, true })
-                {
-                    view.ActiveItemKey = setup ? "setupDefaults" : "resultsDefaults";
-                    var list = (ItemsControl)view.FindName(setup ? "SetupParameterDefaultsList" : "ResultsParameterDefaultsList");
-                    foreach (var family in new[] { "Simple", "SimpleR", "SimpleS" })
-                    {
-                        Family(module.Editor!, setup, family); Layout();
-                        Fields(list.Items.Cast<WorkspaceParameterBinding>().Select(row => row.Key), family);
-                    }
-                }
-            } catch (Exception error) { failure = error; }
+            }
         });
-        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
-        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 }

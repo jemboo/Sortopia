@@ -1,4 +1,3 @@
-using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Media;
 using Sortopia.Sorting.Networks;
@@ -316,13 +315,5 @@ public sealed class NetworkAnimationTests
         }
     }
 
-    private static void OnSta(Action action)
-    {
-        Exception? error = null;
-        var thread = new Thread(() => { try { action(); } catch (Exception exception) { error = exception; } });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        if (error is not null) ExceptionDispatchInfo.Capture(error).Throw();
-    }
+    private static void OnSta(Action action) => WpfTestThread.Run(action);
 }

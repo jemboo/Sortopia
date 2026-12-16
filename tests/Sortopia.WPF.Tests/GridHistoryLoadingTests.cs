@@ -1,5 +1,4 @@
 using System.IO;
-using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.FSharp.Core;
@@ -14,20 +13,7 @@ namespace Sortopia.WPF.Tests;
 
 public sealed partial class ToroidalLatticeTests
 {
-    private static void GridDispatcher(Func<Task> action) => Sta(() =>
-    {
-        var dispatcher = Dispatcher.CurrentDispatcher;
-        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
-        Exception? failure = null;
-        dispatcher.BeginInvoke(async () =>
-        {
-            try { await action(); }
-            catch (Exception error) { failure = error; }
-            finally { dispatcher.InvokeShutdown(); }
-        });
-        Dispatcher.Run();
-        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
-    });
+    private static void GridDispatcher(Func<Task> action) => WpfTestThread.RunWithDispatcher(action);
 
     [Fact]
     public void Grid_is_interactive_after_the_selected_file_before_remaining_files_finish() => GridDispatcher(async () =>

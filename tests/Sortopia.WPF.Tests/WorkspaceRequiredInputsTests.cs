@@ -124,27 +124,23 @@ public sealed class WorkspaceRequiredInputsTests
     [Fact]
     public void Run_span_editor_renders_coverage_and_per_output_query_choices()
     {
-        Exception? failure = null;
-        var thread = new Thread(() => {
-            try {
-                var run = PrefixRun(); run.Parent!.Editor!.ResultsQueryOutputs.Single().Keys.Single().Selected = true;
-                var view = new Sortopia.WPF.Views.Pages.Workspace.WorkspaceConfigurationEditor { DataContext = run.Editor, ActiveItemKey = "resultsSpans" };
-                var border = new System.Windows.Controls.Border { Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(24, 26, 31)), Padding = new System.Windows.Thickness(20), Child = view };
-                view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
-                border.Measure(new System.Windows.Size(600, double.PositiveInfinity));
-                border.Arrange(new System.Windows.Rect(0, 0, 600, border.DesiredSize.Height)); border.UpdateLayout();
-                Assert.Equal(System.Windows.Visibility.Visible, ((System.Windows.Controls.ContentControl)view.FindName("ResultsRequiredInputsSummary")).Visibility);
-                var queries = (System.Windows.Controls.ItemsControl)view.FindName("ResultsSpanQueryOutputsList");
-                Assert.Single(queries.Items);
-                if (Environment.GetEnvironmentVariable("SORTOPIA_COVERAGE_SCREENSHOT") is { Length: > 0 } path) {
-                    var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(600, (int)Math.Ceiling(border.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32); bitmap.Render(border);
-                    var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder(); encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
-                    using var file = System.IO.File.Create(path); encoder.Save(file);
-                }
-                Assert.True(queries.ActualHeight > 0, "The per-output query choices must be laid out in the span editor.");
-            } catch (Exception exception) { failure = exception; }
+        WpfTestThread.Run(() =>
+        {
+            var run = PrefixRun(); run.Parent!.Editor!.ResultsQueryOutputs.Single().Keys.Single().Selected = true;
+            var view = new Sortopia.WPF.Views.Pages.Workspace.WorkspaceConfigurationEditor { DataContext = run.Editor, ActiveItemKey = "resultsSpans" };
+            var border = new System.Windows.Controls.Border { Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(24, 26, 31)), Padding = new System.Windows.Thickness(20), Child = view };
+            view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+            border.Measure(new System.Windows.Size(600, double.PositiveInfinity));
+            border.Arrange(new System.Windows.Rect(0, 0, 600, border.DesiredSize.Height)); border.UpdateLayout();
+            Assert.Equal(System.Windows.Visibility.Visible, ((System.Windows.Controls.ContentControl)view.FindName("ResultsRequiredInputsSummary")).Visibility);
+            var queries = (System.Windows.Controls.ItemsControl)view.FindName("ResultsSpanQueryOutputsList");
+            Assert.Single(queries.Items);
+            if (Environment.GetEnvironmentVariable("SORTOPIA_COVERAGE_SCREENSHOT") is { Length: > 0 } path) {
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(600, (int)Math.Ceiling(border.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32); bitmap.Render(border);
+                var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder(); encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                using var file = System.IO.File.Create(path); encoder.Save(file);
+            }
+            Assert.True(queries.ActualHeight > 0, "The per-output query choices must be laid out in the span editor.");
         });
-        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
-        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 }

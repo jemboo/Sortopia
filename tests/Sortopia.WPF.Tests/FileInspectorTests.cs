@@ -1,5 +1,5 @@
+using System.ComponentModel;
 using System.IO;
-using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -100,11 +100,24 @@ public sealed class FileInspectorTests : IDisposable
         Assert.False(page.IsInspecting);
     }
 
+    private static async Task WaitForInspectorAsync(FileInspectorPageViewModel inspector)
+    {
+        if (!inspector.IsBrowsing && !inspector.IsInspecting) return;
+        var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void CheckIdle(object? sender, PropertyChangedEventArgs args)
+        {
+            if (!inspector.IsBrowsing && !inspector.IsInspecting) idle.TrySetResult();
+        }
+        inspector.PropertyChanged += CheckIdle;
+        try { await idle.Task.WaitAsync(TimeSpan.FromSeconds(30), Token); }
+        finally { inspector.PropertyChanged -= CheckIdle; }
+    }
+
     [Fact]
     public void Shell_inspector_navigation_preserves_the_workspace_draft_and_returns_to_it()
     {
         CreateWorkspace();
-        RunSta(() =>
+        WpfTestThread.RunWithDispatcher(async () =>
         {
             var settings = new WorkspaceFolderSettings(Path.Combine(temporary.FullName, "settings.txt"));
             settings.Save(Root);
@@ -120,7 +133,7 @@ public sealed class FileInspectorTests : IDisposable
             Assert.True(editor.HasUnsavedChanges);
             Assert.Equal("Unsaved title", editor.WorkspaceName);
             Assert.Equal("Research", WorkspaceFileStore.LoadWorkspace(Root).CreateEditDocument().Definition.workspaceName);
-            Assert.True(SpinWait.SpinUntil(() => !inspector.IsBrowsing && !inspector.IsInspecting, TimeSpan.FromSeconds(5)));
+            await WaitForInspectorAsync(inspector);
         });
     }
 
@@ -132,7 +145,7 @@ public sealed class FileInspectorTests : IDisposable
         var path = Path.Combine(folder, "selected.txt");
         File.WriteAllText(path, "Saved file");
         File.WriteAllText(Path.Combine(folder, "other.txt"), "Another file");
-        RunSta(() =>
+        WpfTestThread.RunWithDispatcher(async () =>
         {
             var settings = new WorkspaceFolderSettings(Path.Combine(temporary.FullName, "settings.txt"));
             settings.Save(Root);
@@ -142,8 +155,8 @@ public sealed class FileInspectorTests : IDisposable
             var editor = Assert.IsType<WorkspacePageViewModel>(shell.CurrentPage);
             editor.InspectFilesCommand.Execute(null);
             var inspector = Assert.IsType<FileInspectorPageViewModel>(shell.CurrentPage);
-            Assert.True(SpinWait.SpinUntil(() => !inspector.IsBrowsing && !inspector.IsInspecting, TimeSpan.FromSeconds(5)));
-            inspector.OpenFileAsync(Root, path).GetAwaiter().GetResult();
+            await WaitForInspectorAsync(inspector);
+            await inspector.OpenFileAsync(Root, path);
             var selected = inspector.Selected;
             Assert.NotNull(selected);
             Assert.Empty(inspector.Error);
@@ -189,7 +202,7 @@ public sealed class FileInspectorTests : IDisposable
         await model.OpenRootAsync(folder);
         await model.InspectAsync(Entry(path));
         Assert.Empty(model.Error);
-        RunSta(() =>
+        WpfTestThread.Run(() =>
         {
             var page = new FileInspectorPage { DataContext = model };
             page.Measure(new Size(1080, 740));
@@ -223,13 +236,5 @@ public sealed class FileInspectorTests : IDisposable
         });
     }
 
-    private static void RunSta(Action action)
-    {
-        Exception? error = null;
-        var thread = new Thread(() => { try { action(); } catch (Exception e) { error = e; } });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start(); thread.Join();
-        if (error is not null) ExceptionDispatchInfo.Capture(error).Throw();
-    }
     public void Dispose() => temporary.Delete(true);
 }

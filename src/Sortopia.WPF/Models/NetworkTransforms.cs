@@ -17,7 +17,7 @@ internal static class NetworkTransforms
             var ces = originalStage.Ces.Where(_ =>
             {
                 var index = offset++;
-                return index < prefixLength || result.IsFixedCe(index) || result.CeUses[index] > 0;
+                return index < prefixLength || result.IsUsedOrFixed(index);
             }).ToArray();
             return stage.create(ces, network.Width);
         }).Where(retainedStage => retainedStage.Ces.Length > 0).ToArray();
@@ -61,4 +61,11 @@ internal static class NetworkTransforms
 
     public static NetworkDefinition Compact(NetworkDefinition network) =>
         new(network.Label, StageBuilderSequence.toStageSequence(network.Width, network.Comparators));
+
+    internal static stageSequence CompactUsed(NetworkDefinition network, NetworkCheckResult usage, bool includeBeyondPreview)
+    {
+        var used = network.Comparators.Where((_, index) => usage.IsUsedOrFixed(index));
+        if (includeBeyondPreview) used = used.Concat(usage.UsedBeyondPreview);
+        return StageBuilderSequence.toStageSequence(network.Width, used.ToArray());
+    }
 }

@@ -124,7 +124,8 @@
     <Grid Margin="0,0,12,0">
      <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
      <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
-      <controls:StageLayoutSelector x:Name="StageLayouts" Mode="{Binding DisplayMode}" HasTestResults="{Binding CanChooseTestedLayouts}" />
+      <controls:StageLayoutSelector x:Name="StageLayouts" Mode="{Binding DisplayMode}" HasTestResults="{Binding CanChooseTestedLayouts}"
+                                    Network="{Binding Network}" Usage="{Binding Usage}" />
      </Viewbox>
      <Slider x:Name="NetworkZoom" Grid.Column="1" Minimum="0.25" Maximum="1.5" Value="{Binding Zoom}" Width="90" Margin="8,0,0,4" VerticalAlignment="Center" AutomationProperties.Name="Network zoom" ToolTip="Network zoom" />
     </Grid>

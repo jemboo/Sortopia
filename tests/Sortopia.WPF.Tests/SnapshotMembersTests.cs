@@ -126,8 +126,7 @@ public sealed class SnapshotMembersTests : IDisposable
         using var ordinary = new FileInspectorPageViewModel(() => { }, _ => null);
         await snapshots.OpenRootAsync(Path.GetDirectoryName(fixture.Paths[4])!);
         await ordinary.OpenRootAsync(fixture.Folder);
-        Exception? failure = null;
-        var thread = new Thread(() =>
+        WpfTestThread.Run(() =>
         {
             var page = new FileInspectorPage();
             try
@@ -151,11 +150,8 @@ public sealed class SnapshotMembersTests : IDisposable
                     else Assert.Equal(new[] { "Name", "Created", "Size" }, columns.Select(column => column.Header));
                 }
             }
-            catch (Exception e) { failure = e; }
             finally { page.DataContext = null; }
         });
-        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
-        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
     [Theory]
@@ -792,6 +788,8 @@ public sealed class SnapshotMembersTests : IDisposable
                     zoom.GetBindingExpression(RangeBase.ValueProperty)!.UpdateSource();
                     Assert.Equal(1.2, model.SnapshotMembers.Zoom);
                     var layouts = (StageLayoutSelector)view.FindName("StageLayouts");
+                    Assert.Same(model.SnapshotMembers.Network, layouts.Network);
+                    Assert.Same(model.SnapshotMembers.Usage, layouts.Usage);
                     ((RadioButton)layouts.FindName("Compact")).IsChecked = true;
                     Assert.Equal(3, model.SnapshotMembers.DisplayMode);
                     Drag(view, "SnapshotDivider", 0, 100);
@@ -916,8 +914,7 @@ public sealed class SnapshotMembersTests : IDisposable
         using var model = new FileInspectorPageViewModel(() => { }, _ => null);
         await model.OpenFileAsync(fixture.Folder, fixture.Paths[4]);
         await model.SnapshotMembers!.LoadAsync(); await model.SnapshotMembers.PendingPreview;
-        Exception? failure = null;
-        var thread = new Thread(() =>
+        WpfTestThread.Run(() =>
         {
             var view = new FileInspectorPage { DataContext = model };
             try
@@ -993,11 +990,8 @@ public sealed class SnapshotMembersTests : IDisposable
                 Assert.Equal(smallerHeight, network.ActualHeight, 1);
                 Assert.Equal(smallerViewport, network.ViewportHeight, 1);
             }
-            catch (Exception e) { failure = e; }
             finally { view.DataContext = null; }
         });
-        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
-        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
     [Fact]
@@ -1008,8 +1002,7 @@ public sealed class SnapshotMembersTests : IDisposable
             .Save(SnapshotViewerLayout.Default with { SelectedTab = 1 });
         using var model = new SnapshotMembersViewModel(fixture.Folder, fixture.Paths[4]);
         await model.LoadAsync(); await model.LoadAncestorsAsync();
-        Exception? failure = null;
-        var thread = new Thread(() =>
+        WpfTestThread.Run(() =>
         {
             using var errors = new BindingErrors();
             PresentationTraceSources.DataBindingSource.Listeners.Add(errors);
@@ -1117,15 +1110,12 @@ public sealed class SnapshotMembersTests : IDisposable
                 Assert.Empty(errors.Messages);
                 view.DataContext = null;
             }
-            catch (Exception e) { failure = e; }
             finally
             {
                 if (view is not null) view.DataContext = null;
                 PresentationTraceSources.DataBindingSource.Listeners.Remove(errors);
             }
         });
-        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
-        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
     [Fact]
     public async Task All_pools_plot_filters_members_and_reconstructs_the_selected_members_own_pool()

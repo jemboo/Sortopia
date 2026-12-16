@@ -22,7 +22,8 @@
   <Grid Grid.Row="1" Margin="0,0,0,4" Visibility="{Binding HasMembers, Converter={StaticResource BoolVisibility}}">
    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
    <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
-    <controls:StageLayoutSelector x:Name="StageLayouts" Mode="{Binding DisplayMode}" HasTestResults="{Binding HasTestResults}" Width="425" />
+    <controls:StageLayoutSelector x:Name="StageLayouts" Mode="{Binding DisplayMode}" HasTestResults="{Binding HasTestResults}"
+                                  Network="{Binding Network}" Usage="{Binding Usage}" />
    </Viewbox>
    <ComboBox x:Name="NetworkZoom" Grid.Column="1" ItemsSource="{Binding ZoomLevels}" SelectedItem="{Binding Zoom}" Width="70" Margin="5,0,0,4"
              AutomationProperties.Name="Saved model network zoom" ToolTip="Network zoom">

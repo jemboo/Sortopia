@@ -33,5 +33,8 @@
                      ToolTip="Show only CEs that swapped values during testing, in their original stages." ToolTipService.ShowOnDisabled="True" />
         <RadioButton x:Name="Compact" Content="4 Compact" Tag="3" Checked="ModeChecked" IsEnabled="{Binding HasTestResults, ElementName=Root}"
                      ToolTip="Show used CEs packed into fewer stages. The original network is preserved." ToolTipService.ShowOnDisabled="True" />
+        <Button x:Name="CopyCompact" Content="Copy" Click="CopyCompactClicked" IsEnabled="False"
+                AutomationProperties.Name="Copy Compact network" ToolTipService.ShowOnDisabled="True"
+                Width="62" MinHeight="32" Padding="4,2" Margin="0,0,0,4" HorizontalContentAlignment="Center" />
     </WrapPanel>
 </UserControl>

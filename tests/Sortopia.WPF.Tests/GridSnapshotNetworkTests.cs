@@ -152,10 +152,15 @@ public sealed partial class ToroidalLatticeTests
                 var network = (NetworkDiagram)view.FindName("ModelNetwork");
                 var modes = (StageLayoutSelector)view.FindName("StageLayouts");
                 Assert.Same(pane.Network, network.StaticNetwork);
+                Assert.Same(pane.Network, modes.Network);
+                Assert.Same(pane.Usage, modes.Usage);
+                Assert.True(((Button)modes.FindName("CopyCompact")).IsEnabled);
                 for (var mode = 0; mode < 4; mode++) { modes.Mode = mode; Layout(); Assert.Equal(mode, pane.DisplayMode); Assert.Equal(mode, network.DisplayMode); }
                 Assert.True(((ScrollViewer)view.FindName("NetworkViewport")).ActualHeight > 70);
                 Assert.Equal(4, Descendants(modes).OfType<RadioButton>().Count(button => button.IsEnabled));
                 pane.SelectedMember = pane.Members.Last(); await pane.PendingPreview;
+                Assert.Same(pane.Network, modes.Network);
+                Assert.Same(pane.Usage, modes.Usage);
                 Assert.Same(pane.SelectedMember, ((ComboBox)view.FindName("MemberSelector")).SelectedItem);
             }
             Layout();

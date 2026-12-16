@@ -1,4 +1,3 @@
-using System.Runtime.ExceptionServices;
 using Sortopia.WPF.Models;
 using Sortopia.WPF.ViewModels.Pages.Networks;
 using Xunit;
@@ -125,13 +124,5 @@ public sealed class CatalogPlaybackTests
         Assert.All(vm.ComparatorStates, state => Assert.Equal(ComparatorState.Unseen, state));
     });
 
-    private static void OnSta(Action action)
-    {
-        Exception? error = null;
-        var thread = new Thread(() => { try { action(); } catch (Exception ex) { error = ex; } });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        if (error is not null) ExceptionDispatchInfo.Capture(error).Throw();
-    }
+    private static void OnSta(Action action) => WpfTestThread.Run(action);
 }

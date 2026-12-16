@@ -105,10 +105,8 @@ public sealed class GridNetworkPaneViewModel(string title) : ViewModelBase, IDis
                     if (SorterEval.getCeLength(evaluation) != row.CeLength || SorterEval.getStageLength(evaluation) != row.StageLength
                         || SorterEval.getUnsortedCount(evaluation) != SorterEval.getUnsortedCount(row.Member.Evaluation))
                         throw new InvalidOperationException("Comparator usage does not match this member’s saved evaluation.");
-                    var uses = new int[definition.ComparatorCount];
-                    foreach (var ce in SorterEval.getCeUseArray(evaluation))
-                        if (ce.CeIndex < uses.Length) uses[ce.CeIndex] = ce.UseCount;
-                    result = new(SortableTests.getSortableCount(tests), false, null, SorterEval.getUnsortedCount(evaluation), Array.AsReadOnly(uses));
+                    result = NetworkCheckResult.ForPreview(SortableTests.getSortableCount(tests), SorterEval.getUnsortedCount(evaluation),
+                        definition.ComparatorCount, SorterEval.getCeUseArray(evaluation));
                 }
                 token.ThrowIfCancellationRequested();
                 return (definition, result);

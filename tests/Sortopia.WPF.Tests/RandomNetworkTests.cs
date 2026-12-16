@@ -551,6 +551,67 @@ public sealed class RandomNetworkTests
     }
 
     [Fact]
+    public void Copy_compact_uses_the_tested_network_from_every_layout_without_changing_it() => OnSta(() =>
+    {
+        var network = RedundantNetwork();
+        var selector = new StageLayoutSelector { Network = network, HasTestResults = true };
+        var copy = (Button)selector.FindName("CopyCompact");
+        string? clipboard = null;
+        selector.WriteClipboardText = text => clipboard = text;
+        void Click() => copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(copy.IsEnabled);
+        selector.Usage = new(8, true, null, 0, [4, 0]);
+        Assert.False(copy.IsEnabled);
+        Click();
+        Assert.Null(clipboard);
+
+        selector.Usage = new(8, true, null, 0, [-1, 0, 4]);
+        foreach (var mode in new[] { 0, 1, 2, 3 })
+        {
+            selector.Mode = mode;
+            clipboard = null;
+            Assert.True(copy.IsEnabled);
+            Click();
+            Assert.Equal("[(0,1),(2,3)]", clipboard);
+            Assert.Equal(mode, selector.Mode);
+            Assert.Same(network, selector.Network);
+            Assert.Equal(3, network.StageCount);
+        }
+        selector.Usage = new(8, true, null, 0, [0, 3, 0]) { FixedCes = [true, false, false] };
+        Click();
+        Assert.Equal($"[(0,1)]{Environment.NewLine}[(0,1)]", clipboard);
+        selector.HasTestResults = false;
+        Assert.False(copy.IsEnabled);
+        selector.HasTestResults = true;
+        selector.Usage = new(8, true, null, 0, [0, 0, 0]);
+        Assert.False(copy.IsEnabled);
+    });
+
+    [Fact]
+    public void Copy_compact_keeps_used_comparators_beyond_the_preview_and_can_retry_a_busy_clipboard() => OnSta(() =>
+    {
+        var network = RedundantNetwork();
+        var selector = new StageLayoutSelector { Network = network, HasTestResults = true };
+        selector.Usage = NetworkCheckResult.ForPreview(8, 0, network.ComparatorCount, [
+            Sortopia.Sorting.Networks.ceUse.create(0, -1, network.Comparators[0]),
+            Sortopia.Sorting.Networks.ceUse.create(1024, 4, network.Comparators[2]),
+            Sortopia.Sorting.Networks.ceUse.create(1025, 2, Sortopia.Sorting.Networks.ce.create(1, 2))
+        ]);
+        var copy = (Button)selector.FindName("CopyCompact");
+        selector.WriteClipboardText = _ => throw new System.Runtime.InteropServices.COMException();
+        copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("Retry", copy.Content);
+        string? clipboard = null;
+        selector.WriteClipboardText = text => clipboard = text;
+        copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal($"[(0,1),(2,3)]{Environment.NewLine}[(1,2)]", clipboard);
+        Assert.Equal("Copied", copy.Content);
+        selector.Network = null;
+        Assert.False(copy.IsEnabled);
+        Assert.Equal("Copy", copy.Content);
+    });
+
+    [Fact]
     public void Removing_unused_CEs_and_compacting_preserve_outputs()
     {
         var original = RedundantNetwork();
@@ -3380,11 +3441,18 @@ public sealed class RandomNetworkTests
         Assert.Same(vm.SelectedNetwork, diagram.StaticNetwork);
         Assert.False(usedCes.IsEnabled);
         Assert.False(compact.IsEnabled);
+        var copy = (Button)selector.FindName("CopyCompact");
+        Assert.False(copy.IsEnabled);
         Assert.Equal("160", ((TextBox)FindSgdElement(page, "CeCountInput")).Text);
         vm.SelectedNetwork = RedundantNetwork();
         CompleteTest(vm);
         Assert.True(usedCes.IsEnabled);
         Assert.True(compact.IsEnabled);
+        Assert.True(copy.IsEnabled);
+        string? copied = null;
+        selector.WriteClipboardText = text => copied = text;
+        copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("[(0,1),(2,3)]", copied);
         foreach (var size in new[] { new Size(1000, 720), new Size(640, 430), new Size(480, 360) })
         {
             foreach (var mode in new[] { 0, 1, 2, 3 })
@@ -3578,6 +3646,9 @@ public sealed class RandomNetworkTests
             var layouts = (Sortopia.WPF.Views.Shared.Controls.StageLayoutSelector)((Viewbox)FindSgdElement(page, "NetworkLayoutViewport")).Child;
             layouts.SetCurrentValue(Sortopia.WPF.Views.Shared.Controls.StageLayoutSelector.ModeProperty, 0);
             Assert.Equal(0, diagram.DisplayMode);
+            Assert.Same(diagram.StaticNetwork, layouts.Network);
+            Assert.Same(diagram.Usage, layouts.Usage);
+            Assert.True(((Button)layouts.FindName("CopyCompact")).IsEnabled);
 
             // Visiting Workspace preserves SGD settings, buffers and selection.
             vm.ReturnHomeCommand.Execute(null);

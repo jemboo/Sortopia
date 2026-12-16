@@ -61,13 +61,7 @@ public sealed partial class ToroidalLatticeTests : IDisposable
         return store.GetPath(key.Reference);
     }
     private SortopiaFileDb Store() => new(temporary.FullName, new Guid("00000000-0000-0000-0000-000000000123"));
-    private static void Sta(Action action)
-    {
-        Exception? failure = null;
-        var thread = new Thread(() => { try { action(); } catch (Exception e) { failure = e; } });
-        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
-        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
-    }
+    private static void Sta(Action action) => WpfTestThread.Run(action);
 
     [Fact]
     public void Six_metrics_read_saved_pool_statistics_and_keep_a_history_wide_scale()

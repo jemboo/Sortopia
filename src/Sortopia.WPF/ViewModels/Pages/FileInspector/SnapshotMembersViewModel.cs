@@ -490,13 +490,8 @@ public sealed class SnapshotMembersViewModel(string root, string path) : ViewMod
                 var truncated = ces.Length > limit;
                 if (truncated) materialized = sorter.create(materialized.SorterId, materialized.ChannelCount, ces.Take(limit).ToArray());
                 var definition = NetworkDefinition.FromSorter(label, materialized, Math.Min(SorterModel.getPrefix(model).Length, materialized.ceLength));
-                // Evaluations retain used CEs at their original indices, omitting zero-use
-                // CEs. Expand to the displayed model, preserving -1 fixed-prefix markers.
-                var uses = new int[definition.ComparatorCount];
-                foreach (var ce in SorterEval.getCeUseArray(evaluation))
-                    if (ce.CeIndex < uses.Length) uses[ce.CeIndex] = ce.UseCount;
-                var usage = new NetworkCheckResult(SortableTests.getSortableCount(tests), false, null,
-                    SorterEval.getUnsortedCount(evaluation), Array.AsReadOnly(uses));
+                var usage = NetworkCheckResult.ForPreview(SortableTests.getSortableCount(tests), SorterEval.getUnsortedCount(evaluation),
+                    definition.ComparatorCount, SorterEval.getCeUseArray(evaluation));
                 request.Token.ThrowIfCancellationRequested();
                 return (definition, truncated, usage);
             }, request.Token);

@@ -11,6 +11,21 @@ public sealed record NetworkCheckResult(int Tested, bool Exhaustive, int[]? Coun
 {
     public IReadOnlyList<bool> FixedCes { get; init; } = Array.Empty<bool>();
     public bool IsFixedCe(int index) => CeUses[index] == -1 || FixedCes.Count == CeUses.Count && FixedCes[index];
+    internal bool IsUsedOrFixed(int index) => CeUses[index] > 0 || IsFixedCe(index);
+    internal IReadOnlyList<ce> UsedBeyondPreview { get; private init; } = [];
+
+    // Keep the diagram bounded, but retain used CEs past its cutoff for a complete copy.
+    internal static NetworkCheckResult ForPreview(int tested, int failed, int previewLength, ceUse[] evaluated)
+    {
+        var uses = new int[previewLength];
+        var remaining = new List<ce>();
+        foreach (var item in evaluated)
+        {
+            if (item.CeIndex < previewLength) uses[item.CeIndex] = item.UseCount;
+            else if (item.UseCount != 0) remaining.Add(item.Ce);
+        }
+        return new(tested, false, null, failed, Array.AsReadOnly(uses)) { UsedBeyondPreview = remaining.AsReadOnly() };
+    }
     public string Coverage => Exhaustive ? "Exhaustive" : "Sampled";
     public string Description => Failed > 0
         ? $"Failed: {Failed:N0} of {Tested:N0} {(Exhaustive ? "all" : "sampled")} binary inputs were unsorted."

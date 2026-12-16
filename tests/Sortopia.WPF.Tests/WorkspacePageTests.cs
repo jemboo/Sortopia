@@ -1,5 +1,4 @@
 using System.IO;
-using System.Runtime.ExceptionServices;
 using Sortopia.WPF.Settings;
 using Sortopia.Workspaces.Persistence;
 using Sortopia.Workspaces;
@@ -345,37 +344,28 @@ public sealed class WorkspacePageTests : IDisposable
     [Fact]
     public void Workspace_selection_stays_on_the_page_and_survives_navigation()
     {
-        Exception? error = null;
-        var thread = new Thread(() =>
+        WpfTestThread.Run(() =>
         {
-            try
-            {
-                var folder = temp.CreateSubdirectory("Workspace").FullName;
-                using var shell = new MainWindowViewModel(_ => folder, Settings);
-                var home = Assert.IsType<HomePageViewModel>(shell.CurrentPage);
-                home.OpenWorkspaceCommand.Execute(null);
-                var workspace = Assert.IsType<WorkspacePageViewModel>(shell.CurrentPage);
-                workspace.BrowseWorkspaceFolderCommand.Execute(null);
-                Assert.Same(workspace, shell.CurrentPage);
-                Assert.Empty(Directory.EnumerateFileSystemEntries(folder));
-                workspace.ReturnHomeCommand.Execute(null);
-                Assert.Same(home, shell.CurrentPage);
-                home.OpenWorkspaceCommand.Execute(null);
-                Assert.Same(workspace, shell.CurrentPage);
-                Assert.Equal(folder, workspace.WorkspaceFolder);
-                workspace.WorkspaceName = "Edited workspace";
-                // With no confirmation callback, cancellation is the safe default for both routes.
-                Assert.False(shell.TryCloseAsync().GetAwaiter().GetResult());
-                workspace.ReturnHomeCommand.Execute(null);
-                Assert.Same(workspace, shell.CurrentPage);
-                Assert.True(workspace.HasUnsavedChanges);
-            }
-            catch (Exception exception) { error = exception; }
+            var folder = temp.CreateSubdirectory("Workspace").FullName;
+            using var shell = new MainWindowViewModel(_ => folder, Settings);
+            var home = Assert.IsType<HomePageViewModel>(shell.CurrentPage);
+            home.OpenWorkspaceCommand.Execute(null);
+            var workspace = Assert.IsType<WorkspacePageViewModel>(shell.CurrentPage);
+            workspace.BrowseWorkspaceFolderCommand.Execute(null);
+            Assert.Same(workspace, shell.CurrentPage);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(folder));
+            workspace.ReturnHomeCommand.Execute(null);
+            Assert.Same(home, shell.CurrentPage);
+            home.OpenWorkspaceCommand.Execute(null);
+            Assert.Same(workspace, shell.CurrentPage);
+            Assert.Equal(folder, workspace.WorkspaceFolder);
+            workspace.WorkspaceName = "Edited workspace";
+            // With no confirmation callback, cancellation is the safe default for both routes.
+            Assert.False(shell.TryCloseAsync().GetAwaiter().GetResult());
+            workspace.ReturnHomeCommand.Execute(null);
+            Assert.Same(workspace, shell.CurrentPage);
+            Assert.True(workspace.HasUnsavedChanges);
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        if (error is not null) ExceptionDispatchInfo.Capture(error).Throw();
     }
 
     public void Dispose() => temp.Delete(recursive: true);

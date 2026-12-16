@@ -372,90 +372,85 @@ public sealed class ResultsExecutionTests : IDisposable
     {
         var workspace = await GenerateFiles(8);
         using var model = await WorkspaceRunExecutionTests.OpenExecutionAsync(workspace);
-        Exception? failure = null;
-        var thread = new Thread(() => {
-            try
+        WpfTestThread.Run(() =>
+        {
+            var view = new ResultsExecutionPage { DataContext = model };
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(view.Dispatcher));
+            void Layout()
             {
-                var view = new ResultsExecutionPage { DataContext = model };
-                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(view.Dispatcher));
-                void Layout()
-                {
-                    view.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-                    view.Measure(new Size(1100, 760)); view.Arrange(new Rect(0, 0, 1100, 760)); view.UpdateLayout();
-                }
-                Layout();
-                var panel = (ResultsExecutionPanel)view.FindName("ExecutionPanel");
-                var terminalButton = (Button)panel.FindName("ExecuteCommandLineButton");
-                Assert.Same(model.ExecuteCommandLineCommand, terminalButton.Command);
-                Assert.Same(model.ExecuteCommandLineCommand, ((Button)panel.FindName("ExecuteSelectedButton")).Command);
-                Assert.Same(model.UpdateProgressCommand, ((Button)panel.FindName("UpdateProgressButton")).Command);
-                Assert.Same(model.OpenEvolutionHistoryCommand, ((Button)panel.FindName("OpenEvolutionHistoryButton")).Command);
-                Assert.Same(model.OpenSnapshotCommand, ((Button)panel.FindName("OpenSnapshotButton")).Command);
-                Assert.Same(model.OpenRunCommand, ((Button)panel.FindName("OpenRunButton")).Command);
-                Assert.False(terminalButton.IsEnabled);
-                var grid = (DataGrid)panel.FindName("RunParametersGrid");
-                Assert.Equal(new[] { "Details", "Run", "File name", "Status", "Generations", "Time elapsed", "Outputs", "Executor", "MergeLibId", "SortableDataFormat" }, grid.Columns.Select(column => column.Header));
-                Assert.Equal(nameof(WorkItemStatusRow.ElapsedTime), grid.Columns.Single(column => Equals(column.Header, "Time elapsed")).SortMemberPath);
-                Assert.Equal(5, grid.FrozenColumnCount);
-                Assert.Equal(24, grid.Items.Count); Assert.True(grid.IsReadOnly); Assert.True(grid.EnableRowVirtualization);
-                Assert.Null(grid.ItemContainerGenerator.ContainerFromItem(model.Rows[^1]));
-                grid.SelectedItems.Add(model.Rows[0]); grid.SelectedItems.Add(model.Rows[^1]); Layout();
-                Assert.Equal(0, model.SelectedCount);
-                Assert.False(model.Rows[0].IsExpanded);
-                CheckBox Check(WorkItemStatusRow row)
-                {
-                    grid.ScrollIntoView(row); Layout();
-                    var container = Assert.IsType<DataGridRow>(grid.ItemContainerGenerator.ContainerFromItem(row));
-                    Assert.Equal(Visibility.Collapsed, container.DetailsVisibility);
-                    return Descendants(grid.Columns[1].GetCellContent(container)).OfType<CheckBox>().Single();
-                }
-                Check(model.Rows[0]).SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, true);
-                var first = model.Rows[0];
-                Assert.False(first.HasSetupInputs); Assert.False(first.HasError);
-                var firstContainer = (DataGridRow)grid.ItemContainerGenerator.ContainerFromItem(first);
-                var expander = Descendants(grid.Columns[0].GetCellContent(firstContainer)).OfType<System.Windows.Controls.Primitives.ToggleButton>().Single();
-                Assert.Equal(Visibility.Visible, expander.Visibility);
-                var toggle = (System.Windows.Automation.Provider.IToggleProvider)new System.Windows.Automation.Peers.ToggleButtonAutomationPeer(expander)
-                    .GetPattern(System.Windows.Automation.Peers.PatternInterface.Toggle)!;
-                toggle.Toggle(); Layout();
-                Assert.True(first.IsExpanded); Assert.Equal(Visibility.Visible, firstContainer.DetailsVisibility);
-                var details = Descendants(firstContainer).OfType<TextBox>()
-                    .Single(text => System.Windows.Automation.AutomationProperties.GetName(text) == "Run parameter file details");
-                Assert.True(details.IsReadOnly); Assert.Contains(first.Path, details.Text); Assert.Contains("SortableDataFormat =", details.Text);
-                Assert.Equal(1, model.SelectedCount);
-                toggle.Toggle(); Layout();
-                Assert.False(first.IsExpanded); Assert.Equal(Visibility.Collapsed, firstContainer.DetailsVisibility);
-                model.Rows[^1].IsSelected = true;
-                Layout(); Assert.Equal(2, model.SelectedCount); Assert.False(model.Rows[1].IsSelected);
-                Assert.True(((Button)panel.FindName("ExecuteSelectedButton")).IsEnabled);
-                Assert.True(terminalButton.IsEnabled);
-                var selectedPaths = model.Rows.Where(row => row.IsSelected).Select(row => row.Path).Order().ToArray();
-                var refresh = model.RefreshAsync();
-                var timeout = DateTime.UtcNow.AddSeconds(10);
-                while (!refresh.IsCompleted && DateTime.UtcNow < timeout) { Layout(); Thread.Sleep(1); }
-                Assert.True(refresh.IsCompleted); refresh.GetAwaiter().GetResult(); Layout(); Assert.Empty(model.Error);
-                Assert.Equal(selectedPaths, model.Rows.Where(row => row.IsSelected).Select(row => row.Path).Order());
-                grid.SelectAll(); Assert.Equal(2, model.SelectedCount);
-                model.ClearSelectionCommand.Execute(null); Layout(); Assert.Equal(0, model.SelectedCount);
-                Assert.False(model.CanExecuteCommandLine);
-                model.SelectAllCommand.Execute(null); Layout(); Assert.Equal(24, model.SelectedCount);
-                grid.UnselectAll(); Layout(); Assert.Equal(24, model.SelectedCount);
-                model.ClearSelectionCommand.Execute(null);
-                model.Rows[0].IsSelected = true;
-                Assert.InRange(grid.ActualHeight, 140, 700); // Constrained viewport keeps the grid virtualized.
-                if (Environment.GetEnvironmentVariable("SORTOPIA_RESULTS_SCREENSHOT") is { Length: > 0 } path)
-                {
-                    model.Rows[0].IsSelected = model.Rows[2].IsSelected = true;
-                    model.Rows[0].IsExpanded = true;
-                    grid.ScrollIntoView(model.Rows[0]); Layout();
-                    var bitmap = new RenderTargetBitmap(1100, 760, 96, 96, PixelFormats.Pbgra32); bitmap.Render(view);
-                    var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                    using var stream = File.Create(path); encoder.Save(stream);
-                }
-            } catch (Exception e) { failure = e; }
+                view.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                view.Measure(new Size(1100, 760)); view.Arrange(new Rect(0, 0, 1100, 760)); view.UpdateLayout();
+            }
+            Layout();
+            var panel = (ResultsExecutionPanel)view.FindName("ExecutionPanel");
+            var terminalButton = (Button)panel.FindName("ExecuteCommandLineButton");
+            Assert.Same(model.ExecuteCommandLineCommand, terminalButton.Command);
+            Assert.Same(model.ExecuteCommandLineCommand, ((Button)panel.FindName("ExecuteSelectedButton")).Command);
+            Assert.Same(model.UpdateProgressCommand, ((Button)panel.FindName("UpdateProgressButton")).Command);
+            Assert.Same(model.OpenEvolutionHistoryCommand, ((Button)panel.FindName("OpenEvolutionHistoryButton")).Command);
+            Assert.Same(model.OpenSnapshotCommand, ((Button)panel.FindName("OpenSnapshotButton")).Command);
+            Assert.Same(model.OpenRunCommand, ((Button)panel.FindName("OpenRunButton")).Command);
+            Assert.False(terminalButton.IsEnabled);
+            var grid = (DataGrid)panel.FindName("RunParametersGrid");
+            Assert.Equal(new[] { "Details", "Run", "File name", "Status", "Generations", "Time elapsed", "Outputs", "Executor", "MergeLibId", "SortableDataFormat" }, grid.Columns.Select(column => column.Header));
+            Assert.Equal(nameof(WorkItemStatusRow.ElapsedTime), grid.Columns.Single(column => Equals(column.Header, "Time elapsed")).SortMemberPath);
+            Assert.Equal(5, grid.FrozenColumnCount);
+            Assert.Equal(24, grid.Items.Count); Assert.True(grid.IsReadOnly); Assert.True(grid.EnableRowVirtualization);
+            Assert.Null(grid.ItemContainerGenerator.ContainerFromItem(model.Rows[^1]));
+            grid.SelectedItems.Add(model.Rows[0]); grid.SelectedItems.Add(model.Rows[^1]); Layout();
+            Assert.Equal(0, model.SelectedCount);
+            Assert.False(model.Rows[0].IsExpanded);
+            CheckBox Check(WorkItemStatusRow row)
+            {
+                grid.ScrollIntoView(row); Layout();
+                var container = Assert.IsType<DataGridRow>(grid.ItemContainerGenerator.ContainerFromItem(row));
+                Assert.Equal(Visibility.Collapsed, container.DetailsVisibility);
+                return Descendants(grid.Columns[1].GetCellContent(container)).OfType<CheckBox>().Single();
+            }
+            Check(model.Rows[0]).SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, true);
+            var first = model.Rows[0];
+            Assert.False(first.HasSetupInputs); Assert.False(first.HasError);
+            var firstContainer = (DataGridRow)grid.ItemContainerGenerator.ContainerFromItem(first);
+            var expander = Descendants(grid.Columns[0].GetCellContent(firstContainer)).OfType<System.Windows.Controls.Primitives.ToggleButton>().Single();
+            Assert.Equal(Visibility.Visible, expander.Visibility);
+            var toggle = (System.Windows.Automation.Provider.IToggleProvider)new System.Windows.Automation.Peers.ToggleButtonAutomationPeer(expander)
+                .GetPattern(System.Windows.Automation.Peers.PatternInterface.Toggle)!;
+            toggle.Toggle(); Layout();
+            Assert.True(first.IsExpanded); Assert.Equal(Visibility.Visible, firstContainer.DetailsVisibility);
+            var details = Descendants(firstContainer).OfType<TextBox>()
+                .Single(text => System.Windows.Automation.AutomationProperties.GetName(text) == "Run parameter file details");
+            Assert.True(details.IsReadOnly); Assert.Contains(first.Path, details.Text); Assert.Contains("SortableDataFormat =", details.Text);
+            Assert.Equal(1, model.SelectedCount);
+            toggle.Toggle(); Layout();
+            Assert.False(first.IsExpanded); Assert.Equal(Visibility.Collapsed, firstContainer.DetailsVisibility);
+            model.Rows[^1].IsSelected = true;
+            Layout(); Assert.Equal(2, model.SelectedCount); Assert.False(model.Rows[1].IsSelected);
+            Assert.True(((Button)panel.FindName("ExecuteSelectedButton")).IsEnabled);
+            Assert.True(terminalButton.IsEnabled);
+            var selectedPaths = model.Rows.Where(row => row.IsSelected).Select(row => row.Path).Order().ToArray();
+            var refresh = model.RefreshAsync();
+            var timeout = DateTime.UtcNow.AddSeconds(10);
+            while (!refresh.IsCompleted && DateTime.UtcNow < timeout) { Layout(); Thread.Sleep(1); }
+            Assert.True(refresh.IsCompleted); refresh.GetAwaiter().GetResult(); Layout(); Assert.Empty(model.Error);
+            Assert.Equal(selectedPaths, model.Rows.Where(row => row.IsSelected).Select(row => row.Path).Order());
+            grid.SelectAll(); Assert.Equal(2, model.SelectedCount);
+            model.ClearSelectionCommand.Execute(null); Layout(); Assert.Equal(0, model.SelectedCount);
+            Assert.False(model.CanExecuteCommandLine);
+            model.SelectAllCommand.Execute(null); Layout(); Assert.Equal(24, model.SelectedCount);
+            grid.UnselectAll(); Layout(); Assert.Equal(24, model.SelectedCount);
+            model.ClearSelectionCommand.Execute(null);
+            model.Rows[0].IsSelected = true;
+            Assert.InRange(grid.ActualHeight, 140, 700); // Constrained viewport keeps the grid virtualized.
+            if (Environment.GetEnvironmentVariable("SORTOPIA_RESULTS_SCREENSHOT") is { Length: > 0 } path)
+            {
+                model.Rows[0].IsSelected = model.Rows[2].IsSelected = true;
+                model.Rows[0].IsExpanded = true;
+                grid.ScrollIntoView(model.Rows[0]); Layout();
+                var bitmap = new RenderTargetBitmap(1100, 760, 96, 96, PixelFormats.Pbgra32); bitmap.Render(view);
+                var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                using var stream = File.Create(path); encoder.Save(stream);
+            }
         });
-        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
-        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
         workspace.Cancel();
     }
 
@@ -493,24 +488,17 @@ public sealed class ResultsExecutionTests : IDisposable
         Assert.Equal("Results data", inspector.Kind);
         Assert.Empty(inspector.Error);
 
-        Exception? error = null;
-        var thread = new Thread(() =>
+        WpfTestThread.Run(() =>
         {
-            try
+            var view = new ResultsExecutionPage { DataContext = page };
+            view.Measure(new Size(1040, 780)); view.Arrange(new Rect(0, 0, 1040, 780)); view.UpdateLayout();
+            if (Environment.GetEnvironmentVariable("SORTOPIA_RESULTS_SCREENSHOT") is { Length: > 0 } path)
             {
-                var view = new ResultsExecutionPage { DataContext = page };
-                view.Measure(new Size(1040, 780)); view.Arrange(new Rect(0, 0, 1040, 780)); view.UpdateLayout();
-                if (Environment.GetEnvironmentVariable("SORTOPIA_RESULTS_SCREENSHOT") is { Length: > 0 } path)
-                {
-                    var bitmap = new RenderTargetBitmap(1040, 780, 96, 96, PixelFormats.Pbgra32); bitmap.Render(view);
-                    var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                    using var file = File.Create(path); encoder.Save(file);
-                }
+                var bitmap = new RenderTargetBitmap(1040, 780, 96, 96, PixelFormats.Pbgra32); bitmap.Render(view);
+                var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                using var file = File.Create(path); encoder.Save(file);
             }
-            catch (Exception e) { error = e; }
         });
-        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
-        if (error is not null) ExceptionDispatchInfo.Capture(error).Throw();
         workspace.Cancel();
     }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)

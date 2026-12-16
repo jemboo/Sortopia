@@ -243,155 +243,148 @@ public sealed class WorkspaceSaveValidationTests : IDisposable
     [Fact]
     public void Tree_selection_shows_only_its_own_errors_and_refreshes_after_a_fix()
     {
-        Exception? failure = null;
-        var thread = new Thread(() =>
+        WpfTestThread.Run(() =>
         {
-            try
+            var model = Open(); model.AddModuleCommand.Execute(null);
+            var module = model.Selected!;
+            module.Editor!.LoadFixtureSettings(RunExecutionTests.Settings(false));
+            model.AddProjectCommand.Execute(null); var first = model.Selected!;
+            model.Selected = module; model.AddProjectCommand.Execute(null); var second = model.Selected!;
+            var originalName = first.Name; first.NameInput = " ";
+            model.Selected = model.Roots[0];
+            var page = new Sortopia.WPF.Views.Pages.Workspace.WorkspacePage { DataContext = model };
+            void Layout(int width = 1000)
             {
-                var model = Open(); model.AddModuleCommand.Execute(null);
-                var module = model.Selected!;
-                module.Editor!.LoadFixtureSettings(RunExecutionTests.Settings(false));
-                model.AddProjectCommand.Execute(null); var first = model.Selected!;
-                model.Selected = module; model.AddProjectCommand.Execute(null); var second = model.Selected!;
-                var originalName = first.Name; first.NameInput = " ";
-                model.Selected = model.Roots[0];
-                var page = new Sortopia.WPF.Views.Pages.Workspace.WorkspacePage { DataContext = model };
-                void Layout(int width = 1000)
-                {
-                    page.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
-                    page.Measure(new System.Windows.Size(width, 800));
-                    page.Arrange(new System.Windows.Rect(0, 0, width, 800)); page.UpdateLayout();
-                }
-                Layout();
-                var summary = (System.Windows.Controls.Border)page.FindName("SaveValidationSummary");
-                var issues = (System.Windows.Controls.ItemsControl)page.FindName("SaveIssuesList");
-                Assert.Equal(System.Windows.Visibility.Collapsed, summary.Visibility);
-                Assert.Empty(issues.Items);
-                var tree = (System.Windows.Controls.TreeView)page.FindName("WorkspaceTree");
-                var rootItem = (System.Windows.Controls.TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(model.Roots[0]);
-                var moduleItem = (System.Windows.Controls.TreeViewItem)rootItem.ItemContainerGenerator.ContainerFromItem(module);
-                var firstItem = (System.Windows.Controls.TreeViewItem)moduleItem.ItemContainerGenerator.ContainerFromItem(first);
-                var secondItem = (System.Windows.Controls.TreeViewItem)moduleItem.ItemContainerGenerator.ContainerFromItem(second);
-                static IEnumerable<System.Windows.DependencyObject> Descendants(System.Windows.DependencyObject parent)
-                {
-                    for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
-                    {
-                        var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
-                        yield return child;
-                        foreach (var descendant in Descendants(child)) yield return descendant;
-                    }
-                }
-                System.Windows.Shapes.Path ErrorIcon(System.Windows.Controls.TreeViewItem item) =>
-                    Descendants(item).OfType<System.Windows.Shapes.Path>().Single(shape => shape.Name == "NodeIconShape" && ReferenceEquals(shape.DataContext, item.DataContext));
-                var warning = ((System.Windows.Media.SolidColorBrush)page.FindResource("Workspace.Warning")).Color;
-                void CheckError(System.Windows.Shapes.Path icon, bool expected) => Assert.Equal(expected, ((System.Windows.Media.SolidColorBrush)icon.Stroke).Color == warning);
-                var firstIndicator = ErrorIcon(firstItem);
-                var secondIndicator = ErrorIcon(secondItem);
-                var rootIndicator = ErrorIcon(rootItem);
-                var moduleIndicator = ErrorIcon(moduleItem);
-                var fill = Descendants(firstItem).OfType<System.Windows.Shapes.Path>().Single(shape => shape.Name == "NodeIconFill");
-                Assert.DoesNotContain(Descendants(firstItem).OfType<System.Windows.FrameworkElement>(), element => element.Name == "NodeIconError");
-                first.SetExecutionCounts(new(2, 0)); Layout();
-                Assert.Equal(System.Windows.Visibility.Collapsed, fill.Visibility);
-                first.SetExecutionCounts(new(2, 1)); Layout();
-                Assert.Equal(System.Windows.Visibility.Visible, fill.Visibility);
-                Assert.Equal(new System.Windows.Rect(0, 12, 24, 12), Assert.IsType<System.Windows.Media.RectangleGeometry>(fill.Clip).Rect);
-                Assert.Equal(WorkspaceExecutionFill.Half, model.Roots[0].ExecutionFill);
-                first.SetExecutionCounts(new(2, 2)); Layout();
-                Assert.Equal(new System.Windows.Rect(0, 0, 24, 24), Assert.IsType<System.Windows.Media.RectangleGeometry>(fill.Clip).Rect);
-                Assert.Equal(WorkspaceExecutionFill.Full, model.Roots[0].ExecutionFill);
-                CheckError(firstIndicator, true);
-                CheckError(secondIndicator, false);
-                CheckError(rootIndicator, true);
-                CheckError(moduleIndicator, true);
-                moduleItem.IsExpanded = false; Layout();
-                CheckError(moduleIndicator, true);
-                Assert.Contains("descendant", module.IconDescription);
-                first.NameInput = originalName; Layout();
-                CheckError(moduleIndicator, false);
-                CheckError(rootIndicator, false);
-                first.NameInput = " "; Layout();
-                CheckError(moduleIndicator, true);
-                rootItem.IsExpanded = false; Layout();
-                var rootIcon = Descendants(rootItem).OfType<System.Windows.Controls.Button>().Single(button => button.Name == "NodeIconButton" && ReferenceEquals(button.DataContext, rootItem.DataContext));
-                var invoke = (System.Windows.Automation.Provider.IInvokeProvider)new System.Windows.Automation.Peers.ButtonAutomationPeer(rootIcon)
-                    .GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)!;
-                invoke.Invoke(); Layout(); Layout();
-                Assert.True(rootItem.IsExpanded);
-                Assert.True(moduleItem.IsExpanded);
-                Assert.Same(first, model.Selected);
-                Assert.True(firstItem.IsSelected);
-                Assert.Equal("name", model.ActiveItemKey);
-                Assert.Equal(System.Windows.Visibility.Visible, summary.Visibility);
-                Assert.Same(first, Assert.IsType<WorkspaceSaveIssue>(Assert.Single(issues.Items.Cast<object>())).Node);
-                secondItem.IsSelected = true; Layout();
-                Assert.Same(second, model.Selected);
-                Assert.Equal(System.Windows.Visibility.Collapsed, summary.Visibility);
-                Assert.Empty(issues.Items);
-                CheckError(firstIndicator, true);
-                firstItem.IsSelected = true; Layout();
-                Assert.Equal(System.Windows.Visibility.Visible, summary.Visibility);
-                first.NameInput = originalName; Layout();
-                Assert.Equal(System.Windows.Visibility.Collapsed, summary.Visibility);
-                Assert.Empty(issues.Items);
-                CheckError(firstIndicator, false);
-                secondItem.IsSelected = true; Layout();
-                first.NameInput = " "; Layout();
-                CheckError(firstIndicator, true);
-                Assert.Equal(System.Windows.Visibility.Collapsed, summary.Visibility);
-                first.NameInput = originalName; Layout();
-                CheckError(firstIndicator, false);
-                CheckError(rootIndicator, false);
-                var toolbar = (System.Windows.Controls.Grid)page.FindName("WorkspaceToolbar");
-                var nodeToolbar = (Sortopia.WPF.Views.Shared.JustifiedWrapPanel)page.FindName("WorkspaceNodeToolbar");
-                var path = (System.Windows.Controls.TextBox)page.FindName("WorkspaceFolderPath");
-                Assert.InRange(path.ActualWidth, 350, 500);
-                Assert.InRange(toolbar.ActualHeight, 32, 44);
-                Assert.Null(page.FindName("InspectFilesButton"));
-                Assert.Equal("_Back", ((System.Windows.Controls.Button)page.FindName("BackToSortopiaButton")).Content);
-                void CheckAlignedRows()
-                {
-                    Assert.InRange(Math.Abs(toolbar.ActualWidth - nodeToolbar.ActualWidth), 0, 1);
-                    var bounds = nodeToolbar.Children.Cast<System.Windows.FrameworkElement>()
-                        .Where(child => child.Visibility == System.Windows.Visibility.Visible)
-                        .Select(child => child.TransformToAncestor(nodeToolbar).TransformBounds(new System.Windows.Rect(child.RenderSize)));
-                    foreach (var row in bounds.GroupBy(rect => Math.Round(rect.Top)))
-                    {
-                        Assert.InRange(row.Min(rect => rect.Left), 0, 1);
-                        Assert.InRange(Math.Abs(row.Max(rect => rect.Right) - toolbar.ActualWidth), 0, 1);
-                    }
-                }
-                CheckAlignedRows();
-                Layout(640);
-                Assert.InRange(toolbar.ActualHeight, 32, 44);
-                CheckAlignedRows();
-                foreach (var name in new[] { "WorkspaceFolderPath", "SaveWorkspaceButton", "DiscardChangesButton", "ExportWorkspaceButton", "BackToSortopiaButton" })
-                {
-                    var control = (System.Windows.FrameworkElement)page.FindName(name);
-                    var bounds = control.TransformToAncestor(toolbar).TransformBounds(new System.Windows.Rect(control.RenderSize));
-                    Assert.InRange(bounds.Right, 0, toolbar.ActualWidth);
-                    Assert.InRange(bounds.Bottom, 0, toolbar.ActualHeight);
-                }
-                void Render(string name, int width)
-                {
-                    Layout(width);
-                    var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(width, 800, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
-                    bitmap.Render(page);
-                    var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
-                    encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
-                    using var stream = File.Create(Path.Combine(AppContext.BaseDirectory, name)); encoder.Save(stream);
-                }
-                first.NameInput = " "; moduleItem.IsExpanded = false;
-                model.Selected = model.Roots[0]; model.AddBranchModuleCommand.Execute(null);
-                model.Selected!.Name = "Branch module";
-                model.Selected.SetExecutionCounts(new(3, 1));
-                Render("workspace-tree-icons.png", 1000);
-                Render("workspace-tree-icons-narrow.png", 640);
+                page.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+                page.Measure(new System.Windows.Size(width, 800));
+                page.Arrange(new System.Windows.Rect(0, 0, width, 800)); page.UpdateLayout();
             }
-            catch (Exception exception) { failure = exception; }
+            Layout();
+            var summary = (System.Windows.Controls.Border)page.FindName("SaveValidationSummary");
+            var issues = (System.Windows.Controls.ItemsControl)page.FindName("SaveIssuesList");
+            Assert.Equal(System.Windows.Visibility.Collapsed, summary.Visibility);
+            Assert.Empty(issues.Items);
+            var tree = (System.Windows.Controls.TreeView)page.FindName("WorkspaceTree");
+            var rootItem = (System.Windows.Controls.TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(model.Roots[0]);
+            var moduleItem = (System.Windows.Controls.TreeViewItem)rootItem.ItemContainerGenerator.ContainerFromItem(module);
+            var firstItem = (System.Windows.Controls.TreeViewItem)moduleItem.ItemContainerGenerator.ContainerFromItem(first);
+            var secondItem = (System.Windows.Controls.TreeViewItem)moduleItem.ItemContainerGenerator.ContainerFromItem(second);
+            static IEnumerable<System.Windows.DependencyObject> Descendants(System.Windows.DependencyObject parent)
+            {
+                for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+                {
+                    var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
+                    yield return child;
+                    foreach (var descendant in Descendants(child)) yield return descendant;
+                }
+            }
+            System.Windows.Shapes.Path ErrorIcon(System.Windows.Controls.TreeViewItem item) =>
+                Descendants(item).OfType<System.Windows.Shapes.Path>().Single(shape => shape.Name == "NodeIconShape" && ReferenceEquals(shape.DataContext, item.DataContext));
+            var warning = ((System.Windows.Media.SolidColorBrush)page.FindResource("Workspace.Warning")).Color;
+            void CheckError(System.Windows.Shapes.Path icon, bool expected) => Assert.Equal(expected, ((System.Windows.Media.SolidColorBrush)icon.Stroke).Color == warning);
+            var firstIndicator = ErrorIcon(firstItem);
+            var secondIndicator = ErrorIcon(secondItem);
+            var rootIndicator = ErrorIcon(rootItem);
+            var moduleIndicator = ErrorIcon(moduleItem);
+            var fill = Descendants(firstItem).OfType<System.Windows.Shapes.Path>().Single(shape => shape.Name == "NodeIconFill");
+            Assert.DoesNotContain(Descendants(firstItem).OfType<System.Windows.FrameworkElement>(), element => element.Name == "NodeIconError");
+            first.SetExecutionCounts(new(2, 0)); Layout();
+            Assert.Equal(System.Windows.Visibility.Collapsed, fill.Visibility);
+            first.SetExecutionCounts(new(2, 1)); Layout();
+            Assert.Equal(System.Windows.Visibility.Visible, fill.Visibility);
+            Assert.Equal(new System.Windows.Rect(0, 12, 24, 12), Assert.IsType<System.Windows.Media.RectangleGeometry>(fill.Clip).Rect);
+            Assert.Equal(WorkspaceExecutionFill.Half, model.Roots[0].ExecutionFill);
+            first.SetExecutionCounts(new(2, 2)); Layout();
+            Assert.Equal(new System.Windows.Rect(0, 0, 24, 24), Assert.IsType<System.Windows.Media.RectangleGeometry>(fill.Clip).Rect);
+            Assert.Equal(WorkspaceExecutionFill.Full, model.Roots[0].ExecutionFill);
+            CheckError(firstIndicator, true);
+            CheckError(secondIndicator, false);
+            CheckError(rootIndicator, true);
+            CheckError(moduleIndicator, true);
+            moduleItem.IsExpanded = false; Layout();
+            CheckError(moduleIndicator, true);
+            Assert.Contains("descendant", module.IconDescription);
+            first.NameInput = originalName; Layout();
+            CheckError(moduleIndicator, false);
+            CheckError(rootIndicator, false);
+            first.NameInput = " "; Layout();
+            CheckError(moduleIndicator, true);
+            rootItem.IsExpanded = false; Layout();
+            var rootIcon = Descendants(rootItem).OfType<System.Windows.Controls.Button>().Single(button => button.Name == "NodeIconButton" && ReferenceEquals(button.DataContext, rootItem.DataContext));
+            var invoke = (System.Windows.Automation.Provider.IInvokeProvider)new System.Windows.Automation.Peers.ButtonAutomationPeer(rootIcon)
+                .GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)!;
+            invoke.Invoke(); Layout(); Layout();
+            Assert.True(rootItem.IsExpanded);
+            Assert.True(moduleItem.IsExpanded);
+            Assert.Same(first, model.Selected);
+            Assert.True(firstItem.IsSelected);
+            Assert.Equal("name", model.ActiveItemKey);
+            Assert.Equal(System.Windows.Visibility.Visible, summary.Visibility);
+            Assert.Same(first, Assert.IsType<WorkspaceSaveIssue>(Assert.Single(issues.Items.Cast<object>())).Node);
+            secondItem.IsSelected = true; Layout();
+            Assert.Same(second, model.Selected);
+            Assert.Equal(System.Windows.Visibility.Collapsed, summary.Visibility);
+            Assert.Empty(issues.Items);
+            CheckError(firstIndicator, true);
+            firstItem.IsSelected = true; Layout();
+            Assert.Equal(System.Windows.Visibility.Visible, summary.Visibility);
+            first.NameInput = originalName; Layout();
+            Assert.Equal(System.Windows.Visibility.Collapsed, summary.Visibility);
+            Assert.Empty(issues.Items);
+            CheckError(firstIndicator, false);
+            secondItem.IsSelected = true; Layout();
+            first.NameInput = " "; Layout();
+            CheckError(firstIndicator, true);
+            Assert.Equal(System.Windows.Visibility.Collapsed, summary.Visibility);
+            first.NameInput = originalName; Layout();
+            CheckError(firstIndicator, false);
+            CheckError(rootIndicator, false);
+            var toolbar = (System.Windows.Controls.Grid)page.FindName("WorkspaceToolbar");
+            var nodeToolbar = (Sortopia.WPF.Views.Shared.JustifiedWrapPanel)page.FindName("WorkspaceNodeToolbar");
+            var path = (System.Windows.Controls.TextBox)page.FindName("WorkspaceFolderPath");
+            Assert.InRange(path.ActualWidth, 350, 500);
+            Assert.InRange(toolbar.ActualHeight, 32, 44);
+            Assert.Null(page.FindName("InspectFilesButton"));
+            Assert.Equal("_Back", ((System.Windows.Controls.Button)page.FindName("BackToSortopiaButton")).Content);
+            void CheckAlignedRows()
+            {
+                Assert.InRange(Math.Abs(toolbar.ActualWidth - nodeToolbar.ActualWidth), 0, 1);
+                var bounds = nodeToolbar.Children.Cast<System.Windows.FrameworkElement>()
+                    .Where(child => child.Visibility == System.Windows.Visibility.Visible)
+                    .Select(child => child.TransformToAncestor(nodeToolbar).TransformBounds(new System.Windows.Rect(child.RenderSize)));
+                foreach (var row in bounds.GroupBy(rect => Math.Round(rect.Top)))
+                {
+                    Assert.InRange(row.Min(rect => rect.Left), 0, 1);
+                    Assert.InRange(Math.Abs(row.Max(rect => rect.Right) - toolbar.ActualWidth), 0, 1);
+                }
+            }
+            CheckAlignedRows();
+            Layout(640);
+            Assert.InRange(toolbar.ActualHeight, 32, 44);
+            CheckAlignedRows();
+            foreach (var name in new[] { "WorkspaceFolderPath", "SaveWorkspaceButton", "DiscardChangesButton", "ExportWorkspaceButton", "BackToSortopiaButton" })
+            {
+                var control = (System.Windows.FrameworkElement)page.FindName(name);
+                var bounds = control.TransformToAncestor(toolbar).TransformBounds(new System.Windows.Rect(control.RenderSize));
+                Assert.InRange(bounds.Right, 0, toolbar.ActualWidth);
+                Assert.InRange(bounds.Bottom, 0, toolbar.ActualHeight);
+            }
+            void Render(string name, int width)
+            {
+                Layout(width);
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(width, 800, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                bitmap.Render(page);
+                var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                using var stream = File.Create(Path.Combine(AppContext.BaseDirectory, name)); encoder.Save(stream);
+            }
+            first.NameInput = " "; moduleItem.IsExpanded = false;
+            model.Selected = model.Roots[0]; model.AddBranchModuleCommand.Execute(null);
+            model.Selected!.Name = "Branch module";
+            model.Selected.SetExecutionCounts(new(3, 1));
+            Render("workspace-tree-icons.png", 1000);
+            Render("workspace-tree-icons-narrow.png", 640);
         });
-        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
-        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
     [Fact]

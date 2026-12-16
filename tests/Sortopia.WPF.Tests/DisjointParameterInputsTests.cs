@@ -68,32 +68,28 @@ public sealed class DisjointParameterInputsTests
     [Fact]
     public void Query_editor_renders_phase_output_choices_and_reports_overlap()
     {
-        Exception? failure = null;
-        var thread = new Thread(() => {
-            try {
-                var module = new WorkspaceTreeNode(WorkspaceEntityKind.Module, "Module"); module.Editor!.LoadFixtureSettings(WorkspaceHierarchyTests.ProjectSettings());
-                var project = new WorkspaceTreeNode(WorkspaceEntityKind.Project, "Project"); module.Children.Add(project);
-                var run = new WorkspaceTreeNode(WorkspaceEntityKind.Run, "Run"); project.Children.Add(run);
-                var editor = run.Editor!;
-                editor.AddDraftSpan(false);
-                var invalid = editor.ResultsParameters.Single(); invalid.Key = "ChannelCount"; invalid.Values[0].Text = "8";
-                Assert.True(invalid.IsRepair); Assert.Contains("already has a default", invalid.Error);
-                Assert.Empty(editor.ResultsParameterSetsPreview.Rows); invalid.RemoveCommand.Execute(null);
-                WorkspaceParameterSetsPreviewTests.AddSpan(run, "ChannelCount", false, "8");
-                project.Editor!.ResultsQueryOutputs.Single().Keys.Single().Selected = true;
-                var view = new Sortopia.WPF.Views.Pages.Workspace.WorkspaceConfigurationEditor { DataContext = editor, ActiveItemKey = "resultsTypes" };
-                var border = new System.Windows.Controls.Border { Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(24, 26, 31)), Padding = new System.Windows.Thickness(20), Child = view };
-                border.Measure(new System.Windows.Size(520, 720)); border.Arrange(new System.Windows.Rect(0, 0, 520, 720)); border.UpdateLayout();
-                Assert.Equal(System.Windows.Visibility.Visible, ((System.Windows.Controls.ItemsControl)view.FindName("ResultsQueryOutputsList")).Visibility);
-                if (Environment.GetEnvironmentVariable("SORTOPIA_QUERY_SCREENSHOT") is { Length: > 0 } path) {
-                    var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(520, 720, 96, 96, System.Windows.Media.PixelFormats.Pbgra32); bitmap.Render(border);
-                    var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder(); encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
-                    using var file = System.IO.File.Create(path); encoder.Save(file);
-                }
-            } catch (Exception exception) { failure = exception; }
+        WpfTestThread.Run(() =>
+        {
+            var module = new WorkspaceTreeNode(WorkspaceEntityKind.Module, "Module"); module.Editor!.LoadFixtureSettings(WorkspaceHierarchyTests.ProjectSettings());
+            var project = new WorkspaceTreeNode(WorkspaceEntityKind.Project, "Project"); module.Children.Add(project);
+            var run = new WorkspaceTreeNode(WorkspaceEntityKind.Run, "Run"); project.Children.Add(run);
+            var editor = run.Editor!;
+            editor.AddDraftSpan(false);
+            var invalid = editor.ResultsParameters.Single(); invalid.Key = "ChannelCount"; invalid.Values[0].Text = "8";
+            Assert.True(invalid.IsRepair); Assert.Contains("already has a default", invalid.Error);
+            Assert.Empty(editor.ResultsParameterSetsPreview.Rows); invalid.RemoveCommand.Execute(null);
+            WorkspaceParameterSetsPreviewTests.AddSpan(run, "ChannelCount", false, "8");
+            project.Editor!.ResultsQueryOutputs.Single().Keys.Single().Selected = true;
+            var view = new Sortopia.WPF.Views.Pages.Workspace.WorkspaceConfigurationEditor { DataContext = editor, ActiveItemKey = "resultsTypes" };
+            var border = new System.Windows.Controls.Border { Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(24, 26, 31)), Padding = new System.Windows.Thickness(20), Child = view };
+            border.Measure(new System.Windows.Size(520, 720)); border.Arrange(new System.Windows.Rect(0, 0, 520, 720)); border.UpdateLayout();
+            Assert.Equal(System.Windows.Visibility.Visible, ((System.Windows.Controls.ItemsControl)view.FindName("ResultsQueryOutputsList")).Visibility);
+            if (Environment.GetEnvironmentVariable("SORTOPIA_QUERY_SCREENSHOT") is { Length: > 0 } path) {
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(520, 720, 96, 96, System.Windows.Media.PixelFormats.Pbgra32); bitmap.Render(border);
+                var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder(); encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                using var file = System.IO.File.Create(path); encoder.Save(file);
+            }
         });
-        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
-        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
     [Fact]
     public void Project_query_selection_is_available_before_every_child_has_spans()

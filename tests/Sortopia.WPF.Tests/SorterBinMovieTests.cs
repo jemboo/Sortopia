@@ -1,6 +1,5 @@
 using System.IO;
 using System.ComponentModel;
-using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -351,12 +350,6 @@ public sealed class SorterBinMovieTests : IDisposable
         });
     }
 
-    private static void RunSta(Action action)
-    {
-        Exception? failure = null;
-        var thread = new Thread(() => { try { action(); } catch (Exception e) { failure = e; } });
-        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
-        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
-    }
+    private static void RunSta(Action action) => WpfTestThread.Run(action);
     public void Dispose() => temporary.Delete(true);
 }

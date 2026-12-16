@@ -86,6 +86,19 @@ public sealed class NetworkLayout
     {
         if (usage is null || mode == 0 || usage.CeUses.Count != network.ComparatorCount)
             return (network, null);
+        if (mode == 3)
+        {
+            var compact = new NetworkDefinition(network.Label, NetworkTransforms.CompactUsed(network, usage, includeBeyondPreview: false));
+            // Repeated pairs retain their original occurrence order after compaction.
+            var source = network.ToSorter();
+            var queues = Enumerable.Range(0, network.ComparatorCount).Where(usage.IsUsedOrFixed).GroupBy(i =>
+                {
+                    var ce = source.Ce(i);
+                    return (ce.LowChannel, ce.HighChannel);
+                })
+                .ToDictionary(g => g.Key, g => new Queue<int>(g));
+            return (compact, compact.Comparators.Select(ce => queues[(ce.LowChannel, ce.HighChannel)].Dequeue()).ToArray());
+        }
         var offset = 0;
         var indices = new List<int>();
         var stages = network.Sequence.Stages.Select(stage =>
@@ -93,28 +106,16 @@ public sealed class NetworkLayout
             var start = offset;
             var original = stage.Ces;
             offset += original.Length;
-            var keepStage = mode == 1 && Enumerable.Range(start, original.Length).Any(i => usage.CeUses[i] > 0 || usage.IsFixedCe(i));
+            var keepStage = mode == 1 && Enumerable.Range(start, original.Length).Any(usage.IsUsedOrFixed);
             var ces = original.Where((ce, i) =>
             {
-                var keep = mode == 1 ? keepStage : usage.CeUses[start + i] > 0 || usage.IsFixedCe(start + i);
+                var keep = mode == 1 ? keepStage : usage.IsUsedOrFixed(start + i);
                 if (keep) indices.Add(start + i);
                 return keep;
             }).ToArray();
             return Sortopia.Sorting.Networks.stage.create(ces, network.Width);
         }).Where(stage => stage.Ces.Length > 0).ToArray();
         var filtered = new NetworkDefinition(network.Label, Sortopia.Sorting.Networks.stageSequence.create(stages, network.Width));
-        if (mode == 3)
-        {
-            filtered = NetworkTransforms.Compact(filtered);
-            var source = network.ToSorter();
-            var queues = indices.GroupBy(i =>
-                {
-                    var ce = source.Ce(i);
-                    return (ce.LowChannel, ce.HighChannel);
-                })
-                .ToDictionary(g => g.Key, g => new Queue<int>(g));
-            indices = filtered.Comparators.Select(ce => queues[(ce.LowChannel, ce.HighChannel)].Dequeue()).ToList();
-        }
         return (filtered, indices);
     }
 

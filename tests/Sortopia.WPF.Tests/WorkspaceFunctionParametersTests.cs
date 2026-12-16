@@ -146,77 +146,70 @@ public sealed class WorkspaceFunctionParametersTests
     [InlineData(true)]
     public void Function_renders_two_columns_and_three_icons_and_refreshes_live(bool setup)
     {
-        Exception? failure = null;
-        var thread = new Thread(() =>
+        WpfTestThread.Run(() =>
         {
-            try
+            var phase = setup ? "Setup" : "Results";
+            var family = setup ? hierarchyKind.Branch : hierarchyKind.Root;
+            var module = new WorkspaceTreeNode(WorkspaceEntityKind.Module, "Models", family: family);
+            module.Editor!.ResultsFunctionName = ResultsFunctionNames.prefixMsuf4SimpleSorterModels;
+            if (setup) module.Editor.SetupFunctionName = SetupFunctionNames.uniformMsuf4SimpleSorterModels;
+            (setup ? module.Editor.AddRequiredSetupDefaultsCommand : module.Editor.AddRequiredResultsDefaultsCommand).Execute(null);
+            var defaults = setup ? module.Editor.SetupParameterDefaults : module.Editor.ResultsParameterDefaults;
+            foreach (var row in defaults.Where(row => row.Key is "OrthoGenRate" or "Repl" or "SorterCount").ToArray())
+                row.RemoveCommand.Execute(null);
+            var project = new WorkspaceTreeNode(WorkspaceEntityKind.Project, "Project", family: family); module.Children.Add(project);
+            var run = new WorkspaceTreeNode(WorkspaceEntityKind.Run, "Run", family: family); project.Children.Add(run);
+            WorkspaceParameterSetsPreviewTests.AddSpan(run, "OrthoGenRate", setup, "0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1");
+            WorkspaceParameterSetsPreviewTests.AddSpan(run, "Repl", setup, "0", "1");
+            var view = new WorkspaceConfigurationEditor { DataContext = run.Editor, ActiveItemKey = setup ? "setupFunction" : "resultsFunction" };
+            var border = new Border { Background = new SolidColorBrush(Color.FromRgb(24, 26, 31)), Padding = new Thickness(20), Child = view };
+            var table = (ItemsControl)view.FindName($"{phase}FunctionParametersTable");
+            void Draw(int width)
             {
-                var phase = setup ? "Setup" : "Results";
-                var family = setup ? hierarchyKind.Branch : hierarchyKind.Root;
-                var module = new WorkspaceTreeNode(WorkspaceEntityKind.Module, "Models", family: family);
-                module.Editor!.ResultsFunctionName = ResultsFunctionNames.prefixMsuf4SimpleSorterModels;
-                if (setup) module.Editor.SetupFunctionName = SetupFunctionNames.uniformMsuf4SimpleSorterModels;
-                (setup ? module.Editor.AddRequiredSetupDefaultsCommand : module.Editor.AddRequiredResultsDefaultsCommand).Execute(null);
-                var defaults = setup ? module.Editor.SetupParameterDefaults : module.Editor.ResultsParameterDefaults;
-                foreach (var row in defaults.Where(row => row.Key is "OrthoGenRate" or "Repl" or "SorterCount").ToArray())
-                    row.RemoveCommand.Execute(null);
-                var project = new WorkspaceTreeNode(WorkspaceEntityKind.Project, "Project", family: family); module.Children.Add(project);
-                var run = new WorkspaceTreeNode(WorkspaceEntityKind.Run, "Run", family: family); project.Children.Add(run);
-                WorkspaceParameterSetsPreviewTests.AddSpan(run, "OrthoGenRate", setup, "0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1");
-                WorkspaceParameterSetsPreviewTests.AddSpan(run, "Repl", setup, "0", "1");
-                var view = new WorkspaceConfigurationEditor { DataContext = run.Editor, ActiveItemKey = setup ? "setupFunction" : "resultsFunction" };
-                var border = new Border { Background = new SolidColorBrush(Color.FromRgb(24, 26, 31)), Padding = new Thickness(20), Child = view };
-                var table = (ItemsControl)view.FindName($"{phase}FunctionParametersTable");
-                void Draw(int width)
-                {
-                    view.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-                    border.Measure(new Size(width, double.PositiveInfinity));
-                    border.Arrange(new Rect(0, 0, width, border.DesiredSize.Height)); border.UpdateLayout();
-                }
-                foreach (var width in new[] { 600, 360 })
-                {
-                    Draw(width);
-                    Assert.Equal(Visibility.Visible, ((StackPanel)view.FindName($"{phase}FunctionItem")).Visibility);
-                    Assert.True(table.ActualHeight > 0);
-                    Assert.Equal(8, table.Items.Count);
-                    Assert.Contains(table.Items.Cast<WorkspaceFunctionParameter>(), row => row.Name == (setup ? "ChannelCount" : "PrefixLibId"));
-                    Assert.DoesNotContain(table.Items.Cast<WorkspaceFunctionParameter>(), row => row.Name == (setup ? "PrefixLibId" : "ChannelCount"));
-                    for (var i = 0; i < table.Items.Count; i++)
-                    {
-                        var row = Assert.IsType<WorkspaceFunctionParameter>(table.Items[i]);
-                        var container = (ContentPresenter)table.ItemContainerGenerator.ContainerFromIndex(i);
-                        T Element<T>(string name) where T : FrameworkElement => (T)table.ItemTemplate.FindName(name, container);
-                        Assert.Equal(2, Element<Grid>("FunctionParameterRow").ColumnDefinitions.Count);
-                        Assert.Equal(row.Value, Element<TextBlock>("FunctionParameterValueText").Text);
-                        var icon = Element<Grid>("ParameterSupplyIcon");
-                        Assert.Equal(row.IconDescription, AutomationProperties.GetName(icon));
-                        var geometryKey = row.Supply switch
-                        {
-                            WorkspaceParameterSupply.Default => "FixedParameterValueIcon",
-                            WorkspaceParameterSupply.Span => "ParameterSpanIcon",
-                            _ => "NoParameterValueIcon"
-                        };
-                        Assert.Equal(((Geometry)view.FindResource(geometryKey)).ToString(), Element<System.Windows.Shapes.Path>("ParameterSupplyShape").Data.ToString());
-                        var text = Element<TextBlock>("FunctionParameterValueText");
-                        Assert.True(text.TranslatePoint(new Point(text.ActualWidth, 0), icon).X <= 0);
-                        Assert.True(icon.TranslatePoint(new Point(icon.ActualWidth, 0), table).X <= table.ActualWidth + 1);
-                    }
-                    var bitmap = new RenderTargetBitmap(width, (int)Math.Ceiling(border.ActualHeight), 96, 96, PixelFormats.Pbgra32); bitmap.Render(border);
-                    var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                    using var file = File.Create(Path.Combine(AppContext.BaseDirectory, $"{phase.ToLowerInvariant()}-function-parameters-{width}.png")); encoder.Save(file);
-                }
-                Assert.Equal(WorkspaceParameterSupply.None, Row(run, "SorterCount", setup).Supply);
-                WorkspaceParameterSetsPreviewTests.AddSpan(run, "SorterCount", setup, "100"); Draw(600);
-                var updated = table.Items.Cast<WorkspaceFunctionParameter>().Single(row => row.Name == "SorterCount");
-                Assert.Equal("[100]", updated.Value); Assert.Equal(WorkspaceParameterSupply.Span, updated.Supply);
-                defaults.Single(row => row.Key == "SelfSymGenRate").Value.Text = "0.25"; Draw(600);
-                Assert.Equal("0.25", table.Items.Cast<WorkspaceFunctionParameter>().Single(row => row.Name == "SelfSymGenRate").Value);
-                view.ActiveItemKey = setup ? "resultsFunction" : "setupFunction"; Draw(600);
-                Assert.Equal(Visibility.Collapsed, ((StackPanel)view.FindName($"{phase}FunctionItem")).Visibility);
+                view.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                border.Measure(new Size(width, double.PositiveInfinity));
+                border.Arrange(new Rect(0, 0, width, border.DesiredSize.Height)); border.UpdateLayout();
             }
-            catch (Exception exception) { failure = exception; }
+            foreach (var width in new[] { 600, 360 })
+            {
+                Draw(width);
+                Assert.Equal(Visibility.Visible, ((StackPanel)view.FindName($"{phase}FunctionItem")).Visibility);
+                Assert.True(table.ActualHeight > 0);
+                Assert.Equal(8, table.Items.Count);
+                Assert.Contains(table.Items.Cast<WorkspaceFunctionParameter>(), row => row.Name == (setup ? "ChannelCount" : "PrefixLibId"));
+                Assert.DoesNotContain(table.Items.Cast<WorkspaceFunctionParameter>(), row => row.Name == (setup ? "PrefixLibId" : "ChannelCount"));
+                for (var i = 0; i < table.Items.Count; i++)
+                {
+                    var row = Assert.IsType<WorkspaceFunctionParameter>(table.Items[i]);
+                    var container = (ContentPresenter)table.ItemContainerGenerator.ContainerFromIndex(i);
+                    T Element<T>(string name) where T : FrameworkElement => (T)table.ItemTemplate.FindName(name, container);
+                    Assert.Equal(2, Element<Grid>("FunctionParameterRow").ColumnDefinitions.Count);
+                    Assert.Equal(row.Value, Element<TextBlock>("FunctionParameterValueText").Text);
+                    var icon = Element<Grid>("ParameterSupplyIcon");
+                    Assert.Equal(row.IconDescription, AutomationProperties.GetName(icon));
+                    var geometryKey = row.Supply switch
+                    {
+                        WorkspaceParameterSupply.Default => "FixedParameterValueIcon",
+                        WorkspaceParameterSupply.Span => "ParameterSpanIcon",
+                        _ => "NoParameterValueIcon"
+                    };
+                    Assert.Equal(((Geometry)view.FindResource(geometryKey)).ToString(), Element<System.Windows.Shapes.Path>("ParameterSupplyShape").Data.ToString());
+                    var text = Element<TextBlock>("FunctionParameterValueText");
+                    Assert.True(text.TranslatePoint(new Point(text.ActualWidth, 0), icon).X <= 0);
+                    Assert.True(icon.TranslatePoint(new Point(icon.ActualWidth, 0), table).X <= table.ActualWidth + 1);
+                }
+                var bitmap = new RenderTargetBitmap(width, (int)Math.Ceiling(border.ActualHeight), 96, 96, PixelFormats.Pbgra32); bitmap.Render(border);
+                var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                using var file = File.Create(Path.Combine(AppContext.BaseDirectory, $"{phase.ToLowerInvariant()}-function-parameters-{width}.png")); encoder.Save(file);
+            }
+            Assert.Equal(WorkspaceParameterSupply.None, Row(run, "SorterCount", setup).Supply);
+            WorkspaceParameterSetsPreviewTests.AddSpan(run, "SorterCount", setup, "100"); Draw(600);
+            var updated = table.Items.Cast<WorkspaceFunctionParameter>().Single(row => row.Name == "SorterCount");
+            Assert.Equal("[100]", updated.Value); Assert.Equal(WorkspaceParameterSupply.Span, updated.Supply);
+            defaults.Single(row => row.Key == "SelfSymGenRate").Value.Text = "0.25"; Draw(600);
+            Assert.Equal("0.25", table.Items.Cast<WorkspaceFunctionParameter>().Single(row => row.Name == "SelfSymGenRate").Value);
+            view.ActiveItemKey = setup ? "resultsFunction" : "setupFunction"; Draw(600);
+            Assert.Equal(Visibility.Collapsed, ((StackPanel)view.FindName($"{phase}FunctionItem")).Visibility);
         });
-        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
-        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 }

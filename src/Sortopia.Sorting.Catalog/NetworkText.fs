@@ -4,8 +4,16 @@ open System
 open System.Globalization
 open Sortopia.Sorting.Networks
 
-/// Parser for a sequence of stages: [(0,1),(2,3)] [(1,2)]. Every character must belong to the grammar.
-module internal NetworkText =
+/// Catalog notation for a sequence of stages, e.g. [(0,1),(2,3)] [(1,2)].
+module NetworkText =
+    /// Write one stage per line, preserving comparator order within each stage.
+    let format (network: stageSequence) =
+        network.Stages
+        |> Array.map (fun stage ->
+            let pairs = stage.Ces |> Array.map (fun ce -> sprintf "(%d,%d)" (int ce.LowChannel) (int ce.HighChannel))
+            "[" + String.concat "," pairs + "]")
+        |> String.concat Environment.NewLine
+
     let parse (text: string) : ce[][] =
         if isNull text then nullArg "text"
         let mutable position = 0

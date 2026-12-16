@@ -571,48 +571,42 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
             workspace.SelectConfigurationItem("evolutionReporting");
             Assert.Equal("Evolution reporting", workspace.ActiveItemTitle);
             Assert.False(workspace.ShowParentDefaultsAction);
-            Exception? renderFailure = null;
-            var renderThread = new Thread(() => {
-                try
+            WpfTestThread.Run(() =>
+            {
+                var view = new Sortopia.WPF.Views.Pages.Workspace.WorkspaceConfigurationEditor { DataContext = editor, ActiveItemKey = "setupFunction" };
+                var section = (Expander)view.FindName("EvolutionReportingSection");
+                Assert.Equal(Visibility.Collapsed, section.Visibility);
+                view.ActiveItemKey = "resultsFunction";
+                Assert.Equal(Visibility.Collapsed, section.Visibility);
+                view.ActiveItemKey = workspace.ActiveItemKey;
+                view.Measure(new Size(800, double.PositiveInfinity));
+                view.Arrange(new Rect(0, 0, 800, view.DesiredSize.Height)); view.UpdateLayout();
+                Assert.Equal(Visibility.Visible, section.Visibility);
+                Assert.True(section.IsExpanded);
+                var interval = Descendants(section).OfType<TextBox>().Single(box => System.Windows.Automation.AutomationProperties.GetName(box) == "SnapshotInterval");
+                var count = Descendants(section).OfType<TextBox>().Single(box => System.Windows.Automation.AutomationProperties.GetName(box) == "SnapshotCount");
+                Assert.Equal("100", interval.Text);
+                Assert.False(interval.IsEnabled);
+                Assert.True(count.IsEnabled);
+                Assert.Equal("100", editor.SnapshotInterval);
+                view.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                view.Measure(new Size(800, double.PositiveInfinity));
+                view.Arrange(new Rect(0, 0, 800, view.DesiredSize.Height)); view.UpdateLayout();
+                if (Environment.GetEnvironmentVariable("SORTOPIA_REPORTING_PREVIEW") is { Length: > 0 } path)
                 {
-                    var view = new Sortopia.WPF.Views.Pages.Workspace.WorkspaceConfigurationEditor { DataContext = editor, ActiveItemKey = "setupFunction" };
-                    var section = (Expander)view.FindName("EvolutionReportingSection");
-                    Assert.Equal(Visibility.Collapsed, section.Visibility);
-                    view.ActiveItemKey = "resultsFunction";
-                    Assert.Equal(Visibility.Collapsed, section.Visibility);
-                    view.ActiveItemKey = workspace.ActiveItemKey;
-                    view.Measure(new Size(800, double.PositiveInfinity));
-                    view.Arrange(new Rect(0, 0, 800, view.DesiredSize.Height)); view.UpdateLayout();
-                    Assert.Equal(Visibility.Visible, section.Visibility);
-                    Assert.True(section.IsExpanded);
-                    var interval = Descendants(section).OfType<TextBox>().Single(box => System.Windows.Automation.AutomationProperties.GetName(box) == "SnapshotInterval");
-                    var count = Descendants(section).OfType<TextBox>().Single(box => System.Windows.Automation.AutomationProperties.GetName(box) == "SnapshotCount");
-                    Assert.Equal("100", interval.Text);
-                    Assert.False(interval.IsEnabled);
-                    Assert.True(count.IsEnabled);
-                    Assert.Equal("100", editor.SnapshotInterval);
-                    view.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-                    view.Measure(new Size(800, double.PositiveInfinity));
-                    view.Arrange(new Rect(0, 0, 800, view.DesiredSize.Height)); view.UpdateLayout();
-                    if (Environment.GetEnvironmentVariable("SORTOPIA_REPORTING_PREVIEW") is { Length: > 0 } path)
+                    var visual = new DrawingVisual();
+                    using (var context = visual.RenderOpen())
                     {
-                        var visual = new DrawingVisual();
-                        using (var context = visual.RenderOpen())
-                        {
-                            context.DrawRectangle(new SolidColorBrush(Color.FromRgb(19, 27, 39)), null, new Rect(0, 0, section.ActualWidth, section.ActualHeight));
-                            context.DrawRectangle(new VisualBrush(section), null, new Rect(0, 0, section.ActualWidth, section.ActualHeight));
-                        }
-                        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(section.ActualWidth), (int)Math.Ceiling(section.ActualHeight), 96, 96, PixelFormats.Pbgra32);
-                        bitmap.Render(visual);
-                        var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
-                        png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
-                        using var stream = File.Create(path); png.Save(stream);
+                        context.DrawRectangle(new SolidColorBrush(Color.FromRgb(19, 27, 39)), null, new Rect(0, 0, section.ActualWidth, section.ActualHeight));
+                        context.DrawRectangle(new VisualBrush(section), null, new Rect(0, 0, section.ActualWidth, section.ActualHeight));
                     }
+                    var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(section.ActualWidth), (int)Math.Ceiling(section.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                    bitmap.Render(visual);
+                    var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                    using var stream = File.Create(path); png.Save(stream);
                 }
-                catch (Exception error) { renderFailure = error; }
             });
-            renderThread.SetApartmentState(ApartmentState.STA); renderThread.Start(); renderThread.Join();
-            if (renderFailure is not null) ExceptionDispatchInfo.Capture(renderFailure).Throw();
             using var execution = await WorkspaceRunExecutionTests.OpenExecutionAsync(workspace);
             Assert.All(execution.Rows, row =>
             {

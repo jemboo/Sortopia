@@ -62,7 +62,7 @@
         </StackPanel>
         <WrapPanel Grid.Row="2" Margin="0,0,0,4">
             <controls:StageLayoutSelector x:Name="StageLayouts" Mode="{Binding DisplayMode}" HasTestResults="{Binding CanChooseTestedLayouts}"
-                                       IsEnabled="{Binding CanEdit}" Margin="0,0,14,0" />
+                                       Network="{Binding SelectedNetwork}" Usage="{Binding Usage}" IsEnabled="{Binding CanEdit}" Margin="0,0,14,0" />
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
                 <Label Content="_Zoom" Target="{Binding ElementName=ZoomSlider}" />
                 <Slider x:Name="ZoomSlider" Width="120" Minimum="1" Maximum="8" Value="{Binding ZoomFactor}" SmallChange="0.25" LargeChange="1"

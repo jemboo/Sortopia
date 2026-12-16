@@ -165,6 +165,15 @@ let lookups_and_id_enumerations_do_not_share_mutable_arrays () =
     Assert.DoesNotContain(prefixes.[0], PrefixLib.ids ())
 
 [<Fact>]
+let network_text_round_trips_stage_boundaries_and_comparator_order () =
+    let text = String.concat Environment.NewLine ["[(0,15),(2,11)]"; "[]"; "[(1,2)]"]
+    let stages = NetworkText.parse text |> Array.map (fun ces -> stage.create ces 16<channelCount>)
+    let formatted = NetworkText.format (stageSequence.create stages 16<channelCount>)
+    Assert.Equal(text, formatted)
+    Assert.True((NetworkText.parse text = SorterDataParse.parseTo2dCeArray formatted))
+    Assert.Equal("", NetworkText.format (stageSequence.create [||] 16<channelCount>))
+
+[<Fact>]
 let network_parser_preserves_stage_and_comparator_order () =
     let actual = SorterDataParse.parseTo2dCeArray " \n [( 0 , 3 ), (1, 2)]\t[] [(0,1)] "
     let expected = [| [|ce.create 0 3; ce.create 1 2|]; [||]; [|ce.create 0 1|] |]

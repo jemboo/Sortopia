@@ -124,43 +124,36 @@ public sealed class WorkspaceFixedSpanTests : IDisposable
     [Fact]
     public void Run_editor_renders_readonly_keys_and_separate_repair_actions()
     {
-        Exception? failure = null;
-        var thread = new Thread(() =>
+        WpfTestThread.Run(() =>
         {
-            try
+            var page = Open(); var run = page.Selected!;
+            run.Parent!.Editor!.ResultsQueryOutputs.Single().FixedParameters.Single(row => row.Key == "SortableDataFormat").UseAsQueryKeyCommand.Execute(null);
+            var span = Assert.Single(run.Editor!.DeclaredResultsParameters); span.AddValueCommand.Execute(null); span.Values[0].Text = "Bools";
+            run.Editor.AddDraftSpan(false, "Repl", ["7"]);
+            var view = new Sortopia.WPF.Views.Pages.Workspace.WorkspaceConfigurationEditor { DataContext = run.Editor, ActiveItemKey = "resultsSpans" };
+            var border = new System.Windows.Controls.Border { Padding = new System.Windows.Thickness(20), Child = view,
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(24, 26, 31)) };
+            view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+            border.Measure(new System.Windows.Size(650, double.PositiveInfinity));
+            border.Arrange(new System.Windows.Rect(0, 0, 650, border.DesiredSize.Height)); border.UpdateLayout();
+            foreach (var repair in new[] { false, true })
             {
-                var page = Open(); var run = page.Selected!;
-                run.Parent!.Editor!.ResultsQueryOutputs.Single().FixedParameters.Single(row => row.Key == "SortableDataFormat").UseAsQueryKeyCommand.Execute(null);
-                var span = Assert.Single(run.Editor!.DeclaredResultsParameters); span.AddValueCommand.Execute(null); span.Values[0].Text = "Bools";
-                run.Editor.AddDraftSpan(false, "Repl", ["7"]);
-                var view = new Sortopia.WPF.Views.Pages.Workspace.WorkspaceConfigurationEditor { DataContext = run.Editor, ActiveItemKey = "resultsSpans" };
-                var border = new System.Windows.Controls.Border { Padding = new System.Windows.Thickness(20), Child = view,
-                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(24, 26, 31)) };
-                view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
-                border.Measure(new System.Windows.Size(650, double.PositiveInfinity));
-                border.Arrange(new System.Windows.Rect(0, 0, 650, border.DesiredSize.Height)); border.UpdateLayout();
-                foreach (var repair in new[] { false, true })
-                {
-                    var list = (System.Windows.Controls.ItemsControl)view.FindName(repair ? "ResultsRepairParametersList" : "ResultsParametersList");
-                    Assert.Single(list.Items);
-                    var container = (System.Windows.Controls.ContentPresenter)list.ItemContainerGenerator.ContainerFromIndex(0);
-                    var key = (System.Windows.Controls.TextBlock)list.ItemTemplate.FindName("ParameterKeyLabel", container);
-                    Assert.Equal(repair ? "Repl" : "SortableDataFormat", key.Text);
-                    var discard = (System.Windows.Controls.Button)list.ItemTemplate.FindName("DiscardRetainedParameterButton", container);
-                    Assert.Equal(repair ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed, discard.Visibility);
-                    Assert.True(list.ActualHeight > 0);
-                }
-                if (Environment.GetEnvironmentVariable("SORTOPIA_FIXED_SPANS_SCREENSHOT") is { Length: > 0 } path)
-                {
-                    var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(650, (int)Math.Ceiling(border.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
-                    bitmap.Render(border); var png = new System.Windows.Media.Imaging.PngBitmapEncoder(); png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
-                    using var file = File.Create(path); png.Save(file);
-                }
+                var list = (System.Windows.Controls.ItemsControl)view.FindName(repair ? "ResultsRepairParametersList" : "ResultsParametersList");
+                Assert.Single(list.Items);
+                var container = (System.Windows.Controls.ContentPresenter)list.ItemContainerGenerator.ContainerFromIndex(0);
+                var key = (System.Windows.Controls.TextBlock)list.ItemTemplate.FindName("ParameterKeyLabel", container);
+                Assert.Equal(repair ? "Repl" : "SortableDataFormat", key.Text);
+                var discard = (System.Windows.Controls.Button)list.ItemTemplate.FindName("DiscardRetainedParameterButton", container);
+                Assert.Equal(repair ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed, discard.Visibility);
+                Assert.True(list.ActualHeight > 0);
             }
-            catch (Exception error) { failure = error; }
+            if (Environment.GetEnvironmentVariable("SORTOPIA_FIXED_SPANS_SCREENSHOT") is { Length: > 0 } path)
+            {
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(650, (int)Math.Ceiling(border.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                bitmap.Render(border); var png = new System.Windows.Media.Imaging.PngBitmapEncoder(); png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                using var file = File.Create(path); png.Save(file);
+            }
         });
-        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
-        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
     [Fact]

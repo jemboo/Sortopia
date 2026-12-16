@@ -1,4 +1,3 @@
-using System.Runtime.ExceptionServices;
 using System.Windows.Threading;
 using Sortopia.Sorting.Networks;
 using Sortopia.WPF.Models;
@@ -130,13 +129,5 @@ public sealed class RandomNetworkEducationTests
         finally { SynchronizationContext.SetSynchronizationContext(previous); }
     }
 
-    private static void OnSta(Action action)
-    {
-        Exception? error = null;
-        var thread = new Thread(() => { try { action(); } catch (Exception ex) { error = ex; } });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        if (error is not null) ExceptionDispatchInfo.Capture(error).Throw();
-    }
+    private static void OnSta(Action action) => WpfTestThread.Run(action);
 }
