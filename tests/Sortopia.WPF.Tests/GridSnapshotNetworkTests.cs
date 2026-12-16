@@ -102,6 +102,7 @@ public sealed partial class ToroidalLatticeTests
             movie.SelectBinCommand.Execute(bin.Key);
             await model.GridBinNetworks.PendingPreview;
             Assert.Equal(bin.Value, model.GridBinNetworks.Members.Count);
+            Assert.Equal(PoolId(0), Assert.Single(model.Lattice.HighlightedPoolIds!));
             Assert.All(model.GridBinNetworks.Members, row => {
                 Assert.Equal(bin.Key.X, row.StageLength); Assert.Equal(bin.Key.Y, row.CeLength);
                 Assert.Equal(population == "Successful", row.Successful); Assert.Equal(PoolId(0), row.PoolId);
@@ -113,6 +114,7 @@ public sealed partial class ToroidalLatticeTests
         await model.GridBinNetworks.PendingPreview;
         Assert.Equal(allBin.Value, model.GridBinNetworks.Members.Count);
         Assert.Equal(3, model.GridBinNetworks.Members.Select(member => member.PoolId).Distinct().Count());
+        Assert.True(model.Lattice.HighlightedPoolIds!.SetEquals(model.GridBinNetworks.Members.Select(member => member.PoolId)));
         Assert.Equal(4, model.GridPoolNetworks.Members.Count);
         Assert.Equal(PoolId(0), model.Lattice.SelectedCell!.Id);
         model.Lattice.SelectPoolCommand.Execute(model.Lattice.At(1, 1));
@@ -121,7 +123,8 @@ public sealed partial class ToroidalLatticeTests
         model.Lattice.SelectedGeneration = 2;
         await model.PendingGridSnapshot; await model.GridPoolNetworks.PendingPreview;
         movie.SelectedHistogram = "Successful";
-        movie.SelectBinCommand.Execute(movie.Visits.Counts.First().Key);
+        var trackedBin = movie.Visits.Counts.First();
+        movie.SelectBinCommand.Execute(trackedBin.Key);
         await model.GridBinNetworks.PendingPreview;
 
         var errors = new BindingErrors(); PresentationTraceSources.DataBindingSource.Listeners.Add(errors);
@@ -180,8 +183,13 @@ public sealed partial class ToroidalLatticeTests
             Assert.Equal(Visibility.Collapsed, binMessage.Visibility);
             await model.PendingGridSnapshot; await model.GridPoolNetworks.PendingPreview; Layout();
             Assert.Equal(Visibility.Collapsed, message.Visibility);
+            Assert.Equal(trackedBin.Key, movie.SelectedPosition);
+            Assert.Equal(trackedBin.Value, model.GridBinNetworks.Members.Count);
             selector.SelectedItem = 1; Layout();
             Assert.Equal("No sorterModels are available for generation 1.", message.Text);
+            Assert.Equal(trackedBin.Key, movie.SelectedPosition);
+            Assert.Equal(PoolId(0), Assert.Single(model.Lattice.HighlightedPoolIds!));
+            Assert.Empty(model.GridBinNetworks.Members);
             Assert.Equal(Visibility.Visible, message.Visibility);
             Assert.Equal(Visibility.Collapsed, binMessage.Visibility);
             selector.SelectedItem = 2;

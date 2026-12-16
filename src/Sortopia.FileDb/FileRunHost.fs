@@ -22,7 +22,7 @@ type FileRunDatabase internal (store: ISortopiaDb, plan: Map<runDataOutput, plan
                                ?reuseHistory: plannedOutput -> storedDataReference option) =
     let saved = ResizeArray<storedOutput>()
     let outputs = RunOutputs(plan |> Map.toList |> List.map fst, fun () -> saved |> Seq.toList)
-    let sources = Collections.Generic.Dictionary<storedDataReference, storedData>()
+    let loaded = Collections.Generic.Dictionary<storedDataReference, storedData>()
     let planned descriptor =
         token.ThrowIfCancellationRequested()
         plan |> Map.tryFind descriptor |> Option.defaultWith (fun () -> invalidArg "output" "The output does not match this invocation's plan.")
@@ -48,6 +48,11 @@ type FileRunDatabase internal (store: ISortopiaDb, plan: Map<runDataOutput, plan
         | None ->
             let value, reused = store.GetOrCreate(output.Key, make, token) |> HostStorage.require
             validate value.Value
+            // Source-based setup reads the suffix length immediately after Save.
+            // Reuse the actual published value, including on a cache hit. This
+            // dictionary lives only for this setup invocation, never the batch.
+            if value.Reference.Phase = runExecutionPhase.Setup && value.Reference.DataType.IsSorterModelSet then
+                loaded[value.Reference] <- value
             if reused then
                 supplied |> Option.iter (fun expected ->
                     if DataCodec.encode value.Value <> DataCodec.encode expected then
@@ -82,11 +87,11 @@ type FileRunDatabase internal (store: ISortopiaDb, plan: Map<runDataOutput, plan
         member _.Find(projectId, dataType, parameters) =
             token.ThrowIfCancellationRequested()
             let data = findSource (projectId, dataType, parameters)
-            sources[data.Reference] <- data
+            loaded[data.Reference] <- data
             data.Reference
         member _.Load reference =
             token.ThrowIfCancellationRequested()
-            match sources.TryGetValue reference, Map.tryFind reference inputs with
+            match loaded.TryGetValue reference, Map.tryFind reference inputs with
             | (true, data), _ -> data.Value
             | _, Some read -> read ()
             | _ ->

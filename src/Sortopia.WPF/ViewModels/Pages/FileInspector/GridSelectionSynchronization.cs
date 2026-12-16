@@ -35,13 +35,16 @@ internal sealed class GridSelectionSynchronization : IDisposable
             var poolChanged = selectedLatticePool != cell?.Id;
             selectedLatticePool = cell?.Id;
             histogram.SetLatticePool(cell?.Index, cell is { Index: < 0 } ? $"Pool at ({cell.X}, {cell.Y})" : null, poolChanged);
+            lattice.HighlightedPoolIds = histogram.SelectedBinPoolIds();
         }
         finally { synchronizing = false; }
     }
 
     private void LatticeChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is nameof(ToroidalLatticeViewModel.SelectedGeneration) or nameof(ToroidalLatticeViewModel.SelectedCell))
+        // Rebuilding the cells already synchronizes the new frame before the generation notification.
+        if (args.PropertyName == nameof(ToroidalLatticeViewModel.SelectedCell) ||
+            args.PropertyName == nameof(ToroidalLatticeViewModel.SelectedGeneration) && lattice.SelectedGeneration != histogram.SelectedGeneration)
             Synchronize();
     }
 
@@ -54,6 +57,8 @@ internal sealed class GridSelectionSynchronization : IDisposable
             // "All pools" changes only the histogram's scope; keep the heat-map selection available.
             if (args.PropertyName == nameof(SorterBinMovieViewModel.SelectedGeneration))
                 lattice.SelectedGeneration = histogram.SelectedGeneration;
+            else if (args.PropertyName == nameof(SorterBinMovieViewModel.SelectedPosition))
+                lattice.HighlightedPoolIds = histogram.SelectedBinPoolIds();
         }
         finally { synchronizing = false; }
     }
@@ -64,6 +69,7 @@ internal sealed class GridSelectionSynchronization : IDisposable
         disposed = true;
         lattice.PropertyChanged -= LatticeChanged;
         histogram.PropertyChanged -= HistogramChanged;
+        lattice.HighlightedPoolIds = null;
         histogram.ClearLatticePoolRestriction();
     }
 }

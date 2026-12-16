@@ -17,5 +17,4 @@ module PermSiDto =
         { permutationDto = PermutationDto.fromDomain permSi.Permutation }
 
     let toDomain (dto: permSiDto) : permSi =
-        let perm = PermutationDto.toDomain dto.permutationDto
-        permSi.create perm.Array
+        permSi.create dto.permutationDto.intArray

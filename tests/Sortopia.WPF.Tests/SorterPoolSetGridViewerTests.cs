@@ -266,15 +266,35 @@ public sealed partial class ToroidalLatticeTests
                 Assert.False(mapModel.IsPlaying);
                 mapModel.AdvanceFrame();
                 Assert.Equal(4, movie.SelectedGeneration);
+                var plot = (EvolutionPlot)histogram.FindName("HistogramPlot");
+                var readout = (TextBlock)page.FindName("SelectedBinSummary");
+                Assert.StartsWith("Select a bin", readout.Text);
+                var trackedBin = Assert.Single(movie.Visits.Counts).Key;
+                movie.SelectBinCommand.Execute(trackedBin);
+                Assert.Equal(PoolId(1), Assert.Single(mapModel.HighlightedPoolIds!));
+                Assert.Equal("CE 47  ·  Stages 12  ·  Bin count 4  ·  Highlighted pools 1", readout.Text);
                 mapModel.PreviousCommand.Execute(null);
                 Assert.Equal(0, movie.SelectedGeneration);
+                Assert.Equal(trackedBin, plot.SelectedPosition);
+                Assert.Null(mapModel.HighlightedPoolIds);
+                Assert.Equal("CE 47  ·  Stages 12  ·  Bin count 0  ·  Highlighted pools 0", readout.Text);
                 mapModel.NextCommand.Execute(null);
                 Assert.Equal(4, movie.SelectedGeneration);
+                Assert.Equal(PoolId(1), Assert.Single(mapModel.HighlightedPoolIds!));
                 play.Command.Execute(null); mapModel.AdvanceFrame();
                 Assert.Equal(8, movie.SelectedGeneration); Assert.False(mapModel.IsPlaying);
+                Assert.Equal(trackedBin, plot.SelectedPosition);
+                Assert.Null(mapModel.HighlightedPoolIds);
+                Assert.Equal("CE 47  ·  Stages 12  ·  Bin count 0  ·  Highlighted pools 0", readout.Text);
                 play.Command.Execute(null); slider.Value = 1;
                 Assert.Equal(4, movie.SelectedGeneration); Assert.False(mapModel.IsPlaying);
+                Assert.Equal(trackedBin, plot.SelectedPosition);
+                Assert.Equal(PoolId(1), Assert.Single(mapModel.HighlightedPoolIds!));
+                Assert.Equal("CE 47  ·  Stages 12  ·  Bin count 4  ·  Highlighted pools 1", readout.Text);
                 poolSelector.SelectedItem = movie.PoolOptions[0];
+                Assert.Null(plot.SelectedPosition);
+                Assert.Null(mapModel.HighlightedPoolIds);
+                Assert.StartsWith("Select a bin", readout.Text);
                 Assert.Equal(PoolId(1), mapModel.SelectedCell!.Id); Assert.Equal(1024, movie.Visits.Counts.Values.Sum());
                 Assert.Equal(new int?[] { null, 1 }, poolSelector.Items.Cast<HistogramPoolOption>().Select(pool => pool.Index));
                 poolSelector.SelectedItem = movie.PoolOptions[1];
@@ -430,6 +450,88 @@ public sealed partial class ToroidalLatticeTests
     });
 
     [Fact]
+    public async Task Summary_only_bin_selection_highlights_pools_with_the_exact_ce_and_stage_pair()
+    {
+        var summary = Summary(0, 5);
+        foreach (var row in summary.Rows)
+        {
+            row.SuccessfulCount = 31;
+            row.SuccessFraction = 31d / 32;
+            var matches = row.Generation == 0 ? row.PoolIndex != 1 : row.PoolIndex == 1;
+            row.SuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some(matches
+                ? [new(40, 7, 30), new(45, 8, 1)]
+                : [new(45, 9, 30), new(46, 8, 1)]);
+            row.UnsuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some(
+                matches ? [new(47, 10, 1)] : [new(45, 8, 1)]);
+        }
+        using var model = new FileInspectorPageViewModel(() => { }, _ => null);
+        await model.OpenFileAsync(temporary.FullName, Save(Store(), summary));
+        Assert.Empty(model.GridSnapshotGenerations);
+        var lattice = model.Lattice!;
+        var movie = model.BinMovie!;
+        movie.SelectBinCommand.Execute(new Point(7, 40));
+        Assert.Equal("CE 40  ·  Stages 7  ·  Bin count 60  ·  Highlighted pools 2", model.GridBinSummary);
+        var bin = new Point(8, 45);
+        movie.SelectBinCommand.Execute(bin);
+        Assert.True(lattice.HighlightedPoolIds!.SetEquals([PoolId(0), PoolId(2)]));
+        Assert.Null(lattice.SelectedCell);
+        lattice.SelectedMetric = lattice.Metrics[2];
+        Assert.True(lattice.HighlightedPoolIds.SetEquals([PoolId(0), PoolId(2)]));
+        movie.SelectBinCommand.Execute(new Point(7, 46));
+        Assert.Null(lattice.HighlightedPoolIds);
+        movie.SelectBinCommand.Execute(bin);
+        lattice.SelectedGeneration = 5;
+        Assert.Equal(bin, movie.SelectedPosition);
+        Assert.Equal(PoolId(1), Assert.Single(lattice.HighlightedPoolIds!));
+        movie.SelectedHistogram = "Unsuccessful";
+        Assert.Null(movie.SelectedPosition);
+        Assert.Null(lattice.HighlightedPoolIds);
+        movie.SelectBinCommand.Execute(bin);
+        Assert.True(lattice.HighlightedPoolIds!.SetEquals([PoolId(0), PoolId(2)]));
+        Assert.Equal("CE 45  ·  Stages 8  ·  Bin count 2  ·  Highlighted pools 2", model.GridBinSummary);
+        movie.SelectedGeneration = 0;
+        Assert.Equal(bin, movie.SelectedPosition);
+        Assert.Equal(PoolId(1), Assert.Single(lattice.HighlightedPoolIds!));
+        Assert.Equal("CE 45  ·  Stages 8  ·  Bin count 1  ·  Highlighted pools 1", model.GridBinSummary);
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(48)]
+    public void Bin_markers_are_drawn_on_matching_cells_and_clear_with_the_bin(int cellSize) => Sta(() =>
+    {
+        var summary = Summary(0);
+        foreach (var row in summary.Rows)
+        {
+            row.SuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some([new(45 + row.PoolIndex, 8, 32)]);
+            row.UnsuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some([]);
+        }
+        using var lattice = new ToroidalLatticeViewModel(summary);
+        using var movie = new SorterBinMovieViewModel(summary);
+        using var synchronization = new GridSelectionSynchronization(lattice, movie);
+        var diagram = new ToroidalLatticeDiagram { Model = lattice };
+        var size = new Size(64 + lattice.Width * cellSize, 54 + lattice.Height * cellSize);
+        diagram.Measure(size);
+        diagram.Arrange(new Rect(new Point(), size));
+        var selected = lattice.At(0, 0)!;
+        lattice.SelectPoolCommand.Execute(selected);
+        movie.SelectedPool = movie.PoolOptions[0];
+        movie.SelectBinCommand.Execute(new Point(8, 47));
+        GeometryDrawing[] Markers()
+        {
+            diagram.UpdateLayout();
+            return VisualTreeHelper.GetDrawing(diagram).Children.OfType<GeometryDrawing>()
+                .Where(shape => shape.Brush == Brushes.Yellow || shape.Pen?.Brush == Brushes.Yellow).ToArray();
+        }
+        var marker = Assert.Single(Markers());
+        Assert.True(diagram.CellBounds(lattice.At(1, 1)!).Contains(marker.Bounds));
+        Assert.Same(selected, lattice.SelectedCell);
+        movie.SelectBinCommand.Execute(new Point(8, 48));
+        Assert.Empty(Markers());
+        Assert.Same(selected, lattice.SelectedCell);
+    });
+
+    [Fact]
     public async Task Selecting_a_pool_without_saved_samples_never_shows_the_all_pools_histogram()
     {
         var summary = Summary(0, 5);
@@ -446,8 +548,11 @@ public sealed partial class ToroidalLatticeTests
         var movie = model.BinMovie!;
         lattice.SelectPoolCommand.Execute(lattice.At(3, 0));
         Assert.Equal(32, movie.Visits.Counts.Values.Sum());
+        movie.SelectBinCommand.Execute(new Point(8, 40));
+        Assert.Equal("CE 40  ·  Stages 8  ·  Bin count 32  ·  Highlighted pools 1", model.GridBinSummary);
         lattice.SelectedGeneration = 5;
         Assert.Equal("No sample for this pool.", movie.EmptyMessage); Assert.Empty(movie.Visits.Counts);
+        Assert.Equal("CE 40  ·  Stages 8  ·  Bin count —  ·  Highlighted pools 0", model.GridBinSummary);
         lattice.SelectPoolCommand.Execute(lattice.At(1, 1));
         Assert.Equal("Pool at (1, 1)", movie.SelectedPool.Label);
         Assert.Equal(new int?[] { null, -1 }, movie.PoolOptions.Select(pool => pool.Index));

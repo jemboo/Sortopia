@@ -50,3 +50,32 @@ type permRs = private PermRs of permSi with
 
     member this.equals (other: permRs) : bool =
             this.Permutation.equals(other.Permutation)
+
+/// Small MSRS stages repeat heavily across generated models and saved populations.
+/// Only immutable, fully checked permutations enter the cache.
+module PermRs =
+    open System
+    open System.Collections.Concurrent
+    open System.Collections.Generic
+    open System.Runtime.InteropServices
+
+    let private stages =
+        ConcurrentDictionary<int array, permRs>(
+            { new IEqualityComparer<int array> with
+                member _.Equals(a, b) = a.AsSpan().SequenceEqual(b)
+                member _.GetHashCode(values) =
+                    let mutable hash = HashCode()
+                    hash.AddBytes(MemoryMarshal.AsBytes(ReadOnlySpan<int>(values)))
+                    hash.ToHashCode() })
+
+    let fromStage (values: int array) =
+        if values.Length > 18 then permRs.create values
+        else
+            match stages.TryGetValue values with
+            | true, stage -> stage
+            | _ ->
+                let stage = permRs.create values
+                // A generated 18-channel stage has only 26,785 possible values.
+                // Bound retention across widths and other valid input permutations.
+                if stages.Count >= 65536 then stage
+                else stages.GetOrAdd(stage.Array, stage)

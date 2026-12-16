@@ -115,9 +115,12 @@ module PermSi =
 
     // isReflectionSymmetric checks if a PermSi is reflection symmetric
     let isReflectionSymmetric (perm_Rs: permSi) :bool =
-        let arr = perm_Rs.Permutation.Array
-        let reflArray = (makeReflection perm_Rs).Permutation.Array
-        arrayEquals arr reflArray
+        let perm = perm_Rs.Permutation
+        let last = int perm.Order - 1
+        let mutable i = 0
+        while i <= last - i && perm.permute i = last - perm.permute (last - i) do
+            i <- i + 1
+        i > last - i
 
 
     // Conjugate a PermSi (t) with a permutation (p) : p^-1 ∘ t ∘ p

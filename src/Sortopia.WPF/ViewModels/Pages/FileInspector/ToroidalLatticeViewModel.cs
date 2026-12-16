@@ -29,6 +29,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     private string selectedColorScale;
     private int selectedFrameIndex;
     private Guid? selectedPool;
+    private IReadOnlySet<Guid>? highlightedPoolIds;
     private double playbackSpeed = 1;
     private bool isPlaying, disposed, updating;
     private DispatcherTimer? timer;
@@ -73,6 +74,11 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public string PlayPauseLabel => IsPlaying ? "Pause" : "Play";
     public string Status => $"Generation {SelectedGeneration:N0} · {SelectedFrameIndex + 1:N0} of {Generations.Count:N0} saved generations · {Width:N0} × {Height:N0} grid · {summary.Frames[SelectedFrameIndex].Rows.Length:N0} sampled pools";
     public LatticePoolCell? SelectedCell => Cells.FirstOrDefault(cell => cell.Id == selectedPool);
+    internal IReadOnlySet<Guid>? HighlightedPoolIds
+    {
+        get => highlightedPoolIds;
+        set => SetProperty(ref highlightedPoolIds, value);
+    }
     public string SelectionText => SelectedCell is { } cell ? $"{SelectedMetric.Label} · {cell.Details}" : "Select a cell to inspect its value. Arrow keys move across the grid.";
     public RelayCommand PreviousCommand { get; }
     public RelayCommand NextCommand { get; }

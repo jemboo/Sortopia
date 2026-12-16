@@ -62,7 +62,7 @@ module internal DataCodec =
         let serialize dto = MessagePackSerializer.Serialize(writer, dto, MessagePackSetup.options)
         match value with
         | sortopiaStorageData.SortableTests tests -> tests |> SortableTestsDto.fromDomain |> serialize
-        | sortopiaStorageData.SorterModelSet models -> models |> SorterModelSetDto.fromDomain |> serialize
+        | sortopiaStorageData.SorterModelSet models -> SorterModelSetCodec.encodeTo writer models
         | sortopiaStorageData.SorterSetEval evaluation -> evaluation |> SorterSetEvalDto.fromDomain |> serialize
         | sortopiaStorageData.SorterPoolSet pools -> pools |> SorterPoolSetDto.fromDomain |> serialize
         | sortopiaStorageData.SorterPoolSummarySet summaries -> SorterPoolSummarySetCodec.encodeTo writer summaries
@@ -88,7 +88,7 @@ module internal DataCodec =
         match kind with
         | "SortableTests" ->
             data |> MessagePackSetup.deserialize<sortableTestsDto> |> SortableTestsDto.toDomain |> sortopiaStorageData.SortableTests
-        | "SorterModelSet" -> data |> MessagePackSetup.deserialize<sorterModelSetDto> |> SorterModelSetDto.toDomain |> sortopiaStorageData.SorterModelSet
+        | "SorterModelSet" -> ReadOnlySequence<byte>(data) |> SorterModelSetCodec.decodeSequence |> sortopiaStorageData.SorterModelSet
         | "SorterSetEval" -> data |> MessagePackSetup.deserialize<sorterSetEvalDto> |> SorterSetEvalDto.toDomain |> sortopiaStorageData.SorterSetEval
         | "SorterPoolSet" -> data |> MessagePackSetup.deserialize<sorterPoolSetDto> |> SorterPoolSetDto.toDomain |> sortopiaStorageData.SorterPoolSet
         | "SorterPoolSummarySet" -> data |> SorterPoolSummarySetCodec.decode |> sortopiaStorageData.SorterPoolSummarySet
@@ -123,7 +123,7 @@ module internal DataCodec =
             if total <> rawLength then invalidOp "Data payload length does not match its envelope."
             match kind with
             | "SortableTests" -> ChunkedStorage.deserialize<sortableTestsDto> raw |> SortableTestsDto.toDomain |> sortopiaStorageData.SortableTests
-            | "SorterModelSet" -> ChunkedStorage.deserialize<sorterModelSetDto> raw |> SorterModelSetDto.toDomain |> sortopiaStorageData.SorterModelSet
+            | "SorterModelSet" -> ChunkedStorage.sequence raw |> SorterModelSetCodec.decodeSequence |> sortopiaStorageData.SorterModelSet
             | "SorterSetEval" -> ChunkedStorage.deserialize<sorterSetEvalDto> raw |> SorterSetEvalDto.toDomain |> sortopiaStorageData.SorterSetEval
             | "SorterPoolSet" -> ChunkedStorage.deserialize<sorterPoolSetDto> raw |> SorterPoolSetDto.toDomain |> sortopiaStorageData.SorterPoolSet
             | "SorterPoolSummarySet" -> ChunkedStorage.sequence raw |> SorterPoolSummarySetCodec.decodeSequence |> sortopiaStorageData.SorterPoolSummarySet

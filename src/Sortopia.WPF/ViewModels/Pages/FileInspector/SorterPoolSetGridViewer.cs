@@ -107,6 +107,16 @@ public sealed partial class FileInspectorPageViewModel
         ? $"{movie.Generations.Count:N0} saved generations · {movie.Generations[0]:N0}–{movie.Generations[^1]:N0}" + GridLoadingStatus
         : IsLoadingGridHistory ? $"Loading saved summaries… {gridFilesLoaded:N0} files loaded"
         : IsInspecting ? "Reading saved summaries…" : "No saved pool summaries yet. New summaries appear automatically.";
+    public string GridBinSummary
+    {
+        get
+        {
+            if (BinMovie is not { SelectedPosition: { } bin } movie) return "Select a bin to see its counts and matching pools.";
+            var count = movie.SelectedBinCount?.ToString("N0") ?? "—";
+            var highlighted = Lattice?.HighlightedPoolIds?.Count ?? 0;
+            return $"CE {bin.Y:N0}  ·  Stages {bin.X:N0}  ·  Bin count {count}  ·  Highlighted pools {highlighted:N0}";
+        }
+    }
     public string GridLatticeMessage => HasBinMovie
         ? "The heat map requires a two-dimensional toroidal lattice."
         : GridHistoryStatus;
@@ -133,6 +143,7 @@ public sealed partial class FileInspectorPageViewModel
     }
     private void ConfigureGridPlayback()
     {
+        if (BinMovie is { } histogram) histogram.KeepBinOnGenerationChange = IsGridViewer;
         if (!IsGridViewer) ClearGridSynchronization();
         else if (gridSynchronization is null && Lattice is { } lattice && BinMovie is { } movie)
             gridSynchronization = new(lattice, movie);

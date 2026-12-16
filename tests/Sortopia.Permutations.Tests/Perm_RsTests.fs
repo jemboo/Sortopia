@@ -17,6 +17,24 @@ type Perm_RsTests() =
         let arr = perm.Array
         arr |> Array.indexed |> Array.forall (fun (i, x) -> arr.[x] = i)
 
+    [<Fact>]
+    let ``MSRS generation preserves the original seeded sequence across widths`` () =
+        let rng = System.Random(187)
+        // Captured before replacing the ordered list of reflected pairs.
+        let expected = [
+            4, "6361c715-ad00-f761-e69d-42c9283effdf"
+            6, "f894a8ca-b8cb-2fdc-f3ed-187413a26e53"
+            16, "e5fe5e49-d7e7-671a-90ce-03b709d02bc3"
+            18, "8e64a413-6557-ca1d-999b-f71113f537d5"
+            18, "35cfea88-9c73-dc18-474d-d9145d2b3919"
+            18, "23fbfd22-d6de-5921-3929-42a8f53a17e9"
+            32, "ade1e3fe-a3e0-ac0b-b83c-7dae43f8a8ac" ]
+        for width, id in expected do
+            let stage = PermRsOps.makeRandomPerm_Rs (fun n -> rng.Next(n)) rng.NextDouble (opsGenRates.createUniform()) width
+            Assert.Equal(System.Guid(id), stage.Id)
+            Assert.True(isSelfInverse stage)
+            Assert.True(PermSi.isReflectionSymmetric stage.PermSi)
+
 
     //[<Fact>]
     //let ``NoAction mode returns original permutation`` () =

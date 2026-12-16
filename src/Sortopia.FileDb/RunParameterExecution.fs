@@ -101,19 +101,12 @@ module RunParameterExecution =
             | :? OperationCanceledException -> reraise ()
             | error -> { State = outputState.Invalid; Available = []; ExpectedCount = 0; Error = error.GetBaseException().Message }
         { Id = item.Id; RunId = item.RunId; Outputs = outputs }
-    let private verifyInputs folder projectId references (token: CancellationToken) =
-        let store = SortopiaFileDb(folder, projectId) :> ISortopiaDb
-        for reference in references |> Seq.distinct do
-            token.ThrowIfCancellationRequested()
-            store.Load(reference, token) |> HostStorage.require |> ignore
-
     /// Local phase: resolve source projects, execute setup, freeze each results
     /// invocation. Each atomically published parameter file is independently ready.
     let private generateUsing makeHost beforeWrite progress (token: CancellationToken) =
         let setup = ResizeArray<runFunctionResult>()
         let setupSuffixStages = ResizeArray<int option>()
         let ids = ResizeArray<Guid<workItemId>>()
-        let verifiedInputs = Collections.Generic.HashSet<storedDataReference>()
         let mutable context = "Preparing run"
         let finish status error = report status (setup.ToArray()) [||] error
         try
@@ -149,9 +142,7 @@ module RunParameterExecution =
                     reportFileProgress context
                     let stored, suffixStages =
                         if settings.FunctionName = SetupFunctionNames.poolSource then
-                            let stored = factory.PreparePoolSource parameters[i]
-                            for output in stored do verifiedInputs.Add output.Reference |> ignore
-                            stored, None
+                            factory.PreparePoolSource parameters[i], None
                         else
                             let host = factory.ForSetup parameters[i]
                             definition.Execute host sources
@@ -183,8 +174,8 @@ module RunParameterExecution =
                     Some batch.SetNumber, batch.StoredOutputs |> List.map (fun output -> output.Reference)
                                          |> List.filter (fun reference -> List.contains reference.DataType resultsDefinition.SourceDataTypes),
                     setupSuffixStages[i]) |> Seq.toArray
-            context <- "Verifying project-local setup data"
-            verifyInputs projectFolder value.ParentProjectId (batches |> Seq.collect (fun (_, inputs, _) -> inputs) |> Seq.filter (verifiedInputs.Contains >> not)) token
+            // StoredOutputs contains only atomically published or successfully
+            // reused setup data. Publishing references needs no second decode.
             let publish = RunParameterFiles.publisher projectFolder value token
             for setupNumber, inputs, setupStages in batches do
                 let results = match setupNumber with None -> sets.Results | Some number -> RunParameterSets.resultsForSetup value sets.Setup.Value[number - 1] sets.Results
@@ -246,8 +237,7 @@ module RunParameterExecution =
             let checkedInputs = Collections.Generic.HashSet<storedDataReference>()
             // Share validated read-only inputs common to every invocation. Mutation
             // sweeps otherwise deserialize the same large model set in every worker.
-            // Inputs that vary across the batch are released after preflight, so a
-            // source sweep does not retain all of its model sets at once.
+            // Decode varying model sets only when a consumer needs them.
             let sharedReferences = workItems |> Array.map (fun item -> Set.ofList item.SetupInputs) |> Set.intersectMany
             let mutable preparedInputs = Map.empty
             let pending = Collections.Generic.HashSet<Guid<workItemId>>()
@@ -256,6 +246,11 @@ module RunParameterExecution =
                 if item.Sgd.IsSome then
                     notify progress $"Validating latest checkpoint for work item {item.Id}" 0L (int64 workItems.Length)
                     FileResultsHost.inspectEvolution database item.Parameters plan item.Reporting item.Sgd validation token
+                elif plan.Count = 1 && (Map.minKeyValue plan |> snd).Key.Reference.DataType.IsSorterModelSet then
+                    // Reuse of a generated model set needs the exact key and checksum,
+                    // without reconstructing hundreds of millions of model stages.
+                    let output = Map.minKeyValue plan |> snd
+                    OutputPlan.inspectIntegrity database [|output.Key|] token
                 else
                     let updates = Diagnostics.Stopwatch.StartNew()
                     validation.Inspect(plan, fun completed total ->
@@ -284,8 +279,6 @@ module RunParameterExecution =
                         let stages = FunctionDefinition.tryPreviewValue "SuffixStages" definition item.Parameters
                                      |> Option.bind ParameterValue.tryGet<int> |> Option.defaultValue 0
                         ExecutionTuning.modelGenerationReservationBytes item.Parameters stages
-                // Completed model sets also need space when their payload is decoded
-                // for the execution-time completion check.
                 estimates[item.Id] <- generationEstimate
                 let inspection = inspectOutputs item plan
                 if inspection.State = outputState.Invalid then invalidOp $"Work item {item.Id}: {inspection.Error}"
@@ -306,6 +299,10 @@ module RunParameterExecution =
                     for reference in references do
                         if reference.DataType.IsSorterPoolSet then
                             database.ValidatePoolSource(reference, token)
+                        elif reference.DataType.IsSorterModelSet && not (Set.contains reference sharedReferences) then
+                            // Check the local file and its identity here. Load validates
+                            // the payload when the worker actually needs the models.
+                            database.ReadQueryParameters(reference, token) |> ignore
                         else
                             let value = (store.Load(reference, token) |> HostStorage.require).Value
                             if Set.contains reference sharedReferences then

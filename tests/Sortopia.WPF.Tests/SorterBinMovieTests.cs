@@ -306,6 +306,51 @@ public sealed class SorterBinMovieTests : IDisposable
     }
 
     [Fact]
+    public void Histogram_tooltips_show_only_occupied_bins_with_the_current_filtered_count() => RunSta(() =>
+    {
+        using var model = new SorterBinMovieViewModel(new sorterPoolSummarySet(TestsId, [
+            Row(0, 0, [new(45, 8, 12000), new(52, 10, 2)], []),
+            Row(0, 1, [new(45, 8, 345)], []),
+            Row(10, 0, [new(45, 8, 1)], [new(52, 10, 3)]) ], null));
+        var movie = new SorterBinMovie { DataContext = model, ShowDetails = false, ShowPlaybackControls = false };
+        movie.Measure(new Size(650, 570)); movie.Arrange(new Rect(0, 0, 650, 570)); movie.UpdateLayout();
+        var plot = (EvolutionPlot)movie.FindName("HistogramPlot");
+        var viewport = (PlotViewport)movie.FindName("PlotViewport");
+
+        static IEnumerable<Point> Centers(Drawing drawing)
+        {
+            if (drawing is GeometryDrawing { Geometry: RectangleGeometry, Brush: not null })
+                yield return new Point(drawing.Bounds.X + drawing.Bounds.Width / 2, drawing.Bounds.Y + drawing.Bounds.Height / 2);
+            if (drawing is DrawingGroup group)
+                foreach (var child in group.Children)
+                    foreach (var center in Centers(child)) yield return center;
+        }
+
+        foreach (var zoom in new[] { 1, 2 })
+        {
+            viewport.SelectedZoom = PlotViewport.ZoomLevels.Single(level => level.Factor == zoom);
+            movie.UpdateLayout();
+            var centers = Centers(VisualTreeHelper.GetDrawing(plot)).OrderBy(p => p.X).ToArray();
+            Assert.Equal(2, centers.Length);
+            Assert.Equal("[ce:45, st:8, ct:12345]", movie.BinToolTipAt(centers[0]));
+            Assert.Equal("[ce:52, st:10, ct:2]", movie.BinToolTipAt(centers[1]));
+            Assert.Null(movie.BinToolTipAt(new Point(centers[0].X, centers[1].Y)));
+            Assert.Null(movie.BinToolTipAt(new Point(-1, -1)));
+        }
+
+        var squares = Centers(VisualTreeHelper.GetDrawing(plot)).OrderBy(p => p.X).ToArray();
+        model.SelectedPool = model.PoolOptions.Single(pool => pool.Index == 0);
+        Assert.Equal("[ce:45, st:8, ct:12000]", movie.BinToolTipAt(squares[0]));
+        model.SelectedGeneration = 10;
+        Assert.Equal("[ce:45, st:8, ct:1]", movie.BinToolTipAt(squares[0]));
+        Assert.Null(movie.BinToolTipAt(squares[1]));
+        model.SelectedHistogram = "Unsuccessful";
+        Assert.Null(movie.BinToolTipAt(squares[0]));
+        Assert.Equal("[ce:52, st:10, ct:3]", movie.BinToolTipAt(squares[1]));
+        Assert.Null(model.SelectedPosition);
+    });
+
+    [Fact]
     public async Task Inspector_renders_the_bound_stage_by_ce_histogram_and_its_selectors()
     {
         var path = Save(Summary());

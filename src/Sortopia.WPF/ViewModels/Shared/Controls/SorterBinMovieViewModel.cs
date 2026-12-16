@@ -121,6 +121,13 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     private PoolHistogramFrame Current => frames[SelectedFrameIndex];
     public EvolutionVisits Visits => Current.Visits;
     public Point? SelectedPosition => selectedPosition;
+    internal long? SelectedBinCount => SelectedPosition is { } point && Current.MissingPools == 0 && Current.PoolCount > 0
+        ? Visits.Counts.GetValueOrDefault(point) : null;
+    internal bool KeepBinOnGenerationChange { get; set; }
+    internal IReadOnlySet<Guid>? SelectedBinPoolIds() =>
+        SelectedPosition is { } point && SelectedBinCount > 0
+            ? history.Frames[SelectedFrameIndex].PoolsInBin(frameSelection.Pool, frameSelection.Successful, point)
+            : null;
     public string EmptyMessage => Current.MissingPools > 0 ? "Histograms unavailable."
         : Current.PoolCount == 0 ? "No sample for this pool." : $"No {SelectedHistogram.ToLowerInvariant()} sorters.";
     public string Status => Current.PoolCount == 0 ? $"Generation {SelectedGeneration:N0}: no saved sample for {SelectedPool.Label}."
@@ -197,7 +204,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     {
         if (index == selectedFrameIndex) return;
         selectedFrameIndex = index;
-        NotifyFrame();
+        NotifyFrame(clearBin: !KeepBinOnGenerationChange);
     }
     private void NotifyFrame(bool clearBin = true)
     {

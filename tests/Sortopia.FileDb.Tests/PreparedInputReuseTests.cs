@@ -49,6 +49,25 @@ public sealed partial class PreparedExecutionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Setup_can_read_the_published_model_lengths_without_reopening_the_file(bool reuse)
+    {
+        var (world, project) = Create(true);
+        if (reuse) Completed(Prepare(world, project).Execution);
+        var scope = WorkspaceRunDocument.resolveByRunId(world, project.Runs[0].id);
+        var factory = new FileRunHost(scope, Root, Token);
+        var host = factory.ForSetup(RunParameterSets.create(scope.Run).Setup.Value[0]);
+        var settings = scope.Run.Setup.Value;
+        SetupFunctionCatalog.require(settings.FunctionName).Execute.Invoke(host).Invoke(settings.SourceProjectIds);
+        var output = Assert.Single(host.Outputs.Stored, entry => entry.Reference.DataType.IsSorterModelSet);
+        Assert.Equal(reuse, output.Reused);
+        var store = new SortopiaFileDb(factory.ProjectFolder, project.Definition.id);
+        using var handle = new FileStream(store.GetPath(output.Reference), FileMode.Open, FileAccess.Read, FileShare.None);
+        Assert.True(host.Database.Load(output.Reference).IsSorterModelSet);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]

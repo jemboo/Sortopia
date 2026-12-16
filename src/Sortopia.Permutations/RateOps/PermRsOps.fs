@@ -16,47 +16,30 @@ module PermRsOps =
         if order % 2 <> 0 then
             failwith "Perm_Rs order must be even"
         
-        let mutationModePicker () = 
-            opsGenRates.PickMode floatPicker
+        if order < 4 then failwith "Perm_Rs order must be at least 4"
 
-        let rsPairTracker = Array.init (order / 2) (fun dex -> ((dex, reflect order dex), true))
-        let _availableFlags () = rsPairTracker |> Seq.mapi (fun i (pair, flag) -> (i, pair, flag)) |> Seq.filter (fun (_, _, flag) -> flag)
+        let values = Array.zeroCreate order
+        let available = Array.init (order / 2) id
+        let mutable count = available.Length
+        let pair i j =
+            values[i] <- j
+            values[j] <- i
+        while count >= 2 do
+            let first, second = pickAndOrderTwoDistinct indexPicker count
+            let a, b = available[first], available[second]
+            // Remove both entries in order. Swapping with the tail would change
+            // which reflected pairs subsequent draws select for the same seed.
+            System.Array.Copy(available, first + 1, available, first, second - first - 1)
+            System.Array.Copy(available, second + 1, available, second - 1, count - second - 1)
+            count <- count - 2
+            let ra, rb = reflect order a, reflect order b
+            match opsGenRates.PickMode floatPicker with
+            | opsGenMode.SelfRefl -> pair a ra; pair b rb
+            | opsGenMode.Ortho -> pair a b; pair ra rb
+            | opsGenMode.Para -> pair a rb; pair b ra
+        if count = 1 then pair available[0] (reflect order available[0])
 
-        let twoOrbits =
-            seq {
-                while (_availableFlags () |> Seq.length > 0) do
-                    let availablePairs = _availableFlags () |> Seq.toArray
-                    if availablePairs.Length < 2 then
-                        // Since only one pair is left, just yield it
-                        let (origIndex, lastPair, _) = availablePairs.[0]
-                        rsPairTracker.[origIndex] <- (lastPair, false)
-                        yield lastPair
-                    else
-                        let (dex1, dex2) = pickAndOrderTwoDistinct indexPicker availablePairs.Length
-                        let (origIndex1, pair1, _) = availablePairs.[dex1]
-                        let (origIndex2, pair2, _) = availablePairs.[dex2]
-                        rsPairTracker.[origIndex1] <- (pair1, false)
-                        rsPairTracker.[origIndex2] <- (pair2, false)
-                        let mode = mutationModePicker ()
-                        match mode with
-                        | opsGenMode.SelfRefl ->
-                            // Return original self-symmetric pairs
-                            yield pair1
-                            yield pair2
-                        | opsGenMode.Ortho ->
-                            // Reconfigure pairs as Ortho pairs
-                            yield (fst pair1, fst pair2)
-                            yield (snd pair1, snd pair2)
-                        | opsGenMode.Para ->
-                            // Reconfigure pairs as Para pairs
-                            yield (fst pair1, snd pair2)
-                            yield (fst pair2, snd pair1)
-            } |> Seq.toList
-
-        
-        let perm_Si = twoOrbits |> PermSi.fromTranspositions order
-
-        permRs.create perm_Si.Array
+        PermRs.fromStage values
 
 
     /// Analyzes two distinct points in a Perm_Rs permutation to determine their symmetry properties.

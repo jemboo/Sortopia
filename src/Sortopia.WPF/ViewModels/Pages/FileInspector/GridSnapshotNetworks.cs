@@ -47,11 +47,14 @@ public sealed partial class FileInspectorPageViewModel
             networkHistogram = histogram;
             if (histogram is not null) histogram.PropertyChanged += GridNetworkSelectionChanged;
         }
+        OnPropertyChanged(nameof(GridBinSummary));
         UpdateGridNetworkSelection();
     }
 
     private void GridNetworkSelectionChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName is nameof(SorterBinMovieViewModel.SelectedPosition) or nameof(ToroidalLatticeViewModel.HighlightedPoolIds))
+            OnPropertyChanged(nameof(GridBinSummary));
         if (args.PropertyName is "SelectedGeneration" or "SelectedCell" or "SelectedPool" or "SelectedPosition" or "SelectedHistogram")
             UpdateGridNetworkSelection();
     }

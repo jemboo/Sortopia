@@ -21,5 +21,5 @@ module PermRsDto =
         { permSiDto = PermSiDto.fromDomain permRs.PermSi }
 
     let toPerm_Rs (dto: permRsDto) : permRs =
-        let permSi = PermSiDto.toDomain dto.permSiDto
-        permRs.create permSi.Array
+        // The outer constructor already snapshots and validates the whole permutation.
+        PermRs.fromStage dto.permSiDto.permutationDto.intArray

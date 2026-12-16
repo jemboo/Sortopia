@@ -79,7 +79,27 @@ internal sealed class PoolSummaryFrame
     internal Rect Bounds { get; }
     internal PoolMetricRange[] Ranges { get; }
     internal PoolHistogramFrame Select(int? pool, bool successful) => pool is null ? successful ? Successful : Unsuccessful
-        : Histogram(Find(pool.Value) is { } row ? [row] : [], successful);
+        : Histogram(PoolRows(pool), successful);
+    private sgdPoolStatistics[] PoolRows(int? pool) => pool is null ? Rows : Find(pool.Value) is { } row ? [row] : [];
+
+    // Only scan the displayed frame on selection, without indexing every bin in the history.
+    internal IReadOnlySet<Guid> PoolsInBin(int? pool, bool successful, Point position)
+    {
+        var ids = new HashSet<Guid>();
+        foreach (var row in PoolRows(pool))
+        {
+            var bins = successful ? row.SuccessfulLengthHistogram : row.UnsuccessfulLengthHistogram;
+            if (bins is null) continue;
+            foreach (var bin in bins.Value)
+            {
+                if (bin.StageLength != position.X || bin.CeLength != position.Y) continue;
+                ids.Add(row.PoolId);
+                break;
+            }
+        }
+        return ids;
+    }
+
     private sgdPoolStatistics? Find(int index)
     {
         // Rows are already ordered by pool index. Avoid another dictionary per saved generation.

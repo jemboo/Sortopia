@@ -18,6 +18,9 @@ public sealed class ToroidalLatticeDiagram : FrameworkElement
     private static readonly Typeface Font = new("Segoe UI");
     private static readonly Brush Background = Frozen(new SolidColorBrush(Color.FromRgb(16, 24, 36)));
     private static readonly Brush Missing = Frozen(new SolidColorBrush(Color.FromRgb(49, 58, 70)));
+    private static readonly Brush Dim = Frozen(new SolidColorBrush(Color.FromArgb(128, 16, 24, 36)));
+    private static readonly Pen BinOutline = Frozen(new Pen(Brushes.Black, 3));
+    private static readonly Pen BinHighlight = Frozen(new Pen(Brushes.Yellow, 1.5));
     private static T Frozen<T>(T value) where T : Freezable { value.Freeze(); return value; }
     public ToroidalLatticeDiagram() { Focusable = true; ClipToBounds = true; }
     private static void ModelChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
@@ -57,6 +60,7 @@ public sealed class ToroidalLatticeDiagram : FrameworkElement
         dc.DrawRectangle(Background, null, new Rect(RenderSize));
         if (Model is not { } model || MapBounds is not { IsEmpty: false } bounds) return;
         dc.DrawRectangle(Missing, null, bounds);
+        var matches = model.HighlightedPoolIds;
         foreach (var cell in model.Cells)
         {
             var rect = CellBounds(cell);
@@ -64,6 +68,11 @@ public sealed class ToroidalLatticeDiagram : FrameworkElement
             var fill = color?.Fill ?? Missing;
             dc.DrawRectangle(fill, null, rect);
             if (rect.Width >= 48 && cell.Value is { } label) Text(dc, label.ToString("0.##", CultureInfo.CurrentCulture), new(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2 - 7), color!.Foreground, 11);
+            if (matches is { Count: > 0 })
+            {
+                if (matches.Contains(cell.Id)) DrawBinHighlight(dc, rect);
+                else dc.DrawRectangle(Dim, null, rect);
+            }
         }
         if (model.Width <= 80 && model.Height <= 80 && bounds.Width / model.Width >= 8)
         {
@@ -77,6 +86,20 @@ public sealed class ToroidalLatticeDiagram : FrameworkElement
         Text(dc, $"y ↑ {model.Height - 1:N0}", new(bounds.Left + bounds.Width / 2, bounds.Top - 20), Brushes.LightSlateGray, 11);
         if (IsKeyboardFocused) dc.DrawRectangle(null, new Pen(Brushes.LightSkyBlue, 1), new Rect(1, 1, Math.Max(0, ActualWidth - 2), Math.Max(0, ActualHeight - 2)));
     }
+    private static void DrawBinHighlight(DrawingContext dc, Rect rect)
+    {
+        // Keep the outer edge free for the independently selected pool's white border.
+        var inset = Math.Min(4, rect.Width / 5);
+        rect.Inflate(-inset, -inset);
+        if (rect.Width < 5)
+        {
+            dc.DrawRectangle(BinHighlight.Brush, null, rect);
+            return;
+        }
+        dc.DrawRectangle(null, BinOutline, rect);
+        dc.DrawRectangle(null, BinHighlight, rect);
+    }
+
     private void Text(DrawingContext dc, string value, Point at, Brush fill, double size)
     {
         var text = new FormattedText(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Font, size, fill, VisualTreeHelper.GetDpi(this).PixelsPerDip);

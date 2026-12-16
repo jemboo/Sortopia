@@ -49,7 +49,7 @@
             <controls:PlotViewport x:Name="PlotViewport">
              <controls:EvolutionPlot x:Name="HistogramPlot" HorizontalAlignment="Stretch"
                     UseLightBlueMinimum="True"
-                    Visits="{Binding Visits}" AllBufferBounds="{Binding AllBounds}" FrequencyMaximum="{Binding FrequencyMaximum}"
+                    Visits="{Binding Visits, NotifyOnTargetUpdated=True}" AllBufferBounds="{Binding AllBounds}" FrequencyMaximum="{Binding FrequencyMaximum}"
                     XAxisTitle="Stage count" YAxisTitle="CE count" EmptyMessage="{Binding EmptyMessage}"
                     ShowCurrent="False" SelectedPosition="{Binding SelectedPosition}" SelectPointCommand="{Binding SelectBinCommand}"
                     AutomationProperties.Name="Stage count by CE count histogram" />

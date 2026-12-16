@@ -1,6 +1,7 @@
 module Sortopia.Models.Tests.PrefixTests
 
 open System
+open System.Buffers
 open FSharp.UMX
 open Xunit
 open Sortopia.Core
@@ -49,6 +50,21 @@ let private wrap (m: simpleSorterModel) =
     [| sorterModel.Simple m
        simpleSorterModelR.create m 1 (Array.init length (fun i -> if i % 2 = 0 then 1 else 0)) |> sorterModel.SimpleR
        simpleSorterModelS.create m (Array.init length (fun i -> i % 2 = 0)) |> sorterModel.SimpleS |]
+
+[<Theory>]
+[<InlineData("ce")>]
+[<InlineData("si")>]
+[<InlineData("rs")>]
+[<InlineData("uf4")>]
+[<InlineData("uf6")>]
+let ``incremental model set conversion preserves the original DTO bytes`` kind =
+    for model in wrap (model kind (prefix ())) do
+        let original = sorterModelSet.create (UMX.tag (Guid.NewGuid())) [|model|] 300<ceLength>
+        let bytes = SorterModelSetDto.fromDomain original |> MessagePackSetup.serialize
+        let decoded = SorterModelSetCodec.decodeSequence (ReadOnlySequence<byte>(bytes))
+        let writer = ArrayBufferWriter<byte>()
+        SorterModelSetCodec.encodeTo writer decoded
+        Assert.Equal<byte>(bytes, writer.WrittenSpan.ToArray())
 
 [<Theory>]
 [<InlineData(4)>]

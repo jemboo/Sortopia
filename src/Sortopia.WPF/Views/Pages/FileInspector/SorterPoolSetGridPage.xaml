@@ -66,6 +66,7 @@
                     <Grid.RowDefinitions><RowDefinition Height="3*" MinHeight="260" /><RowDefinition Height="9" /><RowDefinition Height="2*" MinHeight="140" /></Grid.RowDefinitions>
                     <Border x:Name="HistogramPane" Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="14">
                         <Grid>
+                            <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                             <TextBlock Text="{Binding GridHistoryStatus}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}">
                                 <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
                                     <DataTrigger Binding="{Binding HasBinMovie}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
@@ -73,6 +74,10 @@
                             </TextBlock>
                             <controls:SorterBinMovie x:Name="sorterBinMovie" DataContext="{Binding BinMovie}" ShowPlaybackControls="False" ShowDetails="False"
                                 Visibility="{Binding DataContext.HasBinMovie, RelativeSource={RelativeSource AncestorType=local:SorterPoolSetGridPage}, Converter={StaticResource BoolVisibility}}" />
+                            <TextBlock x:Name="SelectedBinSummary" Grid.Row="1" Margin="0,6,0,0"
+                                Text="{Binding GridBinSummary}" TextWrapping="Wrap" TextAlignment="Center"
+                                FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Workspace.TextPrimary}"
+                                Visibility="{Binding HasBinMovie, Converter={StaticResource BoolVisibility}}" />
                         </Grid>
                     </Border>
                     <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="{StaticResource Workspace.Stroke}"
