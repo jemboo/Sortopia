@@ -17,7 +17,7 @@
   <WrapPanel Grid.Row="1">
    <StackPanel Margin="0,0,12,8">
     <TextBlock Style="{StaticResource DetailText}" Text="Value" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
-    <ComboBox x:Name="MetricSelector" ItemsSource="{Binding Metrics}" SelectedItem="{Binding SelectedMetric}" DisplayMemberPath="Label" MinWidth="170" AutomationProperties.Name="Heat map statistic" ToolTip="Heat map statistic" />
+    <ComboBox x:Name="MetricSelector" ItemsSource="{Binding Metrics}" SelectedItem="{Binding SelectedMetric}" DisplayMemberPath="Label" MinWidth="170" AutomationProperties.Name="Heat map statistic" ToolTip="The grid and legend use only sorters that passed all tests." />
    </StackPanel>
    <StackPanel Margin="0,0,12,8" Visibility="{Binding ShowPlaybackControls, ElementName=Root, Converter={StaticResource BoolVisibility}}">
     <TextBlock Style="{StaticResource DetailText}" Text="Generation" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
@@ -64,7 +64,20 @@
      </StackPanel>
     </DataTemplate></ItemsControl.ItemTemplate>
    </ItemsControl>
-   <TextBlock Style="{StaticResource DetailText}" FontSize="11" Margin="0,5,0,0" Foreground="{DynamicResource Workspace.TextSecondary}">
+   <TextBlock Text="No successful sorter values available" HorizontalAlignment="Center" Foreground="{DynamicResource Workspace.TextSecondary}">
+    <TextBlock.Style>
+     <Style TargetType="TextBlock">
+      <Setter Property="Visibility" Value="Collapsed" />
+      <Style.Triggers><DataTrigger Binding="{Binding LegendSteps.Count}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+     </Style>
+    </TextBlock.Style>
+   </TextBlock>
+   <TextBlock FontSize="11" Margin="0,5,0,0" Foreground="{DynamicResource Workspace.TextSecondary}">
+    <TextBlock.Style>
+     <Style TargetType="TextBlock" BasedOn="{StaticResource DetailText}">
+      <Style.Triggers><DataTrigger Binding="{Binding LegendSteps.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+     </Style>
+    </TextBlock.Style>
     <Run Text="{Binding LegendRangeTitle, Mode=OneWay}" /><Run Text="{Binding LegendMinimumLabel, Mode=OneWay}" /><Run Text=" – " /><Run Text="{Binding LegendMaximumLabel, Mode=OneWay}" />
    </TextBlock>
   </StackPanel>

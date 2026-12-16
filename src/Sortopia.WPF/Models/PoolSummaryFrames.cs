@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Windows;
 using Microsoft.FSharp.Core;
+using Sortopia.Evaluation;
 using Sortopia.Evaluation.Sgd;
 
 namespace Sortopia.WPF.Models;
@@ -36,13 +37,15 @@ internal sealed class PoolMetricRange
     internal bool Integer { get; } = true;
     internal bool WholeNumbers { get; } = true;
 
-    internal static PoolMetricRange Read(IEnumerable<double> values)
+    internal static PoolMetricRange Read(IEnumerable<double?> values)
     {
         var counts = new Dictionary<double, long>();
-        foreach (var value in values)
-            counts[value] = counts.GetValueOrDefault(value) + 1;
+        foreach (var sample in values)
+            if (sample is { } value) counts[value] = counts.GetValueOrDefault(value) + 1;
         return new(counts.ToImmutableSortedDictionary());
     }
+    internal static PoolMetricRange[] ForPools(IEnumerable<sgdPoolStatistics> rows) =>
+        LatticeMetric.All.Select(metric => Read(rows.Select(metric.Read))).ToArray();
     internal static PoolMetricRange Combine(IEnumerable<PoolMetricRange> ranges)
     {
         var values = ranges.Where(range => range.HasValues).ToArray();
@@ -67,7 +70,7 @@ internal sealed class PoolSummaryFrame
                 if (bins is not null)
                     foreach (var bin in bins.Value) bounds.Union(new Point(bin.StageLength, bin.CeLength));
         Bounds = bounds;
-        Ranges = PoolSummaryFrames.MetricValues.Select(read => PoolMetricRange.Read(rows.Where(row => row.MemberCount > 0).Select(read))).ToArray();
+        Ranges = PoolMetricRange.ForPools(rows);
     }
     internal int Generation { get; }
     internal sgdPoolStatistics[] Rows { get; }
@@ -102,9 +105,6 @@ internal sealed class PoolSummaryFrame
 
 internal sealed class PoolSummaryFrames
 {
-    internal static readonly Func<sgdPoolStatistics, double>[] MetricValues = [
-        row => row.MinimumCeLength, row => row.MeanCeLength, row => row.MinimumStageLength,
-        row => row.MeanStageLength, row => row.MinimumScore, row => row.MeanScore];
     private PoolSummaryFrames(Guid testsId, FSharpOption<sorterPoolLattice>? lattice, PoolSummaryFrame[] frames, IReadOnlyDictionary<Guid, int> indices, PoolMetricRange[]? ranges = null)
     {
         TestsId = testsId; Lattice = lattice; Frames = frames; Indices = indices;
@@ -112,7 +112,7 @@ internal sealed class PoolSummaryFrames
         var bounds = Rect.Empty;
         foreach (var frame in frames) if (!frame.Bounds.IsEmpty) bounds.Union(frame.Bounds);
         Bounds = bounds;
-        Ranges = ranges ?? Enumerable.Range(0, MetricValues.Length).Select(index => PoolMetricRange.Combine(frames.Select(frame => frame.Ranges[index]))).ToArray();
+        Ranges = ranges ?? Enumerable.Range(0, LatticeMetric.All.Count).Select(index => PoolMetricRange.Combine(frames.Select(frame => frame.Ranges[index]))).ToArray();
     }
     internal Guid TestsId { get; }
     internal FSharpOption<sorterPoolLattice>? Lattice { get; }
@@ -127,9 +127,11 @@ internal sealed class PoolSummaryFrames
         SorterPoolSummarySet.validate(summary);
         return FromValidated(summary, token);
     }
-    internal static PoolSummaryFrames FromValidated(sorterPoolSummarySet summary, CancellationToken token)
+    internal static PoolSummaryFrames FromValidated(sorterPoolSummarySet summary, CancellationToken token, sorterEvalMeasure? measure = null)
     {
-        var frames = summary.Rows.GroupBy(row => row.Generation).OrderBy(group => group.Key).Select(group =>
+        var frames = summary.Rows.GroupBy(row => row.Generation, row =>
+            measure is null ? row : EvolutionReports.recoverSuccessfulScores(measure, row))
+            .OrderBy(group => group.Key).Select(group =>
         {
             token.ThrowIfCancellationRequested();
             return new PoolSummaryFrame(group.Key, group.ToArray());
@@ -172,14 +174,14 @@ internal sealed class PoolSummaryFrames
                     if (rows.Values.Select(row => row.PoolId).Distinct().Count() != rows.Count)
                         throw new InvalidOperationException("A pool can have only one sample per generation.");
                     frames[frame.Generation] = new(frame.Generation, rows.Values.OrderBy(row => row.PoolIndex).ToArray());
-                    additions.Add(MetricValues.Select(read => PoolMetricRange.Read(addedRows.Where(row => row.MemberCount > 0).Select(read))).ToArray());
+                    additions.Add(PoolMetricRange.ForPools(addedRows));
                 }
             }
         }
         var indices = previous.Indices.ToDictionary();
         foreach (var (id, index) in next.Indices) indices[id] = index;
         // Merge only new samples' counts; do not rescan or sort the previously loaded history.
-        var ranges = additions.Count == 0 ? previous.Ranges : Enumerable.Range(0, MetricValues.Length)
+        var ranges = additions.Count == 0 ? previous.Ranges : Enumerable.Range(0, LatticeMetric.All.Count)
             .Select(index => PoolMetricRange.Combine(new[] { previous.Ranges[index] }.Concat(additions.Select(range => range[index])))).ToArray();
         return new(previous.TestsId, previous.Lattice ?? next.Lattice, frames.Values.OrderBy(frame => frame.Generation).ToArray(), indices, ranges);
     }

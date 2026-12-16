@@ -11,6 +11,9 @@ open Sortopia.Reporting
 [<CLIMutable>]
 type sorterLengthHistogramBin = { CeLength: int<ceLength>; StageLength: int<stageLength>; Count: int<sorterCount> }
 
+[<CLIMutable>]
+type successfulPoolScores = { Minimum: float<sorterEvalScore>; Mean: float<sorterEvalScore> }
+
 /// Lightweight population statistics: one row per pool and sampled generation.
 [<CLIMutable>]
 type sgdPoolStatistics = {
@@ -25,6 +28,8 @@ type sgdPoolStatistics = {
     // Bins are ordered by (CeLength, StageLength) and contain positive counts only.
     SuccessfulLengthHistogram: sorterLengthHistogramBin array option
     UnsuccessfulLengthHistogram: sorterLengthHistogramBin array option
+    // Only mixed pools need separate scores. Length bins alone cannot recover stage crossings.
+    SuccessfulScores: successfulPoolScores option
 }
 
 /// Sampled population statistics stored as a normal typed database result.
@@ -57,6 +62,10 @@ module SorterPoolSummarySet =
                 float row.MeanStageCrossings; float row.MeanUnsortedCount; float row.MeanScore; float row.MinimumScore]
                |> List.exists (Double.IsFinite >> not) then invalidArg "summary" "Nonfinite pool statistic."
             if row.MeanReflectiveFraction |> Option.exists (Double.IsFinite >> not) then invalidArg "summary" "Nonfinite reflective fraction."
+            match row.SuccessfulScores with
+            | Some scores when isNull (box scores) || not (Double.IsFinite %scores.Minimum && Double.IsFinite %scores.Mean) ->
+                invalidArg "summary" "Invalid successful sorter scores."
+            | _ -> ()
             match row.SuccessfulLengthHistogram, row.UnsuccessfulLengthHistogram with
             | Some successful, Some unsuccessful ->
                 validateHistogram row.SuccessfulCount successful
@@ -74,6 +83,34 @@ module SorterPoolSummarySet =
         value
 
 module EvolutionReports =
+    /// Recover a mixed pool's missing successful scores when its saved bins contain
+    /// all the inputs to the measure. Successful sorters have zero unsorted inputs.
+    let recoverSuccessfulScores measure (row: sgdPoolStatistics) =
+        match row.SuccessfulLengthHistogram with
+        | Some bins when row.SuccessfulScores.IsNone && row.SuccessfulCount > 0<sorterCount> && row.SuccessfulCount < row.MemberCount ->
+            let weighted weight (bin: sorterLengthHistogramBin) = float bin.CeLength + float bin.StageLength * weight
+            let score : (sorterLengthHistogramBin -> float) option =
+                match measure with
+                | CeLength _ -> Some (fun bin -> float bin.CeLength)
+                | StageLength _ -> Some (fun bin -> float bin.StageLength)
+                | UnsortedCount _ -> Some (fun _ -> 0.0)
+                | CeSt m when %m.StageCrossingWeight = 0.0 -> Some (weighted %m.StageWeight)
+                | CeStUc m -> Some (weighted %m.StageWeight)
+                | CeSt _ -> None
+            match score with
+            | None -> row
+            | Some read ->
+                let mutable minimum, total = Double.PositiveInfinity, 0.0
+                for bin in bins do
+                    let value = read bin
+                    minimum <- min minimum value
+                    total <- total + value * float bin.Count
+                let mean = total / float row.SuccessfulCount
+                if Double.IsFinite minimum && Double.IsFinite mean then
+                    { row with SuccessfulScores = Some { Minimum = UMX.tag minimum; Mean = UMX.tag mean } }
+                else row
+        | _ -> row
+
     let private histogram evaluations =
         evaluations
         |> Array.countBy (fun value -> SorterEval.getCeLength value, SorterEval.getStageLength value)
@@ -94,6 +131,7 @@ module EvolutionReports =
         minOrZero counts, mean, sqrt (values |> Array.map (fun value -> (value - mean) * (value - mean)) |> meanOrZero)
 
     let summarize measure (snapshot: sorterPoolSet) =
+        let score = SorterEvalFunctions.getFunctionForMeasure measure
         snapshot.Pools |> Array.mapi (fun index pool ->
             let evaluations = pool.Members |> Array.map _.Evaluation
             let minCe, meanCe, sdCe = stats SorterEval.getCeLength evaluations
@@ -103,7 +141,16 @@ module EvolutionReports =
             let ratios = evaluations |> Array.choose (fun value ->
                 let ces = int (SorterEval.getCeLength value)
                 if ces = 0 then None else Some (float (SorterEval.getReflectiveCount value) / float ces))
-            let scores = evaluations |> Array.map (SorterEvalFunctions.getFunctionForMeasure measure)
+            let scores = evaluations |> Array.map score
+            let successfulScores =
+                if sorted = 0 || sorted = evaluations.Length then None
+                else
+                    let mutable minimum, total = UMX.tag<sorterEvalScore> Double.PositiveInfinity, 0.0<sorterEvalScore>
+                    for i = 0 to evaluations.Length - 1 do
+                        if SorterEval.getIsSorted evaluations[i] then
+                            minimum <- min minimum scores[i]
+                            total <- total + scores[i]
+                    Some { Minimum = minimum; Mean = total / float sorted }
             { Generation = snapshot.Generation; PoolIndex = UMX.tag index; PoolId = pool.Id
               MemberCount = UMX.tag evaluations.Length; SuccessfulCount = UMX.tag sorted; SuccessFraction = float sorted / float (max 1 evaluations.Length)
               RawCeLength = pool.RawCeLength; MinimumCeLength = minCe; MeanCeLength = meanCe; StdDevCeLength = sdCe
@@ -113,7 +160,8 @@ module EvolutionReports =
               MeanUnsortedCount = evaluations |> Array.map (SorterEval.getUnsortedCount >> asFloat) |> meanOrZero
               MeanScore = meanOrZero scores; MinimumScore = if Array.isEmpty scores then 0.0<sorterEvalScore> else Array.min scores
               SuccessfulLengthHistogram = Some (histogram successful)
-              UnsuccessfulLengthHistogram = Some (histogram unsuccessful) })
+              UnsuccessfulLengthHistogram = Some (histogram unsuccessful)
+              SuccessfulScores = successfulScores })
 
     let columns = [|
         for name in ["Generation"; "PoolIndex"; "MemberCount"; "SuccessfulCount"; "RawCeLength"; "MinimumCeLength"; "MinimumStageLength"] do

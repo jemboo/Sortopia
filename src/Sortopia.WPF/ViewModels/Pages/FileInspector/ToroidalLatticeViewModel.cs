@@ -7,12 +7,17 @@ using Sortopia.WPF.Models;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
-public sealed record LatticeMetric(string Label, Func<sgdPoolStatistics, double> Read, string? LegendFormat = null);
 public sealed record LatticeLegendStep(double Value, string Label, string Description, LatticeColor Color);
-public sealed record LatticePoolCell(Guid Id, int Index, int X, int Y, double? Value, int? Members)
+public sealed record LatticePoolCell(Guid Id, int Index, int X, int Y, double? Value, int? Members, int? TotalMembers = null)
 {
-    public string Details => $"Pool {Index} · ({X}, {Y}) · " + (Members == 0 ? "Empty pool · 0 members" : Value is { } value
-        ? $"{value.ToString("G6", CultureInfo.CurrentCulture)} · {Members:N0} members" : "No saved sample");
+    public string Details => $"Pool {Index} · ({X}, {Y}) · " + (Members switch
+    {
+        null => "No saved sample",
+        0 when TotalMembers > 0 => "No successful sorters",
+        0 => "Empty pool · 0 members",
+        _ when Value is null => "Successful sorter statistic unavailable",
+        _ => $"{Value.Value.ToString("G6", CultureInfo.CurrentCulture)} · {Members:N0} of {TotalMembers ?? Members:N0} successful"
+    });
 }
 
 /// <summary>Summary-only frames with fixed coordinates and a selectable color scale.</summary>
@@ -44,10 +49,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         SetSummary(summary);
     }
 
-    public IReadOnlyList<LatticeMetric> Metrics { get; } = [
-        new("Min CE length", row => row.MinimumCeLength, LegendFormat: "0"), new("Average CE length", row => row.MeanCeLength),
-        new("Min stage length", row => row.MinimumStageLength, LegendFormat: "0"), new("Average stage length", row => row.MeanStageLength),
-        new("Min score", row => row.MinimumScore), new("Average score", row => row.MeanScore)];
+    public IReadOnlyList<LatticeMetric> Metrics => LatticeMetric.All;
     public IReadOnlyList<double> PlaybackSpeeds { get; } = [.25, .5, 1, 2, 4];
     public IReadOnlyList<string> ColorScales { get; } = ["12-step cycle", "All generations (fixed)", "Selected generation"];
     public IReadOnlyList<LatticeLegendStep> LegendSteps { get; private set; } = [];
@@ -235,7 +237,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         {
             rows.TryGetValue(pair.Key, out var row);
             return new LatticePoolCell(pair.Key, row?.PoolIndex ?? summary.Indices.GetValueOrDefault(pair.Key, -1),
-                pair.Value.Coords[0], pair.Value.Coords[1], row is null || row.MemberCount == 0 ? null : SelectedMetric.Read(row), row?.MemberCount);
+                pair.Value.Coords[0], pair.Value.Coords[1], row is null ? null : SelectedMetric.Read(row), row?.SuccessfulCount, row?.MemberCount);
         }).ToArray();
         positions = Cells.ToDictionary(cell => (cell.X, cell.Y));
         OnPropertyChanged(nameof(Cells));

@@ -1,13 +1,15 @@
 using System.IO;
 using System.Windows.Threading;
+using Sortopia.Evaluation;
 using Sortopia.FileDb;
 using Sortopia.WPF.Models;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
 /// <summary>One selected history's decoded files. Accessed serially by the background loader.</summary>
-internal sealed class GridHistoryCache
+internal sealed class GridHistoryCache(string? measureText = null)
 {
+    private readonly sorterEvalMeasure? measure = measureText is null ? null : SorterEvalMeasure.fromCompactStringOpt(measureText)?.Value;
     private sealed record Stamp(long Length, DateTime Modified, DateTime Created)
     {
         internal static Stamp Read(string path)
@@ -27,7 +29,7 @@ internal sealed class GridHistoryCache
         token.ThrowIfCancellationRequested();
         var stamp = Stamp.Read(file.Path);
         if (batches.TryGetValue(file.Path, out var previous) && previous.Stamp == stamp) return null;
-        var frames = PoolSummaryFrames.FromValidated(file.Read.Invoke(token), token);
+        var frames = PoolSummaryFrames.FromValidated(file.Read.Invoke(token), token, measure);
         var history = previous is null ? PoolSummaryFrames.Merge(History, frames, token)
             : Combine(batches.Where(pair => !StringComparer.OrdinalIgnoreCase.Equals(pair.Key, file.Path)).Select(pair => pair.Value.Frames).Append(frames), token);
         token.ThrowIfCancellationRequested();
@@ -71,7 +73,7 @@ public sealed partial class FileInspectorPageViewModel
         using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         gridLoadCancellation = request;
         var token = request.Token;
-        var cache = gridHistoryCache ??= new();
+        var cache = gridHistoryCache ??= new(GridFile?.Values.GetValueOrDefault("SorterEvalMeasure"));
         gridFilesLoaded = cache.Count;
         OnPropertyChanged(nameof(IsLoadingGridHistory)); NotifyGridHeader();
         var parameters = string.Equals(Path.GetFileName(Path.GetDirectoryName(file.FullPath)), "runParameters", StringComparison.OrdinalIgnoreCase);

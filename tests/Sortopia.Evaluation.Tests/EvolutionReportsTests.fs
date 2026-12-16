@@ -105,6 +105,19 @@ module EvolutionReportsTests =
         Assert.Throws<ArgumentException>(fun () -> SorterPoolSummarySet.validate { valid with Rows = [|wrongFailures|] } |> ignore) |> ignore
 
     [<Fact>]
+    let ``mixed pools retain successful scores separately from whole pool scores`` () =
+        let mixed = [|evaluation 1 1 1; evaluation 0 8 3; evaluation 0 4 2; evaluation 0 8 3|]
+        let summary = summarize [|mixed; mixed[1..]; mixed[..0]; [||]|]
+        let restored = summary |> SorterPoolSummarySetCodec.encode |> SorterPoolSummarySetCodec.decode
+        let row, successes = restored.Rows[0], restored.Rows[1]
+        Assert.Equal(successes.MinimumScore, row.SuccessfulScores.Value.Minimum)
+        Assert.Equal(successes.MeanScore, row.SuccessfulScores.Value.Mean)
+        Assert.True(row.MinimumScore < successes.MinimumScore && row.MeanScore < successes.MeanScore)
+        for homogeneous in restored.Rows[1..] do Assert.True(homogeneous.SuccessfulScores.IsNone)
+        let invalid = { row with SuccessfulScores = Some { row.SuccessfulScores.Value with Mean = UMX.tag Double.NaN } }
+        Assert.Throws<ArgumentException>(fun () -> SorterPoolSummarySet.validate { summary with Rows = [|invalid|] } |> ignore) |> ignore
+
+    [<Fact>]
     let ``histograms use numeric MessagePack triples and preserve missing histograms`` () =
         let summary = summarize [|[|evaluation 0 8 3; evaluation 1 4 2|]|]
         let bytes = SorterPoolSummarySetCodec.encode summary
@@ -114,11 +127,13 @@ module EvolutionReportsTests =
         Assert.Equal("[[8,3,1]]", json.["Rows"].[0].["SuccessfulLengthHistogram"].ToJsonString())
         Assert.Equal("[[4,2,1]]", json.["Rows"].[0].["UnsuccessfulLengthHistogram"].ToJsonString())
         for row in json["Rows"].AsArray() do
+            Assert.True(row.AsObject().Remove("SuccessfulScores"))
             Assert.True(row.AsObject().Remove("SuccessfulLengthHistogram"))
             Assert.True(row.AsObject().Remove("UnsuccessfulLengthHistogram"))
         let legacy = MessagePackSerializer.ConvertFromJson(json.ToJsonString(), MessagePackSetup.options)
                      |> SorterPoolSummarySetCodec.decode
         Assert.Equal(summary.Rows[0].MeanCeLength, legacy.Rows[0].MeanCeLength)
+        Assert.True(legacy.Rows[0].SuccessfulScores.IsNone)
         Assert.True(legacy.Rows[0].SuccessfulLengthHistogram.IsNone)
         Assert.True(legacy.Rows[0].UnsuccessfulLengthHistogram.IsNone)
         let oldReport = EvolutionReports.row legacy.Rows[0]
