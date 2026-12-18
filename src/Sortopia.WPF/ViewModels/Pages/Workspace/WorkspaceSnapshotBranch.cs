@@ -70,6 +70,7 @@ public sealed partial class WorkspacePageViewModel
     private static string BranchFunction(string source)
     {
         var family = source.EndsWith(".msuf4.simple", StringComparison.Ordinal) ? "msuf4.simple"
+            : source.EndsWith(".msuf_k.simple", StringComparison.Ordinal) ? "msuf_k.simple"
             : source.EndsWith(".msrs.simple", StringComparison.Ordinal) ? "msrs.simple"
             : throw new InvalidOperationException("This snapshot's model family does not support pool-seeded evolution.");
         return $"sorter-sgd.{(source.StartsWith("sorter-sgd.toroidal", StringComparison.Ordinal) ? "toroidal" : "from-pools")}.{family}";

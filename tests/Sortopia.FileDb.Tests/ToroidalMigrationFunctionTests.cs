@@ -15,9 +15,9 @@ namespace Sortopia.FileDb.Tests;
 public sealed partial class PreparedExecutionTests
 {
     private (string Folder, string Path) ToroidalBranch(bool msrs, bool scan, bool diffuse = false, bool unified = false,
-        int migrationInterval = 1, int migrationCount = 1)
+        int migrationInterval = 1, int migrationCount = 1, bool msufK = false)
     {
-        var (world, original) = SgdWorkspace(msrs: msrs, sourceCount: 8);
+        var (world, original) = SgdWorkspace(msrs: msrs, sourceCount: 8, width: msufK ? 12 : 8, msufK: msufK);
         var originalRun = original.ResolvedRuns()[0];
         var setupSpans = originalRun.SetupParameterSpans.Value.Select(span => new parameterSpanDto { keyName = span.KeyName, values = span.Values.ToArray() }).ToArray();
         var initializer = Project("Lattice", new("Initial lattice", Results(ResultsFunctionNames.toroidal2dSorterPools,
@@ -39,12 +39,13 @@ public sealed partial class PreparedExecutionTests
             new(testsType, testsProject.Definition.id, ["PrefixLibId"], null)], [
             ParameterBinding.create(ParamKeys.sorterPoolLatticeWidthKey, 2), ParameterBinding.create(ParamKeys.sorterPoolLatticeHeightKey, 2),
             Bind("PrefixLibId", prefix, parameterValueType.PrefixLibId)]);
-        var name = unified ? (msrs ? ResultsFunctionNames.toroidalMsrsSimpleSgd : ResultsFunctionNames.toroidalMsuf4SimpleSgd) : diffuse
+        var name = msufK ? ResultsFunctionNames.toroidalMsufKSimpleSgd
+            : unified ? (msrs ? ResultsFunctionNames.toroidalMsrsSimpleSgd : ResultsFunctionNames.toroidalMsuf4SimpleSgd) : diffuse
             ? (msrs ? ResultsFunctionNames.toroidalDiffuseMsrsSimpleSgd : ResultsFunctionNames.toroidalDiffuseMsuf4SimpleSgd)
             : scan
             ? (msrs ? ResultsFunctionNames.toroidalScanMsrsSimpleSgd : ResultsFunctionNames.toroidalScanMsuf4SimpleSgd)
             : (msrs ? ResultsFunctionNames.toroidalStandardMsrsSimpleSgd : ResultsFunctionNames.toroidalStandardMsuf4SimpleSgd);
-        var defaults = SgdParameters.Where(binding => binding.KeyName is not ("InitialSorterSelection" or "InitialSorterModelCount")
+        var defaults = SgdParameters.Concat(msufK ? MsufKSeedWeights : []).Where(binding => binding.KeyName is not ("InitialSorterSelection" or "InitialSorterModelCount")
                 && (!msrs || binding.KeyName != "SeedModificationRate"))
             .Select(binding => binding.KeyName switch {
                 "SorterPoolCount" => ParameterBinding.create(ParamKeys.sorterPoolCountKey, 4),
@@ -150,9 +151,9 @@ public sealed partial class PreparedExecutionTests
         Assert.Equal(initial, File.ReadAllBytes(initialPath));
     }
 
-    private void CheckToroidalBranch(bool msrs, bool scan, bool diffuse = false, bool unified = false)
+    private void CheckToroidalBranch(bool msrs, bool scan, bool diffuse = false, bool unified = false, bool msufK = false)
     {
-        var branch = ToroidalBranch(msrs, scan, diffuse, unified);
+        var branch = ToroidalBranch(msrs, scan, diffuse, unified, msufK: msufK);
         var folder = Isolate(branch.Folder);
         var path = Path.Combine(folder, "runParameters", Path.GetFileName(branch.Path));
         var item = RunParameterFiles.loadFile(path);

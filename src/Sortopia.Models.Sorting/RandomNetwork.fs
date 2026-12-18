@@ -17,6 +17,7 @@ module RandomNetwork =
         match kind with
         | "msce" | "mssi" -> width >= 2
         | "msrs" -> width >= 4 && width % 2 = 0
+        | "msuf_k" -> SimpleSorterModelType.supportsChannelCount width simpleSorterModelType.MsufK
         | "msuf4" -> width >= 4 && powerOfTwo width
         | "msuf6" -> width >= 12 && width % 3 = 0 && powerOfTwo (width / 3)
         | _ -> false
@@ -36,6 +37,7 @@ module RandomNetwork =
                 | "mssi" -> simpleSorterModelType.Mssi
                 | "msrs" -> simpleSorterModelType.Msrs
                 | "msuf4" -> simpleSorterModelType.Msuf4
+                | "msuf_k" -> simpleSorterModelType.MsufK
                 | _ -> simpleSorterModelType.Msuf6
             let generator = SimpleSorterModelGen.makeUniform rngFactory.SmxFactory channels [||] (UMX.tag size) modelType (UMX.tag true)
             SimpleSorterModelGen.makeSorterModelFromId modelId generator
@@ -72,6 +74,7 @@ module RandomNetwork =
             | simpleSorterModel.Msrs model -> model.Perm_Rss |> Array.map (fun p -> fromPermutation p.PermSi)
             | simpleSorterModel.Msuf4 model -> model.TwoOrbitUnfolder4s |> Array.map (fun p -> fromPermutation p.MakePerm_Si)
             | simpleSorterModel.Msuf6 model -> model.TwoOrbitUnfolder6s |> Array.map (fun p -> fromPermutation p.MakePerm_Si)
+            | simpleSorterModel.MsufK model -> model.Stages |> Array.map (fun p -> fromPermutation p.MakePerm_Si)
         let prefixStages = StageBuilderSequence.toStageSequence channels (SimpleSorterModel.getPrefix model)
         stageSequence.create (Array.append prefixStages.Stages suffixStages) channels
 
@@ -93,5 +96,8 @@ module RandomNetwork =
             SimpleSorterModelMutator.getMsrsModelMutator rng excludeSelf modification (UMX.tag 1.) (UMX.tag 1.) (UMX.tag 1.) mutatorVariant.V1
         | simpleSorterModel.Msuf4 _ ->
             SimpleSorterModelMutator.getMsuf4ModelMutator width rng excludeSelf (UMX.tag rate) modification (UMX.tag 1.) (UMX.tag 1.) (UMX.tag 1.) mutatorVariant.V2
+        | simpleSorterModel.MsufK _ ->
+            SimpleSorterModelMutator.getMsufKModelMutator rng (UMX.tag rate) modification
+                (UMX.tag 1.) (UMX.tag 1.) (UMX.tag 1.) (UMX.tag 1.) (UMX.tag 1.) (UMX.tag 1.) mutatorVariant.V2
         | simpleSorterModel.Msuf6 _ ->
             SimpleSorterModelMutator.getMsuf6ModelMutator width rng excludeSelf (UMX.tag rate) modification (UMX.tag 1.) (UMX.tag 1.) (UMX.tag 1.) mutatorVariant.V1

@@ -15,6 +15,7 @@ open Sortopia.Models.Sorting.Simple.Si
 open Sortopia.Models.Sorting.Simple.Rs
 open Sortopia.Models.Sorting.Simple.Uf4
 open Sortopia.Models.Sorting.Simple.Uf6
+open Sortopia.Models.Sorting.Simple.UfK
 open FunctionParameters
 
 module internal ModelGenerators =
@@ -88,6 +89,24 @@ module internal ModelGenerators =
         rng, width, prefix
     let private ops (value: opsWeights) = OpsGenerationProbabilities.fromWeights value.Ortho value.Para value.SelfReflection
     let private unfolding parameters = (required ParamKeys.unfoldingWeightsKey parameters).Levels |> List.map ops
+    let private unfoldingRates parameters =
+        OpsGenerationProbabilities.fromWeights (required ParamKeys.orthoGenRateKey parameters)
+            (required ParamKeys.paraGenRateKey parameters) (required ParamKeys.selfSymGenRateKey parameters)
+
+    let private unfoldingKeys = [ParamKeys.orthoGenRateKey; ParamKeys.paraGenRateKey; ParamKeys.selfSymGenRateKey]
+    let private seedKeys = [ParamKeys.seedOrthoGenRateKey; ParamKeys.seedParaGenRateKey; ParamKeys.seedSelfSymGenRateKey]
+
+    let private validateGroup rateKeys defaults spans =
+        // A Cartesian product contains an all-zero choice exactly when each input contains zero.
+        if rateKeys |> List.forall (fun key -> inputValues key defaults spans |> List.contains 0.) then
+            let names = rateKeys |> List.map (fun key -> string key.Name) |> String.concat ", "
+            invalidArg "rates" $"At least one of {names} must be positive for every parameter combination."
+    let private validateRates _ _ defaults spans = validateGroup unfoldingKeys defaults spans
+
+    let private rateRules keys hint =
+        keys |> List.map (fun key ->
+            ParameterRules.create key [] hint (fun value -> Double.IsFinite value && value >= 0.))
+        |> Map.ofList
     let models source (algorithm: simpleModelAlgorithm) (constructor: simpleModelConstructor) parameters =
         let rng, width, prefix = configuration source parameters
         let stages = algorithm.SuffixStages source parameters
@@ -137,35 +156,24 @@ module internal ModelGenerators =
               MsrsRandGen.create rng width prefix stages (required ParamKeys.stageWeightsKey parameters |> ops)
               |> SmmMsrsRandGen }
         let modelType = simpleSorterModelType.Msuf4
-        let rateRules =
-            [ParamKeys.orthoGenRateKey; ParamKeys.paraGenRateKey; ParamKeys.selfSymGenRateKey]
-            |> List.map (fun key ->
-                ParameterRules.create key []
-                    "Finite nonnegative relative rate. OrthoGenRate, ParaGenRate, and SelfSymGenRate are normalized together for the seed and every unfolding level; at least one must be positive."
-                    (fun value -> Double.IsFinite value && value >= 0.))
-            |> Map.ofList
+        let unfoldingRules = rateRules unfoldingKeys
+                                "OrthoGenRate, ParaGenRate, and SelfSymGenRate are normalized together for each unfolding step. Use finite nonnegative weights with a positive sum. MSUF4 also uses these weights for its seed."
         { Name = "msuf4"
           Parameters = [ParamKey.describe ParamKeys.orthoGenRateKey; ParamKey.describe ParamKeys.paraGenRateKey; ParamKey.describe ParamKeys.selfSymGenRateKey]
           // v7 separates generation weights from mutation weights; v6 suffix capacity is retained.
           Version = "7"
           Description = description "4-channel seed unfolding (MSUF4)"
               " OrthoGenRate, ParaGenRate, and SelfSymGenRate are normalized together and used for the seed and every unfolding level. The channel count determines the number of levels."
-          CombinationError = ModelGenerationSupport.combinationError modelType (fun _ _ defaults spans ->
-              let values key = inputValues key defaults spans
-              let rateKeys = [ParamKeys.orthoGenRateKey; ParamKeys.paraGenRateKey; ParamKeys.selfSymGenRateKey]
-              // A Cartesian product contains an all-zero choice exactly when each input contains zero.
-              if rateKeys |> List.forall (fun key -> values key |> List.contains 0.) then
-                  invalidArg "rates" "At least one of OrthoGenRate, ParaGenRate, and SelfSymGenRate must be positive for every parameter combination.")
+          CombinationError = ModelGenerationSupport.combinationError modelType validateRates
           ParameterSupport = fun includeTests source constructorGuidance ->
               ModelGenerationSupport.create modelType 8
                   (fun _ -> [ParameterBinding.create ParamKeys.orthoGenRateKey 1.; ParameterBinding.create ParamKeys.paraGenRateKey 1.; ParameterBinding.create ParamKeys.selfSymGenRateKey 1.])
                   "OrthoGenRate, ParaGenRate, and SelfSymGenRate are normalized together and reused for the seed and every unfolding level. At least one rate must be positive. The channel count determines the unfolding levels: 4 channels need zero, 8 need one, 16 need two, and so on."
                   includeTests source constructorGuidance
-              |> ParameterRules.withRules rateRules
+              |> ParameterRules.withRules unfoldingRules
           SuffixStages = ModelGenerationSupport.suffixStages modelType
           Create = fun rng width prefix stages parameters ->
-              let rates = OpsGenerationProbabilities.fromWeights (required ParamKeys.orthoGenRateKey parameters)
-                              (required ParamKeys.paraGenRateKey parameters) (required ParamKeys.selfSymGenRateKey parameters)
+              let rates = unfoldingRates parameters
               let levels = Msuf4RandGen.unfoldingWidths (int width) |> List.map (fun _ -> rates)
               Msuf4RandGen.create rng width prefix stages rates levels |> SmmMsuf4RandGen }
         let modelType = simpleSorterModelType.Msuf6
@@ -191,7 +199,51 @@ module internal ModelGenerators =
           Create = fun rng width prefix stages parameters ->
               let seed = required ParamKeys.seed6WeightsKey parameters
               let probabilities = Seed6GenerationProbabilities.fromWeights seed.Ortho1 seed.Ortho2 seed.Para1 seed.Para2 seed.Para3 seed.Para4 seed.SelfReflection
-              Msuf6RandGen.create rng width prefix stages probabilities (unfolding parameters) |> SmmMsuf6RandGen } ]
+              Msuf6RandGen.create rng width prefix stages probabilities (unfolding parameters) |> SmmMsuf6RandGen }
+        let modelType = simpleSorterModelType.MsufK
+        let guidance =
+            "SeedOrthoGenRate, SeedParaGenRate and SeedSelfSymGenRate weight the MSRS seed. OrthoGenRate, ParaGenRate and SelfSymGenRate independently weight each unfolding step. Sortopia picks the smallest even seed of at least four channels. For 20 channels the seed has 10 channels and unfolds once. For 18 channels there is no unfolding."
+        { Name = "msuf_k"
+          Parameters = List.map ParamKey.describe (seedKeys @ unfoldingKeys)
+          Version = "2"
+          Description = description "MSRS seed unfolding (MSUF_K)" (" " + guidance)
+          CombinationError = ModelGenerationSupport.combinationError modelType (fun _ _ defaults spans ->
+              validateGroup seedKeys defaults spans
+              validateGroup unfoldingKeys defaults spans)
+          ParameterSupport = fun includeTests source constructorGuidance ->
+              let support =
+                  ModelGenerationSupport.create modelType 8
+                      (fun _ -> (seedKeys @ unfoldingKeys) |> List.map (fun key -> ParameterBinding.create key 1.))
+                      guidance includeTests source constructorGuidance
+                  |> ParameterRules.withRules unfoldingRules
+                  |> ParameterRules.withRules (rateRules seedKeys
+                      "MSRS seed generation weight. The three Seed generation weights are normalized together. Use finite nonnegative weights with a positive sum.")
+              { support with
+                  Preview = fun parameters ->
+                    let width =
+                        match source with
+                        | modelPrefixMode.NoPrefix -> required ParamKeys.channelCountKey parameters
+                        | modelPrefixMode.CatalogPrefix -> int (required ParamKeys.prefixLibIdKey parameters).ChannelCount
+                    support.Preview parameters @ [
+                        { Key = "SeedWidth"; Label = "MSRS seed width"; Value = parameterValue.IntegerValue (MsufK.seedWidth width)
+                          Hint = "The smallest even seed of at least four channels that doubles to the final width." }
+                        { Key = "UnfoldingSteps"; Label = "Unfolding steps"; Value = parameterValue.IntegerValue (MsufK.unfoldingWidths width).Length
+                          Hint = "Each unfolding step doubles the previous width." } ] }
+          SuffixStages = ModelGenerationSupport.suffixStages modelType
+          Create = fun rng width prefix stages parameters ->
+              let seed = OpsGenerationProbabilities.fromWeights (required ParamKeys.seedOrthoGenRateKey parameters)
+                             (required ParamKeys.seedParaGenRateKey parameters) (required ParamKeys.seedSelfSymGenRateKey parameters)
+              MsufKRandGen.create rng width prefix stages seed (unfoldingRates parameters) |> SmmMsufKRandGen } ]
+
+    // Existing sealed projects stored the seed as one StageWeights value.
+    let legacyMsufK =
+        let current = algorithms |> List.find (fun algorithm -> algorithm.Name = "msuf_k")
+        { current with
+            Version = "1"
+            Parameters = ParamKey.describe ParamKeys.stageWeightsKey :: List.map ParamKey.describe unfoldingKeys
+            Create = fun rng width prefix stages parameters ->
+                MsufKRandGen.create rng width prefix stages (required ParamKeys.stageWeightsKey parameters |> ops)
+                    (unfoldingRates parameters) |> SmmMsufKRandGen }
 
     /// A copy query has parameter descriptors, not a model selection. Ask each owner only for its keys.
     let sourceDefaults (context: parameterDefaultContext) =

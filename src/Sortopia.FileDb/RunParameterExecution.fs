@@ -128,7 +128,7 @@ module RunParameterExecution =
                 FunctionValidation.validate resultsDefinition parameters
             match value.Setup, sets.Setup with
             | Some settings, Some parameters ->
-                let definition = SetupFunctionCatalog.require settings.FunctionName
+                let definition = SetupFunctionCatalog.forSavedVersion settings.FunctionName settings.FunctionVersion
                 FunctionConfiguration.validateSetup true settings
                 for set in parameters do
                     token.ThrowIfCancellationRequested()

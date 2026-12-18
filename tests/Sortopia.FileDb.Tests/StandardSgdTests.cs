@@ -37,7 +37,12 @@ public sealed partial class PreparedExecutionTests
         Bind("OrthoRate", "4.001", parameterValueType.Floating), Bind("ParaRate", "1.15", parameterValueType.Floating),
         Bind("SelfSymRate", "1.75", parameterValueType.Floating) ];
 
-    private (WorkspaceDocument World, ProjectDocument Consumer) SgdWorkspace(bool wrongFamily = false, parameterSpanDto[]? resultsSpans = null, sgdReportingConfig? reporting = null, sgdRunConfig? sgd = null, bool msrs = false, int sourceCount = 4, int width = 8, bool carryPrefix = false)
+    private static parameterBinding[] MsufKSeedWeights => [
+        ParameterBinding.create(ParamKeys.seedOrthoRateKey, 0.5),
+        ParameterBinding.create(ParamKeys.seedParaRateKey, 0.0),
+        ParameterBinding.create(ParamKeys.seedSelfSymRateKey, 2.0)];
+
+    private (WorkspaceDocument World, ProjectDocument Consumer) SgdWorkspace(bool wrongFamily = false, parameterSpanDto[]? resultsSpans = null, sgdReportingConfig? reporting = null, sgdRunConfig? sgd = null, bool msrs = false, int sourceCount = 4, int width = 8, bool carryPrefix = false, bool msufK = false)
     {
         if (resultsSpans is not null)
             foreach (var span in resultsSpans.Where(span => span.keyName == "InitialSorterSelection"))
@@ -47,12 +52,16 @@ public sealed partial class PreparedExecutionTests
         var modelsType = sortopiaDataType.NewSorterModelSet("");
         var testsType = sortopiaDataType.NewSortableTests("");
         var sourceName = wrongFamily ? ResultsFunctionNames.prefixMssiSimpleSorterModels
+            : msufK ? ResultsFunctionNames.prefixMsufKSimpleSorterModels
             : msrs ? ResultsFunctionNames.prefixMsrsSimpleSorterModels : ResultsFunctionNames.prefixMsuf4SimpleSorterModels;
         parameterBinding[] generatorParameters = [prefixBinding, Bind("SorterCount", sourceCount.ToString()), Bind("SorterSuccessFraction", "50%", parameterValueType.SorterSuccessFraction),
             Bind("Repl", "0"), Bind("RngType", "LCG", parameterValueType.Text)];
         if (msrs && !wrongFamily) generatorParameters = [..generatorParameters,
             Bind("StageWeights", "1,1,1", parameterValueType.OpsWeights)];
-        else if (!wrongFamily) generatorParameters = [..generatorParameters,
+        if (msufK && !wrongFamily) generatorParameters = [..generatorParameters,
+            ParameterBinding.create(ParamKeys.seedOrthoGenRateKey, 2.0), ParameterBinding.create(ParamKeys.seedParaGenRateKey, 0.5),
+            ParameterBinding.create(ParamKeys.seedSelfSymGenRateKey, 1.0)];
+        if (!msrs && !wrongFamily) generatorParameters = [..generatorParameters,
             Bind("OrthoGenRate", "1", parameterValueType.Floating), Bind("ParaGenRate", "1", parameterValueType.Floating), Bind("SelfSymGenRate", "1", parameterValueType.Floating)];
         var models = Project("SorterModelSets", new projectConfiguration("Source models", new resultsConfig("Models", sourceName, ResultsFunctionCatalog.require(sourceName).Version,
                 ListModule.Singleton(new resultsDataTypeConfig(modelsType, ListModule.Singleton("PrefixLibId"))), ListModule.OfArray(generatorParameters)), null));
@@ -63,12 +72,14 @@ public sealed partial class PreparedExecutionTests
             ListModule.OfArray(new[] {
                 new setupDataTypeConfig(modelsType, models.Definition.id, ListModule.Singleton("PrefixLibId"), null),
                 new setupDataTypeConfig(testsType, tests.Definition.id, ListModule.Singleton("PrefixLibId"), null) }), ListModule.Singleton(prefixBinding));
-        var functionName = msrs ? ResultsFunctionNames.standardMsrsSimpleSgd : ResultsFunctionNames.standardMsuf4SimpleSgd;
+        var functionName = msufK ? ResultsFunctionNames.standardMsufKSimpleSgd
+            : msrs ? ResultsFunctionNames.standardMsrsSimpleSgd : ResultsFunctionNames.standardMsuf4SimpleSgd;
         var definition = ResultsFunctionCatalog.require(functionName);
         var queryKeys = (resultsSpans?.Select(span => span.keyName) ?? []).Distinct();
         if (carryPrefix) queryKeys = queryKeys.Append("PrefixLibId");
         var outputs = definition.SortopiaDataTypes.Select(type => new resultsDataTypeConfig(type, ListModule.OfSeq(queryKeys)));
         var parameters = SgdParameters.Where(value => !msrs || value.KeyName != "SeedModificationRate");
+        if (msufK) parameters = parameters.Concat(MsufKSeedWeights);
         var consumer = Project("SorterSgd", new projectConfiguration("Standard SGD", new resultsConfig("Results", functionName, definition.Version, ListModule.OfSeq(outputs), ListModule.OfSeq(parameters)), FSharpOption<setupConfig>.Some(setup)), resultsSpans);
         var inputs = RunDto.fromDomain(consumer.ResolvedRuns()[0]);
         inputs.reporting = reporting is null ? null : FSharpOption<sgdReportingConfig>.Some(reporting);

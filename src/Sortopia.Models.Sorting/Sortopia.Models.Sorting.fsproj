@@ -22,6 +22,9 @@
     <Compile Include="Simple/Uf6/Msuf6.fs" />
     <Compile Include="Simple/Uf6/Msuf6RandGen.fs" />
     <Compile Include="Simple/Uf6/Msuf6RandMutate.fs" />
+    <Compile Include="Simple/UfK/MsufK.fs" />
+    <Compile Include="Simple/UfK/MsufKRandGen.fs" />
+    <Compile Include="Simple/UfK/MsufKRandMutate.fs" />
     <Compile Include="Simple/SimpleSorterModel.fs" />
     <Compile Include="Simple/SimpleSorterModelR.fs" />
     <Compile Include="Simple/SimpleSorterModelS.fs" />

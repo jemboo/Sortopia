@@ -6,6 +6,7 @@ using Sortopia.Models.Sorting.Simple.Rs;
 using Sortopia.Models.Sorting.Simple.Si;
 using Sortopia.Models.Sorting.Simple.Uf4;
 using Sortopia.Models.Sorting.Simple.Uf6;
+using Sortopia.Models.Sorting.Simple.UfK;
 using Sortopia.Permutations;
 using Sortopia.Sorting.Networks;
 
@@ -88,7 +89,7 @@ public sealed class SimpleGenerationSettings : ViewModelBase
         var previous = method == kind ? Distributions : [];
         method = kind; width = channels;
         OpsGenerationDistribution Ops(string name) => previous.OfType<OpsGenerationDistribution>().FirstOrDefault(row => row.Name == name) ?? new(name);
-        stage = kind == "msrs" ? Ops("Stage") : null;
+        stage = kind switch { "msrs" => Ops("Stage"), "msuf_k" => Ops("MSRS seed"), _ => null };
         seed4 = kind == "msuf4" ? Ops("Seed") : null;
         seed6 = kind == "msuf6" ? previous.OfType<Seed6GenerationDistribution>().FirstOrDefault() ?? new("Seed") : null;
         IEnumerable<int> levels = kind switch {
@@ -97,6 +98,8 @@ public sealed class SimpleGenerationSettings : ViewModelBase
             _ => []
         };
         unfolding = levels.Select(from => Ops($"Unfold {from} → {2 * from}")).ToArray();
+        if (kind == "msuf_k" && MsufK.seedWidth(channels) < channels)
+            unfolding = [Ops("Unfolding")];
         var groups = new List<GenerationDistribution>();
         if (stage is not null) groups.Add(stage);
         if (seed4 is not null) groups.Add(seed4);
@@ -129,6 +132,8 @@ public sealed class SimpleGenerationSettings : ViewModelBase
             "msce" => simpleSorterModelGen.NewSmmMsceRandGen(MsceRandGen.create(rng, width, prefix, stages, ExcludeSelf)),
             "mssi" => simpleSorterModelGen.NewSmmMssiRandGen(MssiRandGen.create(rng, width, prefix, stages)),
             "msrs" => simpleSorterModelGen.NewSmmMsrsRandGen(MsrsRandGen.create(rng, width, prefix, stages, stage!.ToProbabilities())),
+            "msuf_k" => simpleSorterModelGen.NewSmmMsufKRandGen(MsufKRandGen.create(rng, width, prefix, stages,
+                stage!.ToProbabilities(), unfolding.Length == 0 ? opsGenRates.createUniform() : unfolding[0].ToProbabilities())),
             "msuf4" => simpleSorterModelGen.NewSmmMsuf4RandGen(Msuf4RandGen.create(rng, width, prefix, stages, seed4!.ToProbabilities(), UnfoldingProbabilities())),
             "msuf6" => simpleSorterModelGen.NewSmmMsuf6RandGen(Msuf6RandGen.create(rng, width, prefix, stages, seed6!.ToProbabilities(), UnfoldingProbabilities())),
             _ => throw new InvalidOperationException("Choose a simple sorter model.")

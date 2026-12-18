@@ -47,9 +47,8 @@ module RunExecution =
             // Resolve both names before generating data or calling either function.
             let config = value.ProjectConfiguration.Results
             let resultsFunction = ResultsFunctionCatalog.requireVersion value.ResultsFunctionName config.FunctionVersion
-            let setupFunction = value.SetupFunctionName |> Option.map (fun name ->
-                SetupFunctionCatalog.functions |> Map.tryFind name
-                |> Option.defaultWith (fun () -> invalidOp $"Unknown setup function '{name}'."))
+            let setupFunction = value.Setup |> Option.map (fun settings ->
+                SetupFunctionCatalog.forSavedVersion settings.FunctionName settings.FunctionVersion)
             let sets = RunParameterSets.create value
             value.Setup |> Option.iter (FunctionConfiguration.validateSetup true)
             // Validate both phases before generating or reusing any data.

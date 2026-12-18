@@ -29,8 +29,8 @@ public sealed partial class WorkspaceConfigurationViewModel
     {
         if (!PhaseVersionCurrent(setup)) return "";
         var validate = setup
-            ? SetupFunctionCatalog.functions.TryGetValue(SetupFunctionName, out var setupDefinition) ? setupDefinition.InputError : null
-            : ResultsFunctionCatalog.functions.TryGetValue(ResultsFunctionName, out var resultsDefinition) ? resultsDefinition.InputError : null;
+            ? HasSetupContract ? SetupFunctionCatalog.forSavedVersion(SetupFunctionName, SetupFunctionVersion).InputError : null
+            : HasResultsContract ? ResultsFunctionCatalog.forSavedVersion(ResultsFunctionName, ResultsFunctionVersion).InputError : null;
         if (validate is null) return "";
         try
         {
@@ -48,8 +48,8 @@ public sealed partial class WorkspaceConfigurationViewModel
     private functionParameterSupport? ParameterSupport(bool setup)
     {
         var support = setup
-            ? SetupFunctionCatalog.functions.TryGetValue(SetupFunctionName, out var setupDefinition) ? setupDefinition.ParameterSupport : null
-            : ResultsFunctionCatalog.functions.TryGetValue(ResultsFunctionName, out var resultsDefinition) ? resultsDefinition.ParameterSupport : null;
+            ? HasSetupContract ? SetupFunctionCatalog.forSavedVersion(SetupFunctionName, SetupFunctionVersion).ParameterSupport : null
+            : HasResultsContract ? ResultsFunctionCatalog.forSavedVersion(ResultsFunctionName, ResultsFunctionVersion).ParameterSupport : null;
         if (support is null || ReferenceEquals(support.IsActive, FunctionParameterSupport.empty.IsActive)) return support;
         // Incomplete editor text must remain repairable. Valid inputs determine
         // activity; parsing and field feedback still report invalid typed values.

@@ -9,6 +9,32 @@ namespace Sortopia.WPF.Tests;
 public sealed class MutationContractTests
 {
     [Theory]
+    [InlineData(18, 0)]
+    [InlineData(20, 1)]
+    [InlineData(24, 2)]
+    public void MsufK_editors_use_the_derived_depth_and_separate_seed_and_unfolding_rates(int width, int depth)
+    {
+        var generation = new SimpleGenerationSettings();
+        generation.Configure("msuf_k", width);
+        Assert.Equal(depth == 0 ? 1 : 2, generation.Distributions.Count);
+        var parent = SimpleSorterModelGen.makeSorterModelFromId(Guid.Empty, generation.CreateGenerator(8));
+        Assert.Equal(depth, Assert.IsType<simpleSorterModel.MsufK>(parent).Item.P);
+        var settings = new SorterMutationSettings();
+        settings.SelectMethod("msuf_k", width);
+        settings.OverallRate.Value = 0.17;
+        if (depth > 0) settings.Parameters.Single(p => p.Name == "Unfolding rate").Value = 0.32;
+        var table = Assert.Single(settings.ParameterTables).Parameters;
+        Assert.Equal(depth == 0 ? 1 : 2, table.RowHeaders.Count);
+        Assert.Equal(3, table.Columns);
+        for (var i = 0; i < table.Cells.Count; i++) table.Cells[i].Value = i / 10.0;
+        var mutator = Assert.IsType<simpleSorterModelMutator.SmmMsufKRandMutate>(settings.Create(parent)).Item;
+        Assert.Equal(0.17, mutator.SeedModificationRate);
+        Assert.Equal(depth == 0 ? 0 : 0.32, mutator.ModificationRate);
+        Assert.Equal((0.0, 0.1, 0.2), (mutator.SeedOrthoRate, mutator.SeedParaRate, mutator.SeedSelfSymRate));
+        if (depth > 0) Assert.Equal((0.3, 0.4, 0.5), (mutator.OrthoRate, mutator.ParaRate, mutator.SelfSymRate));
+    }
+
+    [Theory]
     [InlineData("msuf4", 4, "V1")]
     [InlineData("msuf4", 8, "V2")]
     [InlineData("msuf4", 16, "V1")]

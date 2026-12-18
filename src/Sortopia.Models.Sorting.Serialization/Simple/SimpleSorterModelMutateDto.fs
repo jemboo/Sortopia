@@ -6,6 +6,7 @@ open Sortopia.Models.Sorting.Serialization.Simple.Rs
 open Sortopia.Models.Sorting.Serialization.Simple.Si
 open Sortopia.Models.Sorting.Serialization.Simple.Uf4
 open Sortopia.Models.Sorting.Serialization.Simple.Uf6
+open Sortopia.Models.Sorting.Serialization.Simple.UfK
 open Sortopia.Models.Sorting.Simple
 
 type simpleSorterModelMutateDto =
@@ -14,6 +15,7 @@ type simpleSorterModelMutateDto =
     | MsrsRandMutate of msrsRandMutateDto
     | Msuf4RandMutate of msuf4RandMutateDto
     | Msuf6RandMutate of msuf6RandMutateDto
+    | MsufKRandMutate of msufKRandMutateDto
 
 module SimpleSorterModelMutateDto =
 
@@ -29,6 +31,8 @@ module SimpleSorterModelMutateDto =
             Msuf4RandMutate (Msuf4RandMutateDto.fromDomain msuf4RandMutate)
         | simpleSorterModelMutator.SmmMsuf6RandMutate msuf6RandMutate ->
             Msuf6RandMutate (Msuf6RandMutateDto.fromDomain msuf6RandMutate)
+        | simpleSorterModelMutator.SmmMsufKRandMutate msufKRandMutate ->
+            MsufKRandMutate (MsufKRandMutateDto.fromDomain msufKRandMutate)
 
     let toDomain (dto: simpleSorterModelMutateDto) : simpleSorterModelMutator =
         try
@@ -43,5 +47,7 @@ module SimpleSorterModelMutateDto =
                 simpleSorterModelMutator.SmmMsuf4RandMutate (Msuf4RandMutateDto.toDomain msuf4RandGenDto)
             | Msuf6RandMutate msuf6RandGenDto ->
                 simpleSorterModelMutator.SmmMsuf6RandMutate (Msuf6RandMutateDto.toDomain msuf6RandGenDto)
+            | MsufKRandMutate msufKRandGenDto ->
+                simpleSorterModelMutator.SmmMsufKRandMutate (MsufKRandMutateDto.toDomain msufKRandGenDto)
         with
         | ex -> failwith $"Failed to convert sorterModelMutatorDto: {ex.Message}"

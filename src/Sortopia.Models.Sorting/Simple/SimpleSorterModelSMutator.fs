@@ -38,6 +38,7 @@ type simpleSorterModelSMutator =
         | SmmMsrsRandMutate m -> m.RngFactory
         | SmmMsuf4RandMutate m -> m.RngFactory
         | SmmMsuf6RandMutate m -> m.RngFactory
+        | SmmMsufKRandMutate m -> m.RngFactory
 
     member this.MakeSorterModelId (parent: simpleSorterModelS) index modd =
         CommonMutator.makeSorterModelId (SimpleSorterModelS.getId parent) this.Id index modd

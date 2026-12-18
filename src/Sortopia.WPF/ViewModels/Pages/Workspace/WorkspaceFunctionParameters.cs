@@ -39,6 +39,21 @@ public sealed record WorkspaceFunctionParameter(string Name, string Value, strin
 
 public sealed partial class WorkspaceConfigurationViewModel
 {
+    private int ParameterEditorOrder(bool setup, string key)
+    {
+        if (!setup && key == "ToroidalMode" && HasToroidalModeControls) return -1;
+        if (!(setup ? SetupFunctionName : ResultsFunctionName).Contains(".msuf_k.", StringComparison.Ordinal)) return 0;
+        // Keep each independently normalized triple together in defaults and sweeps.
+        return key switch
+        {
+            "SeedModificationRate" => 1,
+            "SeedOrthoRate" or "SeedParaRate" or "SeedSelfSymRate" or "SeedOrthoGenRate" or "SeedParaGenRate" or "SeedSelfSymGenRate" => 2,
+            "ModificationRate" => 3,
+            "OrthoRate" or "ParaRate" or "SelfSymRate" or "OrthoGenRate" or "ParaGenRate" or "SelfSymGenRate" => 4,
+            _ => 0
+        };
+    }
+
     public WorkspaceFunctionParameter[] ResultsFunctionParameters => FunctionParameters(false);
     public WorkspaceFunctionParameter[] SetupFunctionParameters => FunctionParameters(true);
     public WorkspaceFunctionParameter[] SetupFunctionInputs

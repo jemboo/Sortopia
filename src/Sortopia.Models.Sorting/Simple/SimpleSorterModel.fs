@@ -12,6 +12,7 @@ open Sortopia.Models.Sorting.Simple.Rs
 open Sortopia.Models.Sorting.Simple.Si
 open Sortopia.Models.Sorting.Simple.Uf4
 open Sortopia.Models.Sorting.Simple.Uf6
+open Sortopia.Models.Sorting.Simple.UfK
 
 
 type simpleSorterModel =
@@ -20,6 +21,7 @@ type simpleSorterModel =
      | Msrs of msrs
      | Msuf4 of msuf4
      | Msuf6 of msuf6
+     | MsufK of msuf_k
 
 
 module SimpleSorterModel =
@@ -32,6 +34,7 @@ module SimpleSorterModel =
         | Msrs model -> model.Perm_Rss.Length
         | Msuf4 model -> model.TwoOrbitUnfolder4s.Length
         | Msuf6 model -> model.TwoOrbitUnfolder6s.Length
+        | MsufK model -> int model.StageLength
 
     let getPrefix (model: simpleSorterModel) : ce array =
         match model with
@@ -40,6 +43,7 @@ module SimpleSorterModel =
         | Msrs model -> model.Prefix
         | Msuf4 model -> model.Prefix
         | Msuf6 model -> model.Prefix
+        | MsufK model -> model.Prefix
 
     let getId (model: simpleSorterModel) : Guid<sorterModelId> =
         match model with
@@ -48,6 +52,7 @@ module SimpleSorterModel =
         | Msrs msrs -> msrs.Id
         | Msuf4 msuf4 -> msuf4.Id
         | Msuf6 msuf6 -> msuf6.Id
+        | MsufK msufK -> msufK.Id
 
     let makeSorter (maxCeLength: int<ceLength> option) (model: simpleSorterModel)  : sorter =
         match model with
@@ -56,6 +61,7 @@ module SimpleSorterModel =
         | Msrs msrs -> msrs.MakeSorter(maxCeLength)
         | Msuf4 msuf4 -> msuf4.MakeSorter(maxCeLength)
         | Msuf6 msuf6 -> msuf6.MakeSorter(maxCeLength)
+        | MsufK msufK -> msufK.MakeSorter(maxCeLength)
 
     let getChannelCount (model: simpleSorterModel) : int<channelCount> =
         match model with
@@ -64,6 +70,7 @@ module SimpleSorterModel =
         | Msrs msrs -> msrs.ChannelCount
         | Msuf4 msuf4 -> msuf4.ChannelCount
         | Msuf6 msuf6 -> msuf6.ChannelCount
+        | MsufK msufK -> msufK.ChannelCount
 
     /// Explicitly replace a fixed prefix, retaining the suffix and deriving a new model identity.
     /// Mutators never call this: their offspring inherit the original prefix unchanged.
@@ -83,6 +90,7 @@ module SimpleSorterModel =
         | Msrs m -> msrs.create id width prefix m.Perm_Rss |> Msrs
         | Msuf4 m -> msuf4.create id width prefix m.TwoOrbitUnfolder4s |> Msuf4
         | Msuf6 m -> msuf6.create id width prefix m.TwoOrbitUnfolder6s |> Msuf6
+        | MsufK m -> msuf_k.create id width prefix m.Stages |> MsufK
 
     let getCeLength (model: simpleSorterModel) : int<ceLength> =
         match model with
@@ -91,6 +99,7 @@ module SimpleSorterModel =
         | Msrs msrs -> msrs.CeLength
         | Msuf4 msuf4 -> msuf4.CeLength
         | Msuf6 msuf6 -> msuf6.CeLength
+        | MsufK msufK -> msufK.CeLength
 
     let getStageLength (model: simpleSorterModel) : int<stageLength> =
         match model with
@@ -99,3 +108,4 @@ module SimpleSorterModel =
         | Msrs msrs -> msrs.StageLength
         | Msuf4 msuf4 -> msuf4.StageLength
         | Msuf6 msuf6 -> msuf6.StageLength
+        | MsufK msufK -> msufK.StageLength

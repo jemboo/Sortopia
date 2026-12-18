@@ -51,7 +51,7 @@ module SimpleSorterStageLengths =
 
     let private width (cc, _, _, _) = cc
     let private reference table percent (cc: int<channelCount>) smt =
-        table |> Map.find smt |> List.tryFind (fun row -> width row = int cc)
+        table |> Map.tryFind smt |> Option.defaultValue [] |> List.tryFind (fun row -> width row = int cc)
         |> Option.map (fun row -> quantile percent row * 1<stageLength>)
 
     /// Reference rows only; historical observations have not been recalibrated for current RNGs.
@@ -71,7 +71,8 @@ module SimpleSorterStageLengths =
     // Linear interpolation within the references. Above them, extend the last log-log slope:
     // unfolding costs grow faster than linearly, so a constant last-segment slope understates them.
     let private curve table percent cc smt =
-        let rows = Map.find smt table
+        // MSUF_K has no measured rows yet. Use the full-width MSRS curve as a planning estimate.
+        let rows = Map.find (if smt = MsufK then Msrs else smt) table
         let points = rows |> List.map (fun row -> width row, quantile percent row)
         match points |> List.tryFind (fun (w, _) -> w = int cc) with
         | Some (_, stages) -> stages * 1<stageLength>, false, "reference"
@@ -92,7 +93,7 @@ module SimpleSorterStageLengths =
     let private fullEstimate percent cc smt =
         let baseStages, estimated, basis = curve fullSort percent cc smt
         let mergeFloor =
-            if int cc >= width (List.head halfMerge[smt]) then
+            if int cc >= width (List.head halfMerge[if smt = MsufK then Msrs else smt]) then
                 let stages, _, _ = curve halfMerge percent cc smt
                 stages
             else 1<stageLength>
@@ -123,6 +124,7 @@ module SimpleSorterStageLengths =
         let stages, source =
             match smt with
             | Msrs -> roundUp (float suffix * 1.5), source + "; provisional MSRS 1.5x suffix adjustment"
+            | MsufK -> roundUp (float suffix * 1.5), "provisional MSUF_K estimate from MSRS"
             | Msuf4 -> roundUp (float suffix * 5.0), source + "; provisional MSUF4 5x suffix adjustment"
             | _ -> suffix, source
         { Stages = stages
@@ -150,6 +152,7 @@ module SimpleSorterStageLengths =
     let recommendHalfMerge99 (smt: simpleSorterModelType) (cc: int<channelCount>) =
         validate cc 0<stageLength>
         let stages, estimated, basis = curve halfMerge 99 cc smt
-        { Stages = stages; IsEstimate = estimated
+        { Stages = stages; IsEstimate = estimated || smt = MsufK
           IsSupported = SimpleSorterModelType.supportsChannelCount (int cc) smt
-          Source = if estimated then basis + " half-merge" else "GeneSort legacy half-merge reference" }
+          Source = if smt = MsufK then "provisional MSUF_K estimate from MSRS half-merge"
+                   elif estimated then basis + " half-merge" else "GeneSort legacy half-merge reference" }

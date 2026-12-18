@@ -81,7 +81,7 @@ public sealed class SgdEvolutionPageViewModel : SgdResultsViewModel
         SyncPrefix();
         SetProperty(ref generation, 0, nameof(Generation));
         Mutation.SelectMethod(parent.Model.IsMsce ? "msce" : parent.Model.IsMssi ? "mssi" :
-            parent.Model.IsMsrs ? "msrs" : parent.Model.IsMsuf4 ? "msuf4" : "msuf6", parent.RawNetwork.Width);
+            parent.Model.IsMsrs ? "msrs" : parent.Model.IsMsuf4 ? "msuf4" : parent.Model.IsMsufK ? "msuf_k" : "msuf6", parent.RawNetwork.Width);
         UpdateBestKnownNetworks(parent.Network.Width);
         var entry = HistoryEntry(parent, 0, FirstGroup);
         NetworkHistory.Add(entry);

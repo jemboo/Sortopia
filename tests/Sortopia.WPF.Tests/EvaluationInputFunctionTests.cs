@@ -43,7 +43,7 @@ public sealed class EvaluationInputFunctionTests
     };
     public static IEnumerable<object[]> Choices =>
         from prefix in new[] { "setup", "results" }
-        from model in new[] { "msce", "mssi", "msrs", "msuf4", "msuf6" }
+        from model in new[] { "msce", "mssi", "msrs", "msuf4", "msuf6", "msuf_k" }
         from family in new[] { "Simple", "SimpleR", "SimpleS" }
         select new object[] { prefix, model, family };
 
@@ -64,8 +64,10 @@ public sealed class EvaluationInputFunctionTests
         Assert.DoesNotContain(required, key => key.Name == "SimpleSorterModelType");
         Assert.Equal(model == "msce", required.Any(key => key.Name == "ExcludeSelfCe"));
         Assert.Equal(model == "msrs", required.Any(key => key.Name == "StageWeights"));
+        foreach (var rate in new[] { "SeedOrthoGenRate", "SeedParaGenRate", "SeedSelfSymGenRate" })
+            Assert.Equal(model == "msuf_k", required.Any(key => key.Name == rate));
         Assert.DoesNotContain(required, key => key.Name == "Seed4Weights");
-        foreach (var rate in new[] { "OrthoGenRate", "ParaGenRate", "SelfSymGenRate" }) Assert.Equal(model == "msuf4", required.Any(key => key.Name == rate));
+        foreach (var rate in new[] { "OrthoGenRate", "ParaGenRate", "SelfSymGenRate" }) Assert.Equal(model is "msuf4" or "msuf_k", required.Any(key => key.Name == rate));
         Assert.Equal(model == "msuf6", required.Any(key => key.Name == "Seed6Weights"));
         Assert.Equal(model == "msuf6", required.Any(key => key.Name == "UnfoldingWeights"));
         var testsType = sortopiaDataType.NewSortableTests(""); var modelsType = sortopiaDataType.NewSorterModelSet("");
@@ -87,7 +89,7 @@ public sealed class EvaluationInputFunctionTests
             Assert.Empty(SorterModel.getPrefix(value));
             Assert.True(family switch { "Simple" => value.IsSimple, "SimpleR" => value.IsSimpleR, _ => value.IsSimpleS });
             var simple = Simple(value);
-            Assert.True(model switch { "msce" => simple.IsMsce, "mssi" => simple.IsMssi, "msrs" => simple.IsMsrs, "msuf4" => simple.IsMsuf4, _ => simple.IsMsuf6 });
+            Assert.True(model switch { "msce" => simple.IsMsce, "mssi" => simple.IsMssi, "msrs" => simple.IsMsrs, "msuf4" => simple.IsMsuf4, "msuf_k" => simple.IsMsufK, _ => simple.IsMsuf6 });
         });
         var repeated = Assert.Single(CatalogTestHost.Invoke(setup, name, parameters).OfType<sortopiaStorageData.SorterModelSet>()).Item;
         Assert.Equal(models.SorterModels.Select(SorterModel.getId), repeated.SorterModels.Select(SorterModel.getId));

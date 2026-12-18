@@ -70,6 +70,7 @@ let ``UF4 and reflection symmetric generation honor zero weight exclusions`` () 
 [<InlineData("Msrs", 8)>]
 [<InlineData("Msuf4", 16)>]
 [<InlineData("Msuf6", 24)>]
+[<InlineData("MsufK", 20)>]
 let ``uniform adapter retains concrete generator identities and seeded output`` name (width: int) =
     let kind = SimpleSorterModelType.fromString name
     let channels = UMX.tag<channelCount> width
@@ -81,6 +82,7 @@ let ``uniform adapter retains concrete generator identities and seeded output`` 
             | simpleSorterModelType.Msrs -> msrsRandGen.create rng channels prefix (opsGenRates.createUniform()) 5<stageLength> |> SmmMsrsRandGen
             | simpleSorterModelType.Msuf4 -> msuf4RandGen.create rng channels prefix 5<stageLength> (Uf4GenRates.makeUniform width) |> SmmMsuf4RandGen
             | simpleSorterModelType.Msuf6 -> msuf6RandGen.create rng channels prefix 5<stageLength> (Uf6GenRates.makeUniform width) |> SmmMsuf6RandGen
+            | simpleSorterModelType.MsufK -> UfK.MsufKRandGen.createUniform rng channels prefix 5<stageLength> |> SmmMsufKRandGen
         let current = SimpleSorterModelGen.makeUniform rng channels prefix 5<stageLength> kind (UMX.tag true)
         Assert.Equal(SimpleSorterModelGen.getId previous, SimpleSorterModelGen.getId current)
         let draw gen = SimpleSorterModelGen.makeSorterModelFromId id gen |> SimpleSorterModel.makeSorter None

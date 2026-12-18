@@ -21,6 +21,7 @@
     <Compile Include="Serialization/SorterModelDtoTests.fs" />
     <Compile Include="MigrationTests.fs" />
     <Compile Include="Sorting/PrefixTests.fs" />
+    <Compile Include="Sorting/MsufKTests.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Sortopia.Models.Sorting.Serialization/Sortopia.Models.Sorting.Serialization.fsproj" />

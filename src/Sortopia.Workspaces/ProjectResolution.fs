@@ -79,11 +79,19 @@ module ProjectResolution =
             else
                 FunctionConfiguration.validateProjectResults value
                 FunctionConfiguration.resultsSpanKeys value.Results
-        validateParameters (resultsRequirements value.Results.FunctionName) value.Results.ParameterDefaults resultKeys
+        let required =
+            if UMX.untag value.Results.FunctionName = "" then None
+            else Some (ResultsFunctionCatalog.forSavedVersion value.Results.FunctionName value.Results.FunctionVersion).RequiredParameters
+        validateParameters required value.Results.ParameterDefaults resultKeys
         ParameterBinding.validateUnique value.Results.ParameterDefaults
         value.Setup |> Option.iter (fun setup ->
             if UMX.untag setup.FunctionName <> "" then FunctionConfiguration.validateSetup false setup
-            validateParameters (setupRequirements setup.FunctionName) setup.ParameterDefaults (setup.Outputs |> List.collect _.QueryParameterKeys)
+            let required =
+                if UMX.untag setup.FunctionName = "" then None
+                else
+                    let definition = SetupFunctionCatalog.forSavedVersion setup.FunctionName setup.FunctionVersion
+                    if definition.ParametersFromSources then None else Some definition.RequiredParameters
+            validateParameters required setup.ParameterDefaults (setup.Outputs |> List.collect _.QueryParameterKeys)
             ParameterBinding.validateUnique setup.ParameterDefaults)
     let resolve (parent: projectConfiguration) (local: projectLocalSettings) : projectConfiguration =
         validate local

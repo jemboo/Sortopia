@@ -36,6 +36,10 @@ module internal SgdParameterContract =
         ParamKey.describe ParamKeys.paraRateKey
         ParamKey.describe ParamKeys.selfSymRateKey ]
 
+    let private seedWeights = [ParamKeys.seedOrthoRateKey; ParamKeys.seedParaRateKey; ParamKeys.seedSelfSymRateKey]
+    let private actionWeights = [ParamKeys.orthoRateKey; ParamKeys.paraRateKey; ParamKeys.selfSymRateKey]
+    let msufKParameters = requiredParameters @ List.map ParamKey.describe seedWeights
+
     // MSRS mutates reflection stages directly; it has no unfolding seed.
     let msrsParameters =
         requiredParameters |> List.filter (fun key -> key.Name <> (ParamKey.describe ParamKeys.seedModificationRateKey).Name)
@@ -50,8 +54,7 @@ module internal SgdParameterContract =
                     for size in ints ParamKeys.sorterCountPerPoolKey do
                         if int64 count > int64 pools * int64 size then
                             invalidArg "InitialSorterModelCount" "Cannot exceed SorterPoolCount * SorterCountPerPool for any parameter combination."
-            let weights = [ParamKeys.orthoRateKey; ParamKeys.paraRateKey; ParamKeys.selfSymRateKey] |> List.map floats
-            if weights |> List.forall (List.contains 0.0) then invalidArg "rates" "At least one mutation weight must be positive."
+            if actionWeights |> List.forall (floats >> List.contains 0.) then invalidArg "rates" "At least one mutation weight must be positive."
             ""
         with error -> error.Message
 
@@ -111,7 +114,7 @@ module internal SgdParameterContract =
         ParameterRules.create ParamKeys.initialSorterSelectionKey []
             "Random uses its own RNG and seed. Best uses its own scoring measure and duplicate policy. These settings affect initial selection only."
             (fun value -> InitialSorterSelection.validate value; true)
-        for key in [ParamKeys.orthoRateKey; ParamKeys.paraRateKey; ParamKeys.selfSymRateKey] do
+        for key in actionWeights do
             ParameterRules.create key []
                 "Finite nonnegative relative mutation weight. OrthoRate, ParaRate, and SelfSymRate are normalized together to choose the destination mode; at least one must be positive. SeedModificationRate and ModificationRate control the attempt probability. Selecting the current mode leaves it unchanged."
                 (fun value -> Double.IsFinite value && value >= 0.)
@@ -121,6 +124,29 @@ module internal SgdParameterContract =
         { ParameterDefaults.support with
             Defaults = defaults; EditorRules = ParameterRules.combine [ParameterRules.common; editorRules]
             CombinationError = combinationError }
+
+    let msufKSupport =
+        let seedDefaults _ = seedWeights |> List.map (fun key -> ParameterBinding.create key 1.)
+        let validate defaults spans =
+            if seedWeights |> List.forall (fun key -> inputValues key defaults spans |> List.contains 0.) then
+                "At least one MSRS seed mutation weight must be positive for every parameter combination."
+            else combinationError defaults spans
+        { support with Defaults = ParameterDefaults.combine [defaults; seedDefaults]; CombinationError = validate }
+        |> ParameterRules.withRules (Map.ofList [
+            for level, keys in ["MSRS seed", seedWeights; "unfolding", actionWeights] do
+                for key in keys do
+                    ParameterRules.create key []
+                        $"Relative {level} mutation weight. Only the three {level} weights are normalized together. Supply finite nonnegative weights with a positive sum."
+                        (fun n -> Double.IsFinite n && n >= 0.)
+            ParameterRules.create ParamKeys.mutatorVariantKey ["V1"; "V2"]
+                "V1 uses ModificationRate for each unfolding step. V2 interpolates from the seed rate for multiple steps."
+                (fun value -> value = "V1" || value = "V2")
+            ParameterRules.create ParamKeys.seedModificationRateKey []
+                "Probability of attempting an MSRS mutation on each seed. SeedOrthoRate, SeedParaRate and SeedSelfSymRate choose the action."
+                (fun value -> Double.IsFinite value && value >= 0. && value <= 1.)
+            ParameterRules.create ParamKeys.modificationRateKey []
+                "Probability of attempting a change to each unfolding decision. OrthoRate, ParaRate and SelfSymRate choose its destination. Ignored when no unfolding is needed."
+                (fun value -> Double.IsFinite value && value >= 0. && value <= 1.) ])
 
     let msrsSupport =
         let rules = Map.ofList [

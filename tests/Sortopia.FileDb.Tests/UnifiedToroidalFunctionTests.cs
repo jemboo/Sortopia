@@ -12,6 +12,13 @@ namespace Sortopia.FileDb.Tests;
 public sealed partial class PreparedExecutionTests
 {
     [Theory]
+    [InlineData("Standard")]
+    [InlineData("Scan")]
+    [InlineData("Diffuse")]
+    public void MsufK_resumes_and_replays_lineage_with_a_six_channel_seed(string mode)
+        => CheckToroidalBranch(false, mode == "Scan", mode == "Diffuse", unified: true, msufK: true);
+
+    [Theory]
     [InlineData(false, "Standard")]
     [InlineData(false, "Scan")]
     [InlineData(false, "Diffuse")]

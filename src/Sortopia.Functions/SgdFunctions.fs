@@ -13,7 +13,7 @@ open Sortopia.Evaluation.Sgd
 open FunctionParameters
 
 module SgdFunctions =
-    type private modelFamily = Msuf4 | Msrs
+    type private modelFamily = Msuf4 | Msrs | MsufK
     type private populationSource = ModelSource | SelectedPoolSource | ToroidalPoolSource | ToroidalScanSource | ToroidalDiffuseSource | UnifiedToroidalSource
 
     let private resolveSource source parameters =
@@ -27,7 +27,7 @@ module SgdFunctions =
 
     let private usesLattice = function ToroidalPoolSource | ToroidalScanSource | ToroidalDiffuseSource -> true | _ -> false
 
-    let private familyName = function Msuf4 -> "MSUF4" | Msrs -> "MSRS"
+    let private familyName = function Msuf4 -> "MSUF4" | Msrs -> "MSRS" | MsufK -> "MSUF_K"
 
     let private distinctDescription =
         " Lifespan sets the maximum number of generations each member can participate in. Zero means unlimited. Members breed on their last turn and then leave before survivor selection. Migration preserves age." +
@@ -38,6 +38,7 @@ module SgdFunctions =
     let private accepts family = function
         | sorterModel.Simple (simpleSorterModel.Msuf4 _) -> family = Msuf4
         | sorterModel.Simple (simpleSorterModel.Msrs _) -> family = Msrs
+        | sorterModel.Simple (simpleSorterModel.MsufK _) -> family = MsufK
         | _ -> false
 
     let private modelsType = sortopiaDataType.SorterModelSet ""
@@ -133,6 +134,7 @@ module SgdFunctions =
                         let actual =
                             match memberValue.Model with
                             | sorterModel.Simple (simpleSorterModel.Msrs _) -> "a Simple MSRS model"
+                            | sorterModel.Simple (simpleSorterModel.MsufK _) -> "a Simple MSUF_K model"
                             | sorterModel.Simple (simpleSorterModel.Msuf4 _) -> "a Simple MSUF4 model"
                             | _ -> "an unsupported model"
                         invalidArg "source" $"Pool-seeded {familyName family} SGD requires Simple {familyName family} models. The selected SorterPoolSet contains {actual}. Check the SorterPoolSet source project in setup."
@@ -183,6 +185,17 @@ module SgdFunctions =
             SimpleSorterModelMutator.getMsuf4ModelMutator channels rng (UMX.tag true)
                 (required ParamKeys.seedModificationRateKey parameters |> UMX.tag)
                 modification ortho para selfSym variant
+        | MsufK ->
+            // Snapshots made with the original contract shared the unfolding weights.
+            let seedOrtho, seedPara, seedSelfSym =
+                match parameters.TryFind ParamKeys.seedOrthoRateKey, parameters.TryFind ParamKeys.seedParaRateKey,
+                      parameters.TryFind ParamKeys.seedSelfSymRateKey with
+                | None, None, None -> ortho, para, selfSym
+                | Some o, Some p, Some s -> UMX.tag o, UMX.tag p, UMX.tag s
+                | _ -> invalidArg "parameters" "Supply all three MSRS seed mutation weights."
+            SimpleSorterModelMutator.getMsufKModelMutator rng
+                (required ParamKeys.seedModificationRateKey parameters |> UMX.tag)
+                modification seedOrtho seedPara seedSelfSym ortho para selfSym variant
         | Msrs ->
             SimpleSorterModelMutator.getMsrsModelMutator rng (UMX.tag true)
                 modification ortho para selfSym variant
@@ -232,7 +245,8 @@ module SgdFunctions =
             match model with
             | sorterModel.Simple (simpleSorterModel.Msuf4 _) -> Msuf4
             | sorterModel.Simple (simpleSorterModel.Msrs _) -> Msrs
-            | _ -> invalidArg "snapshot" "Snapshot inspection supports Standard MSUF4 and MSRS runs."
+            | sorterModel.Simple (simpleSorterModel.MsufK _) -> MsufK
+            | _ -> invalidArg "snapshot" "Snapshot inspection requires Simple MSUF4, MSRS or MSUF_K models."
         createMutator family (SorterModel.getChannelCount model) parameters
 
     let private execute family sourceMode (host: runHost) =
@@ -272,9 +286,9 @@ module SgdFunctions =
     let standardMsrsSimple =
         definition Msrs "11" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
 
-    let private poolDefinition family parameters support =
+    let private poolDefinition family version parameters support =
         let parameters = SgdParameterContract.poolParameters parameters
-        FunctionDefinition.results "2" parameters
+        FunctionDefinition.results version parameters
             [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
             (SgdParameterContract.poolSupport support) (execute family SelectedPoolSource)
         |> fun definition -> { definition with Prepare = prepare family SelectedPoolSource; SupportsEvolutionReporting = true }
@@ -285,8 +299,8 @@ module SgdFunctions =
             "The frozen setup dependency identifies the source snapshot; pool and starting member IDs identify their source counterparts. " +
             "Snapshots, summaries, temporary checkpoints and extensions use this run's own generation count." + distinctDescription)
 
-    let fromPoolsMsuf4Simple = poolDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
-    let fromPoolsMsrsSimple = poolDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
+    let fromPoolsMsuf4Simple = poolDefinition Msuf4 "2" SgdParameterContract.requiredParameters SgdParameterContract.support
+    let fromPoolsMsrsSimple = poolDefinition Msrs "2" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
 
     let private migrationDefinition family parameters support =
         let parameters = SgdParameterContract.migrationParameters parameters
@@ -338,9 +352,9 @@ module SgdFunctions =
     let toroidalDiffuseMsuf4Simple = diffuseDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
     let toroidalDiffuseMsrsSimple = diffuseDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
 
-    let private toroidalDefinition family parameters support =
+    let private toroidalDefinition family version parameters support =
         let parameters = SgdParameterContract.toroidalParameters parameters
-        FunctionDefinition.results "2" parameters
+        FunctionDefinition.results version parameters
             [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
             (SgdParameterContract.toroidalSupport support) (execute family UnifiedToroidalSource)
         |> fun definition -> { definition with Prepare = prepare family UnifiedToroidalSource; SupportsEvolutionReporting = true }
@@ -350,5 +364,13 @@ module SgdFunctions =
             "RngType is shared with mutation. Each sweep value contains a complete mode and its case settings. " +
             "Checkpoints and extensions retain that complete mode configuration and direction phase. Changing it creates a separate run." + distinctDescription)
 
-    let toroidalMsuf4Simple = toroidalDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
-    let toroidalMsrsSimple = toroidalDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
+    let toroidalMsuf4Simple = toroidalDefinition Msuf4 "2" SgdParameterContract.requiredParameters SgdParameterContract.support
+    let toroidalMsrsSimple = toroidalDefinition Msrs "2" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
+
+    let standardMsufKSimple = definition MsufK "2" SgdParameterContract.msufKParameters SgdParameterContract.msufKSupport
+    let fromPoolsMsufKSimple = poolDefinition MsufK "3" SgdParameterContract.msufKParameters SgdParameterContract.msufKSupport
+    let toroidalMsufKSimple = toroidalDefinition MsufK "3" SgdParameterContract.msufKParameters SgdParameterContract.msufKSupport
+
+    let legacyStandardMsufK = definition MsufK "1" SgdParameterContract.requiredParameters SgdParameterContract.msufKSupport
+    let legacyFromPoolsMsufK = poolDefinition MsufK "2" SgdParameterContract.requiredParameters SgdParameterContract.msufKSupport
+    let legacyToroidalMsufK = toroidalDefinition MsufK "2" SgdParameterContract.requiredParameters SgdParameterContract.msufKSupport

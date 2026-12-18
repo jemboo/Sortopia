@@ -17,6 +17,24 @@ public sealed class ConfigurationCleanupTests : IDisposable
     private readonly DirectoryInfo temporary = Directory.CreateTempSubdirectory("Sortopia-contract-cleanup-");
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    [Fact]
+    public void MsufK_branch_from_shared_weights_populates_both_triples_and_preserves_the_original_invocation()
+    {
+        var name = ResultsFunctionNames.toroidalMsufKSimpleSgd;
+        var old = ResultsFunctionCatalog.requireVersion(name, "2");
+        var bindings = old.ParameterSupport.Defaults.Invoke(new([], [], old.RequiredParameters));
+        var original = parameterSet.fromBindings(bindings).WithBinding(ParameterBinding.create(ParamKeys.paraRateKey, 0.1));
+        var invocation = new runParameters(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            new resultsConfig("Results", name, old.Version, [], []), original, [], 1, null, null, null, null, null);
+        var defaults = WorkspaceSnapshotDefaults.FromInvocation(invocation, name).ToDictionary(b => b.keyName, b => b.value);
+        foreach (var key in new[] { "OrthoRate", "ParaRate", "SelfSymRate" })
+        {
+            Assert.Equal(original.ParamMap[key].FormattedValue, defaults[key]);
+            Assert.Equal(defaults[key], defaults["Seed" + key]);
+            Assert.False(original.ParamMap.ContainsKey("Seed" + key));
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

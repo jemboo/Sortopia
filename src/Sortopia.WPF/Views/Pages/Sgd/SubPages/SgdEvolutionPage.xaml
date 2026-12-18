@@ -61,7 +61,7 @@
                                         <TextBlock Text="Evolution speed" TextWrapping="Wrap" />
                                     </Label>
                                     <Label Grid.Column="2" Target="{Binding ElementName=ModificationRateSlider}" Style="{StaticResource FieldLabel}">
-                                        <TextBlock Text="Overall modification rate" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Mutation.OverallRate.Name}" TextWrapping="Wrap" />
                                     </Label>
                                     <Grid Grid.Row="1">
                                         <Grid.ColumnDefinitions>
@@ -76,10 +76,15 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="44" />
                                         </Grid.ColumnDefinitions>
-                                        <Slider x:Name="ModificationRateSlider" Minimum="-3" Maximum="0" SmallChange="0.01" LargeChange="0.1" Value="{Binding Mutation.OverallRate.LogValue, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="Overall modification rate" ToolTip="Logarithmic scale from 0.001 to 1." />
+                                        <Slider x:Name="ModificationRateSlider" Minimum="-3" Maximum="0" SmallChange="0.01" LargeChange="0.1" Value="{Binding Mutation.OverallRate.LogValue, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Mutation.OverallRate.Name}" ToolTip="Logarithmic scale from 0.001 to 1." />
                                         <TextBlock Grid.Column="1" Text="{Binding Mutation.OverallRate.Value, StringFormat=G3}" TextAlignment="Right" VerticalAlignment="Center" />
                                     </Grid>
                                 </Grid>
+                                <DockPanel Visibility="{Binding Mutation.HasUnfoldingRate, Converter={StaticResource BoolVisibility}}" IsEnabled="{Binding CanChooseMutation}">
+                                    <Label Content="Unfolding modification rate" Target="{Binding ElementName=UnfoldingRateSlider}" Style="{StaticResource FieldLabel}" />
+                                    <TextBlock DockPanel.Dock="Right" Width="44" Text="{Binding Mutation.UnfoldingRate.Value, StringFormat=G3}" TextAlignment="Right" VerticalAlignment="Center" />
+                                    <Slider x:Name="UnfoldingRateSlider" Minimum="-3" Maximum="0" SmallChange="0.01" LargeChange="0.1" Value="{Binding Mutation.UnfoldingRate.LogValue, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="Unfolding modification rate" ToolTip="Logarithmic scale from 0.001 to 1." />
+                                </DockPanel>
                                 <WrapPanel x:Name="EvolutionOptions" HorizontalAlignment="Left" Margin="0,0,0,4">
                                     <StackPanel Margin="0,0,8,3" IsEnabled="{Binding CanChoosePrefix}">
                                         <Label Content="Prefix" Target="{Binding ElementName=PrefixPicker}" Style="{StaticResource FieldLabel}" />

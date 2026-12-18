@@ -7,6 +7,7 @@ type simpleSorterModelType =
     | Msrs
     | Msuf4
     | Msuf6
+    | MsufK
 
 
 module SimpleSorterModelType =
@@ -18,6 +19,7 @@ module SimpleSorterModelType =
         | Msrs -> "Msrs"
         | Msuf4 -> "Msuf4"
         | Msuf6 -> "Msuf6"
+        | MsufK -> "MsufK"
 
     let fromString (s:string) : simpleSorterModelType =
         match s with
@@ -26,6 +28,7 @@ module SimpleSorterModelType =
         | "Msrs" | "msrs" -> Msrs
         | "Msuf4" | "msuf4" -> Msuf4
         | "Msuf6" | "msuf6" -> Msuf6
+        | "MsufK" | "msuf_k" -> MsufK
         | _ -> failwithf "Unknown SorterModelType: %s" s
 
     /// Match the channel-count constraints of the uniform model generators.
@@ -37,6 +40,7 @@ module SimpleSorterModelType =
         | Msrs -> channelCount >= 2 && channelCount % 2 = 0
         | Msuf4 -> channelCount >= 4 && powerOfTwo channelCount
         | Msuf6 -> channelCount >= 6 && channelCount % 6 = 0 && powerOfTwo (channelCount / 6)
+        | MsufK -> channelCount >= 4 && channelCount % 2 = 0
 
     let channelCountRequirement = function
         | Msce -> "at least one channel"
@@ -44,6 +48,7 @@ module SimpleSorterModelType =
         | Msrs -> "an even channel count of at least two"
         | Msuf4 -> "a power-of-two channel count of at least four"
         | Msuf6 -> "six times a power of two channels (6, 12, 24, 48, ...)"
+        | MsufK -> "an even width of at least four channels, obtained by doubling an MSRS seed zero or more times"
 
     let withMsuf4 () : simpleSorterModelType list =
         [ Msce; Mssi; Msrs; Msuf4 ]
@@ -97,4 +102,7 @@ module SorterModelType =
         | "Msuf4S" -> SimpleS Msuf4
         | "Msuf6R" -> SimpleR Msuf6
         | "Msuf6S" -> SimpleS Msuf6
+        | "MsufK" | "msuf_k" -> Simple MsufK
+        | "MsufKR" -> SimpleR MsufK
+        | "MsufKS" -> SimpleS MsufK
         | _ -> failwithf "Unknown SorterModelType: %s" s

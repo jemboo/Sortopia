@@ -443,13 +443,13 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     public string SetupFunctionName { get => frozenSettings?.setupFunctionName ?? SetupFunctionOverride.EffectiveValue; set { if (IsModule) SetupFunctionOverride.SetLocal(value); } }
 
     private paramKeyDescriptor[]? Requirements(bool setup) => !PhaseVersionCurrent(setup) ? null : setup
-        ? SetupFunctionCatalog.functions.TryGetValue(SetupFunctionName, out var setupDefinition)
-            ? setupDefinition.ParametersFromSources
+        ? HasSetupContract
+            ? SetupParametersFromSources
                 ? IsModule && EffectiveSetupDataTypes.Any(row => row.sourceProjectId == Guid.Empty)
                     ? null
                     : SourceSetupContract.RequiredParameters.ToArray()
-                : setupDefinition.RequiredParameters.ToArray() : null
-        : ResultsFunctionCatalog.functions.TryGetValue(ResultsFunctionName, out var resultsDefinition) ? resultsDefinition.RequiredParameters.ToArray() : null;
+                : SetupFunctionCatalog.forSavedVersion(SetupFunctionName, SetupFunctionVersion).RequiredParameters.ToArray() : null
+        : HasResultsContract ? ResultsFunctionCatalog.forSavedVersion(ResultsFunctionName, ResultsFunctionVersion).RequiredParameters.ToArray() : null;
     private bool SetupParametersFromSources => SetupFunctionCatalog.functions.TryGetValue(SetupFunctionName, out var definition) && definition.ParametersFromSources;
     public string ResultsRequirementsHint => RequirementsHint(false);
     public string SetupRequirementsHint => RequirementsHint(true);
@@ -531,7 +531,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     public IEnumerable<WorkspaceParameterBinding> LocalSetupParameterDefaults => ActiveLocalDefaults(true);
     private WorkspaceParameterBinding[] editableResultsDefaults = [], editableSetupDefaults = [];
     public IEnumerable<WorkspaceParameterBinding> EditableResultsParameterDefaults => StableRows(LocalResultsParameterDefaults.Where(row => !excludedResultsDefaults.Contains(row.Key) && ShowParameterDefault(false, row.Key, row.ValueType, row.Value.Text)).OrderBy(row => ParameterEditorOrder(false, row.Key)).ThenBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref editableResultsDefaults);
-    public IEnumerable<WorkspaceParameterBinding> EditableSetupParameterDefaults => StableRows(LocalSetupParameterDefaults.Where(row => !excludedSetupDefaults.Contains(row.Key) && ShowParameterDefault(true, row.Key, row.ValueType, row.Value.Text)).OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref editableSetupDefaults);
+    public IEnumerable<WorkspaceParameterBinding> EditableSetupParameterDefaults => StableRows(LocalSetupParameterDefaults.Where(row => !excludedSetupDefaults.Contains(row.Key) && ShowParameterDefault(true, row.Key, row.ValueType, row.Value.Text)).OrderBy(row => ParameterEditorOrder(true, row.Key)).ThenBy(row => row.Key, StringComparer.OrdinalIgnoreCase), ref editableSetupDefaults);
     private static parameterBindingDto[] MergeDefaults(parameterBindingDto[] inherited, IEnumerable<WorkspaceParameterBinding> rows)
     {
         var local = rows.Select(row => row.ToDto()).ToArray();
@@ -1012,8 +1012,8 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
         };
     }
     private bool PhaseVersionCurrent(bool setup) => setup
-        ? !SetupFunctionCatalog.functions.TryGetValue(SetupFunctionName, out var definition) || definition.Version == SetupFunctionVersion
-        : !ResultsFunctionCatalog.functions.TryGetValue(ResultsFunctionName, out var results) || results.Version == ResultsFunctionVersion;
+        ? !HasSetupContract || SetupFunctionCatalog.forSavedVersion(SetupFunctionName, SetupFunctionVersion).Version == SetupFunctionVersion
+        : !HasResultsContract || ResultsFunctionCatalog.forSavedVersion(ResultsFunctionName, ResultsFunctionVersion).Version == ResultsFunctionVersion;
     private bool FunctionVersionsCurrent => PhaseVersionCurrent(false) && (!IsBranch || PhaseVersionCurrent(true));
     private string ResultsFunctionVersion => frozenSettings?.resultsFunctionVersion ?? (!IsModule ? Parent?.ResultsFunctionVersion : null)
         ?? (ResultsFunctionCatalog.functions.TryGetValue(ResultsFunctionName, out var definition) ? definition.Version : "");

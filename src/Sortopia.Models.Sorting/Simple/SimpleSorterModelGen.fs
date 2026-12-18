@@ -12,6 +12,7 @@ open Sortopia.Models.Sorting.Simple.Rs
 open Sortopia.Models.Sorting.Simple.Si
 open Sortopia.Models.Sorting.Simple.Uf4
 open Sortopia.Models.Sorting.Simple.Uf6
+open Sortopia.Models.Sorting.Simple.UfK
 
 
 type simpleSorterModelGen =
@@ -20,6 +21,7 @@ type simpleSorterModelGen =
      | SmmMsrsRandGen of msrsRandGen
      | SmmMsuf4RandGen of msuf4RandGen
      | SmmMsuf6RandGen of msuf6RandGen
+     | SmmMsufKRandGen of msufKRandGen
 
 
 module SimpleSorterModelGen =
@@ -32,6 +34,7 @@ module SimpleSorterModelGen =
         | simpleSorterModelType.Msrs -> MsrsRandGen.createUniform rngFactory channelCount prefix stageLength |> SmmMsrsRandGen
         | simpleSorterModelType.Msuf4 -> Msuf4RandGen.createUniform rngFactory channelCount prefix stageLength |> SmmMsuf4RandGen
         | simpleSorterModelType.Msuf6 -> Msuf6RandGen.createUniform rngFactory channelCount prefix stageLength |> SmmMsuf6RandGen
+        | simpleSorterModelType.MsufK -> MsufKRandGen.createUniform rngFactory channelCount prefix stageLength |> SmmMsufKRandGen
 
     let getPrefix (model: simpleSorterModelGen) : ce array =
         match model with
@@ -40,6 +43,7 @@ module SimpleSorterModelGen =
         | SmmMsrsRandGen model -> model.Prefix
         | SmmMsuf4RandGen model -> model.Prefix
         | SmmMsuf6RandGen model -> model.Prefix
+        | SmmMsufKRandGen model -> model.Prefix
 
     let getId (model:simpleSorterModelGen) : Guid<sorterModelGenId> =
         match model with
@@ -48,6 +52,7 @@ module SimpleSorterModelGen =
         | SmmMsrsRandGen msrs -> msrs.Id
         | SmmMsuf4RandGen msuf4 -> msuf4.Id
         | SmmMsuf6RandGen msuf6 -> msuf6.Id
+        | SmmMsufKRandGen msufK -> msufK.Id
 
 
     let getChannelCount (model: simpleSorterModelGen) : int<channelCount> =
@@ -57,6 +62,7 @@ module SimpleSorterModelGen =
         | SmmMsrsRandGen msrs -> msrs.ChannelCount
         | SmmMsuf4RandGen msuf4 -> msuf4.ChannelCount
         | SmmMsuf6RandGen msuf6 -> msuf6.ChannelCount
+        | SmmMsufKRandGen msufK -> msufK.ChannelCount
 
 
     let getCeLength (model: simpleSorterModelGen) : int<ceLength> =
@@ -66,6 +72,7 @@ module SimpleSorterModelGen =
         | SmmMsrsRandGen msrs -> msrs.CeLength
         | SmmMsuf4RandGen msuf4 -> msuf4.CeLength
         | SmmMsuf6RandGen msuf6 -> msuf6.CeLength
+        | SmmMsufKRandGen msufK -> msufK.CeLength
 
 
     let makeSorterModelFromIndex (index: int<sortingGenIndex>)  (model: simpleSorterModelGen) : simpleSorterModel =
@@ -75,6 +82,7 @@ module SimpleSorterModelGen =
         | SmmMsrsRandGen msrs -> msrs.MakeSorterModelFromIndex index |> simpleSorterModel.Msrs
         | SmmMsuf4RandGen msuf4 -> msuf4.MakeSorterModelFromIndex index |> simpleSorterModel.Msuf4
         | SmmMsuf6RandGen msuf6 -> msuf6.MakeSorterModelFromIndex index |> simpleSorterModel.Msuf6
+        | SmmMsufKRandGen msufK -> msufK.MakeSorterModelFromIndex index |> simpleSorterModel.MsufK
 
 
     let makeSorterModelFromId (id: Guid<sorterModelId>) (model: simpleSorterModelGen) : simpleSorterModel =
@@ -84,6 +92,7 @@ module SimpleSorterModelGen =
         | SmmMsrsRandGen msrs -> msrs.MakeSorterModelFromId id |> simpleSorterModel.Msrs
         | SmmMsuf4RandGen msuf4 -> msuf4.MakeSorterModelFromId id |> simpleSorterModel.Msuf4
         | SmmMsuf6RandGen msuf6 -> msuf6.MakeSorterModelFromId id |> simpleSorterModel.Msuf6
+        | SmmMsufKRandGen msufK -> msufK.MakeSorterModelFromId id |> simpleSorterModel.MsufK
 
 
     let makeSorterModelsFromIndexSpan (firstIndex:int<sorterCount>)

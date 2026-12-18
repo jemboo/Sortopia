@@ -1,6 +1,7 @@
 using System.Globalization;
 using Sortopia.Models.Sorting;
 using Sortopia.Models.Sorting.Simple;
+using Sortopia.Models.Sorting.Simple.UfK;
 using Sortopia.WPF.Models;
 
 namespace Sortopia.WPF.ViewModels.Shared.Controls;
@@ -51,7 +52,7 @@ public sealed class NetworkGeneratorSettings : ViewModelBase
         CountText = recommendation.Stages.ToString(CultureInfo.InvariantCulture);
     }
 
-    public string[] Methods { get; } = ["msce", "msrs", "mssi", "msuf4", "msuf6"];
+    public string[] Methods { get; } = ["msce", "msrs", "mssi", "msuf4", "msuf6", "msuf_k"];
     public string SeedText { get => seedText; set { if (SetProperty(ref seedText, value)) NotifyInputs(); } }
     private static IReadOnlyList<int> SupportedWidths(string kind) =>
         Array.AsReadOnly(Enumerable.Range(2, 63).Where(width => RandomNetwork.supportsWidth(kind, width)).ToArray());
@@ -96,6 +97,7 @@ public sealed class NetworkGeneratorSettings : ViewModelBase
     public string WidthHint => Method switch
     {
         "msrs" => "Even channel counts, starting at 4.",
+        "msuf_k" => $"MSRS seed width {MsufK.seedWidth(ChannelCount)}. Unfolding steps {MsufK.unfoldingWidths(ChannelCount).Length}.",
         "msuf4" => "2ⁿ channels, n > 1: 4, 8, 16, 32, 64.",
         "msuf6" => "3 × 2ⁿ channels, n > 1: 12, 24, 48.",
         _ => "2–64 channels."

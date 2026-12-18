@@ -29,6 +29,7 @@ Each generator module in `Sortopia.Models.Sorting.Simple` has its own typed init
 - `MsrsRandGen.create`: one `opsGenRates` value for Ortho, Para, and SelfReflection probabilities.
 - `Msuf4RandGen.create`: an `opsGenRates` seed and an `opsGenRates list` for the unfolding levels.
 - `Msuf6RandGen.create`: a `seed6GenRates` seed (Ortho 1–2, Para 1–4, SelfReflection) and an `opsGenRates list` for the unfolding levels.
+- `MsufKRandGen.create` takes two `opsGenRates` distributions, one for the MSRS seed and one shared by all unfolding steps.
 
 Each initializer returns its concrete generator type. A single probability configuration is reused unchanged in every suffix stage. UF4 and UF6 keep separate controls for each unfolding level *within* a stage; their `unfoldingWidths` functions describe those levels in generation order. For example, UF6 at width 24 needs levels 6 → 12 and 12 → 24, regardless of the number of stages.
 
@@ -50,9 +51,54 @@ All five stages use that same seed and pair of unfolding distributions. RNG choi
 
 SGD's `SimpleGenerationSettings` uses typed OPS and six-channel seed editors, preserves existing unfolding controls when width changes, and calls the appropriate model-specific initializer. Weight normalization lives in the model library. Its sliders, RNG labels, prefix picker, seeded replay, and sampling snapshots retain their existing behavior. Invalid weights or RNG selections disable sampling. The UI explicitly labels the controls as weights shared by every stage.
 
+## MSUF_K
+
+Choose `sorter-model-set.prefix.msuf_k.simple` for a catalog prefix or
+`sorter-model-set.uniform.msuf_k.simple` for an unprefixed model. Both also support
+`simple-r` and `simple-s`. Use Simple for SGD.
+
+For each stage Sortopia finds the smallest even seed width of at least four
+that can double to the requested channel count. It pairs the seed channels
+using MSRS, then applies the MSUF4 unfolding operation once per doubling.
+The generation preview shows the seed width and step count.
+
+| Channels | MSRS seed width (2k) | k | Steps (p) |
+| ---: | ---: | ---: | ---: |
+| 16 | 4 | 2 | 2 |
+| 18 | 18 | 9 | 0 |
+| 20 | 10 | 5 | 1 |
+| 24 | 6 | 3 | 2 |
+
+Each row is an independent group of relative weights. All twelve parameters
+support defaults and sweeps. Each value must be finite and nonnegative, and
+at least one value in each row must be positive for every sweep combination.
+
+| Operation | Level | Ortho | Para | Self symmetry |
+| --- | --- | --- | --- | --- |
+| Generation | MSRS seed | `SeedOrthoGenRate` | `SeedParaGenRate` | `SeedSelfSymGenRate` |
+| Generation | Unfolding | `OrthoGenRate` | `ParaGenRate` | `SelfSymGenRate` |
+| Mutation | MSRS seed | `SeedOrthoRate` | `SeedParaRate` | `SeedSelfSymRate` |
+| Mutation | Unfolding | `OrthoRate` | `ParaRate` | `SelfSymRate` |
+
+For example, seed generation weights of `1, 0, 3` select Ortho 25% of the time
+and self symmetry 75% of the time. Unfolding weights of `0, 1, 0` always select
+Para. Every unfolding step uses the same unfolding group.
+
+In standard, pool-seeded and toroidal SGD, `SeedModificationRate` controls the
+probability of attempting a mutation on each MSRS seed. V1 uses `ModificationRate`
+for every unfolding decision. With multiple steps, V2 interpolates the attempt
+probability from `SeedModificationRate` to `ModificationRate`. With one step both
+variants use `ModificationRate` for that step. Only the seed can mutate at zero
+steps. The fixed prefix stays intact.
+
+Sealed projects using the original MSUF_K functions retain their `StageWeights`
+seed settings and use the same mutation weights for both levels. The
+[stage budget](stage-lengths.md) uses the MSRS estimate at the final width
+until MSUF_K measurements are available.
+
 ## Fixed prefixes
 
-Each concrete simple model (`msce`, `mssi`, `msrs`, `msuf4`, `msuf6`) and generator owns a `prefix: ce array`. Constructors take it immediately after the channel count, for example `msce.create id channelCount prefix ceCodes` and `SimpleSorterModelGen.makeUniform rng channelCount prefix stages modelType excludeSelfCe`. Empty prefixes are allowed; null arrays and endpoints outside the model width are rejected. Inputs and exposed `Prefix` arrays are copied. Prefix contents participate in model and generator equality. SimpleR/S and their generators expose the underlying prefix without storing another copy.
+Each concrete simple model (`msce`, `mssi`, `msrs`, `msuf4`, `msuf6`, `msuf_k`) and generator owns a `prefix: ce array`. Constructors take it immediately after the channel count, for example `msce.create id channelCount prefix ceCodes` and `SimpleSorterModelGen.makeUniform rng channelCount prefix stages modelType excludeSelfCe`. Empty prefixes are allowed; null arrays and endpoints outside the model width are rejected. Inputs and exposed `Prefix` arrays are copied. Prefix contents participate in model and generator equality. SimpleR/S and their generators expose the underlying prefix without storing another copy.
 
 `MakeSorter maxCeLength` expands the active suffix, limits its CE count, and prepends the complete fixed prefix. The prefix is never truncated or filtered by activators. `None` takes the whole suffix, `Some 0` returns the prefix alone, and negative limits are rejected. Model `CeLength`, `StageLength`, and underlying entry counts continue to describe the suffix representation; they are not complete-network property evaluations.
 

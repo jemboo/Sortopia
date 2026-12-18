@@ -25,6 +25,8 @@ public sealed class PrefixSorterModelFunctionTests
     private static parameterBinding[] ModelDefaults(string model, int width) => model switch {
         "Msce" => [Bind("ExcludeSelfCe", "true", parameterValueType.Boolean)],
         "Msrs" => [Bind("StageWeights", "1,1,1", parameterValueType.OpsWeights)],
+        "msuf_k" => [Bind("SeedOrthoGenRate", "0", parameterValueType.Floating), Bind("SeedParaGenRate", "0", parameterValueType.Floating),
+            Bind("SeedSelfSymGenRate", "2", parameterValueType.Floating), .. ModelDefaults("Msuf4", width)],
         "Msuf4" => [Bind("OrthoGenRate", "1", parameterValueType.Floating), Bind("ParaGenRate", "1", parameterValueType.Floating), Bind("SelfSymGenRate", "1", parameterValueType.Floating)],
         "Msuf6" => [Bind("Seed6Weights", "1,1,1,1,1,1,1", parameterValueType.Seed6Weights),
             Bind("UnfoldingWeights", string.Join(";", Enumerable.Repeat("1,1,1", Math.Max(0, (int)Math.Ceiling(Math.Log2(width / 6.0))))), parameterValueType.UnfoldingWeights)],
@@ -40,7 +42,7 @@ public sealed class PrefixSorterModelFunctionTests
 
     public static IEnumerable<object[]> ModelChoices =>
         from family in new[] { "Simple", "SimpleR", "SimpleS" }
-        from pair in new[] { ("Msce", 8), ("Msce", 9), ("Mssi", 9), ("Msrs", 8), ("Msrs", 18), ("Msuf4", 8), ("Msuf4", 16), ("Msuf6", 12), ("Msuf6", 24) }
+        from pair in new[] { ("Msce", 8), ("Msce", 9), ("Mssi", 9), ("Msrs", 8), ("Msrs", 18), ("Msuf4", 8), ("Msuf4", 16), ("Msuf6", 12), ("Msuf6", 24), ("msuf_k", 20) }
         select new object[] { family, pair.Item1, pair.Item2 };
 
     [Theory]
@@ -62,7 +64,7 @@ public sealed class PrefixSorterModelFunctionTests
             };
             Assert.True(type switch {
                 "Msce" => simple.IsMsce, "Mssi" => simple.IsMssi, "Msrs" => simple.IsMsrs,
-                "Msuf4" => simple.IsMsuf4, "Msuf6" => simple.IsMsuf6, _ => false
+                "Msuf4" => simple.IsMsuf4, "Msuf6" => simple.IsMsuf6, "msuf_k" => simple.IsMsufK, _ => false
             });
             var stages = SimpleSorterStageLengths.stageLength50(width, 1, SimpleSorterModelType.fromString(type));
             Assert.Equal(type == "Msce" ? width * stages / 2 : stages, SimpleSorterModel.getLength(simple));
@@ -113,6 +115,43 @@ public sealed class PrefixSorterModelFunctionTests
         var family = key == "ActivationProbability" ? "SimpleS" : "Simple";
         var values = ModelFamilyResultsTests.WithFamilyParameters(Parameters(), family);
         Assert.Contains(reason, Assert.Throws<ArgumentException>(() => Generate(values.WithBinding(Bind(key, text, ParamKeys.valueType(key))), family: family)).Message);
+    }
+
+    [Fact]
+    public void MsufK_generates_a_self_symmetric_seed_and_ortho_unfolding_from_independent_triples()
+    {
+        var inputs = Parameters("msuf_k", 20)
+            .WithBinding(Bind("ParaGenRate", "0", parameterValueType.Floating))
+            .WithBinding(Bind("SelfSymGenRate", "0", parameterValueType.Floating));
+        foreach (var model in Generate(inputs, "msuf_k").SorterModels)
+        {
+            var msuf = Assert.IsType<simpleSorterModel.MsufK>(Assert.IsType<sorterModel.Simple>(model).Item).Item;
+            foreach (var stage in msuf.Stages)
+            {
+                Assert.Equal(Enumerable.Range(0, 10).Reverse(), stage.Seed.Array);
+                Assert.All(Assert.Single(stage.Steps).TwoOrbitPairTypes, mode => Assert.True(mode.IsOrtho));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("sorter-model-set.prefix.msuf_k.simple", "GenRate")]
+    [InlineData("sorter-sgd.standard.msuf_k.simple", "Rate")]
+    [InlineData("sorter-sgd.from-pools.msuf_k.simple", "Rate")]
+    [InlineData("sorter-sgd.toroidal.msuf_k.simple", "Rate")]
+    public void MsufK_rejects_an_all_zero_triple_anywhere_in_either_sweep(string function, string suffix)
+    {
+        var definition = ResultsFunctionCatalog.require(function);
+        var groups = new[] { "Seed", "" }.Select(prefix => new[] { "Ortho", "Para", "SelfSym" }
+            .Select(mode => prefix + mode + suffix).ToArray()).ToArray();
+        foreach (var keys in groups)
+        {
+            Assert.All(keys, key => Assert.Contains(definition.RequiredParameters, d => d.Name == key));
+            var spans = ListModule.OfSeq(keys.Select(key => ParameterSpan.fromTexts(key, parameterValueType.Floating, ["2", "0"])));
+            var other = ListModule.OfSeq(groups.Single(g => g != keys).Select(key => Bind(key, "1", parameterValueType.Floating)));
+            Assert.Contains("positive", definition.InputError.Invoke(other).Invoke(spans));
+            Assert.Empty(definition.InputError.Invoke(other).Invoke(ListModule.OfSeq(spans.Take(2))));
+        }
     }
 
     [Fact]

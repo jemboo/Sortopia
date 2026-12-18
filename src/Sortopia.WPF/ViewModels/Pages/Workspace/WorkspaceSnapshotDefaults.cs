@@ -16,6 +16,14 @@ internal static class WorkspaceSnapshotDefaults
             .Select(binding => binding.KeyName == "DistinctSorterHashes" && binding.ValueType == parameterValueType.Boolean
                 ? ParameterBinding.fromText(binding.KeyName, parameterValueType.DistinctSorterHashes,
                     bool.Parse(binding.FormattedValue) ? "Global" : "None") : binding).ToList();
+        // A branch from an original MSUF_K snapshot starts with its shared mix at both levels.
+        if (definition.RequiredParameters.Any(key => key.Name == "SeedOrthoRate")
+            && parameters.All(binding => binding.KeyName != "SeedOrthoRate"))
+        {
+            var weights = parameters.Where(b => b.KeyName is "OrthoRate" or "ParaRate" or "SelfSymRate").ToArray();
+            foreach (var weight in weights)
+                parameters.Add(ParameterBinding.fromText("Seed" + weight.KeyName, weight.ValueType, weight.FormattedValue));
+        }
         var missing = definition.RequiredParameters.Where(key => parameters.All(binding => binding.KeyName != key.Name)).ToArray();
         parameters.AddRange(definition.ParameterSupport.Defaults.Invoke(new(
             ListModule.OfSeq(parameters), [], ListModule.OfArray(missing))));

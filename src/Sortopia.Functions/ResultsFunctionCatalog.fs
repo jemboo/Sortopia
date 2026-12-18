@@ -14,8 +14,10 @@ module ResultsFunctionCatalog =
             ResultsFunctionNames.prefixSortableTests, ResultsFunctions.prefixSortableTests
             ResultsFunctionNames.sorterEval, ResultsFunctions.evaluateSorters
             ResultsFunctionNames.standardMsuf4SimpleSgd, SgdFunctions.standardMsuf4Simple
+            ResultsFunctionNames.standardMsufKSimpleSgd, SgdFunctions.standardMsufKSimple
             ResultsFunctionNames.standardMsrsSimpleSgd, SgdFunctions.standardMsrsSimple
             ResultsFunctionNames.fromPoolsMsuf4SimpleSgd, SgdFunctions.fromPoolsMsuf4Simple
+            ResultsFunctionNames.fromPoolsMsufKSimpleSgd, SgdFunctions.fromPoolsMsufKSimple
             ResultsFunctionNames.fromPoolsMsrsSimpleSgd, SgdFunctions.fromPoolsMsrsSimple
             ResultsFunctionNames.toroidalStandardMsuf4SimpleSgd, SgdFunctions.toroidalStandardMsuf4Simple
             ResultsFunctionNames.toroidalStandardMsrsSimpleSgd, SgdFunctions.toroidalStandardMsrsSimple
@@ -24,9 +26,10 @@ module ResultsFunctionCatalog =
             ResultsFunctionNames.toroidalDiffuseMsuf4SimpleSgd, SgdFunctions.toroidalDiffuseMsuf4Simple
             ResultsFunctionNames.toroidalDiffuseMsrsSimpleSgd, SgdFunctions.toroidalDiffuseMsrsSimple
             ResultsFunctionNames.toroidalMsuf4SimpleSgd, SgdFunctions.toroidalMsuf4Simple
+            ResultsFunctionNames.toroidalMsufKSimpleSgd, SgdFunctions.toroidalMsufKSimple
             ResultsFunctionNames.toroidalMsrsSimpleSgd, SgdFunctions.toroidalMsrsSimple
             ResultsFunctionNames.standardSortableTests, ResultsFunctions.standardSortableTests
-            yield! ModelGenerationCatalog.results () |> List.map (fun (name, definition) -> UMX.tag name, definition)
+            yield! ModelGenerationCatalog.results ModelGenerators.algorithms |> List.map (fun (name, definition) -> UMX.tag name, definition)
             ResultsFunctionNames.mutantEval, ResultsFunctions.evaluateMutants
         ]
 
@@ -38,7 +41,19 @@ module ResultsFunctionCatalog =
         (require name).DataTypes |> Map.toList |> List.map (fun (dataType, keys) ->
             { DataType = dataType; QueryParameterKeys = keys } : resultsDataTypeConfig)
 
+    // Older contracts are for frozen project and run files only. Keep them out of the editor catalog.
+    let private previous = Map.ofList [
+        ResultsFunctionNames.standardMsufKSimpleSgd, SgdFunctions.legacyStandardMsufK
+        ResultsFunctionNames.fromPoolsMsufKSimpleSgd, SgdFunctions.legacyFromPoolsMsufK
+        ResultsFunctionNames.toroidalMsufKSimpleSgd, SgdFunctions.legacyToroidalMsufK
+        yield! ModelGenerationCatalog.results [ModelGenerators.legacyMsufK] |> List.map (fun (name, definition) -> UMX.tag name, definition) ]
+
+    let forSavedVersion name version =
+        match Map.tryFind name previous with
+        | Some definition when definition.Version = version -> definition
+        | _ -> require name
+
     let requireVersion name version =
-        let current = require name
+        let current = forSavedVersion name version
         if current.Version = version then current
         else invalidOp $"Results function '{name}' requires version {version}; installed version is {current.Version}."

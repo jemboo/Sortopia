@@ -245,7 +245,7 @@ type FileRunHost(scope: RunExecutionScope, workspaceRoot: string, token: Cancell
                     let source = WorkspaceData.loadScopedSource scope workspaceRoot entry parameters token
                     sourceCache.Add(key, source)
                     source
-            let definition = SetupFunctionCatalog.require setup.FunctionName
+            let definition = SetupFunctionCatalog.forSavedVersion setup.FunctionName setup.FunctionVersion
             let sources = entries |> List.map (fun entry -> findSource (entry.SourceProjectId, entry.DataType, parameters))
             if setup.FunctionName = SetupFunctionNames.poolSource then
                 let pool = sources |> List.find (fun source -> source.Reference.DataType = sortopiaDataType.SorterPoolSet "")

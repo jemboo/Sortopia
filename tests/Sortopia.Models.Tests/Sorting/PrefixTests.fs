@@ -32,6 +32,7 @@ let private generator kind prefix =
         | "rs" -> 8, simpleSorterModelType.Msrs
         | "uf4" -> 8, simpleSorterModelType.Msuf4
         | "uf6" -> 12, simpleSorterModelType.Msuf6
+        | "ufk" -> 12, simpleSorterModelType.MsufK
         | _ -> failwith "Unknown test family"
     SimpleSorterModelGen.makeUniform rngFactory.SmxFactory (UMX.tag width) prefix 3<stageLength> modelType (UMX.tag true)
 
@@ -44,6 +45,7 @@ let private replacePrefix prefix = function
     | simpleSorterModel.Msrs m -> msrs.create m.Id m.ChannelCount prefix m.Perm_Rss |> simpleSorterModel.Msrs
     | simpleSorterModel.Msuf4 m -> msuf4.create m.Id m.ChannelCount prefix m.TwoOrbitUnfolder4s |> simpleSorterModel.Msuf4
     | simpleSorterModel.Msuf6 m -> msuf6.create m.Id m.ChannelCount prefix m.TwoOrbitUnfolder6s |> simpleSorterModel.Msuf6
+    | simpleSorterModel.MsufK m -> UfK.msuf_k.create m.Id m.ChannelCount prefix m.Stages |> simpleSorterModel.MsufK
 
 let private wrap (m: simpleSorterModel) =
     let length = SimpleSorterModel.getLength m
@@ -57,6 +59,7 @@ let private wrap (m: simpleSorterModel) =
 [<InlineData("rs")>]
 [<InlineData("uf4")>]
 [<InlineData("uf6")>]
+[<InlineData("ufk")>]
 let ``incremental model set conversion preserves the original DTO bytes`` kind =
     for model in wrap (model kind (prefix ())) do
         let original = sorterModelSet.create (UMX.tag (Guid.NewGuid())) [|model|] 300<ceLength>
@@ -91,6 +94,7 @@ let ``bounded msuf4 unfolding preserves every truncation boundary and sorter ide
 [<InlineData("rs")>]
 [<InlineData("uf4")>]
 [<InlineData("uf6")>]
+[<InlineData("ufk")>]
 let ``prefix is immutable and included in model and generator equality`` kind =
     let input = prefix ()
     let gen = generator kind input
@@ -121,6 +125,7 @@ let ``prefix is immutable and included in model and generator equality`` kind =
 [<InlineData("rs")>]
 [<InlineData("uf4")>]
 [<InlineData("uf6")>]
+[<InlineData("ufk")>]
 let ``sorter creation always includes the prefix and limits only the active suffix`` kind =
     for fixedPrefix in [[||]; prefix ()] do
         for m in model kind fixedPrefix |> wrap do
@@ -145,6 +150,7 @@ let ``sorter creation always includes the prefix and limits only the active suff
 [<InlineData("rs")>]
 [<InlineData("uf4")>]
 [<InlineData("uf6")>]
+[<InlineData("ufk")>]
 let ``generator identity includes prefix order and all generation paths preserve it`` kind =
     let a = generator kind (prefix ())
     let b = generator kind (prefix () |> Array.rev)
@@ -172,6 +178,7 @@ let ``generator identity includes prefix order and all generation paths preserve
 [<InlineData("rs")>]
 [<InlineData("uf4")>]
 [<InlineData("uf6")>]
+[<InlineData("ufk")>]
 let ``mutation and serialization retain the fixed prefix for simple and activated models`` kind =
     let source = model kind (prefix ())
     let mutator = RandomNetwork.createMutator source 1.0
@@ -244,6 +251,7 @@ let private apply (ces: ce array) (input: int array) =
 [<InlineData("rs")>]
 [<InlineData("uf4")>]
 [<InlineData("uf6")>]
+[<InlineData("ufk")>]
 let ``extracting the suffix preserves prepared input evaluation`` kind =
     for m in model kind (prefix ()) |> wrap do
         let width = SorterModel.getChannelCount m
@@ -320,6 +328,7 @@ let ``CE stage conversion preserves suffix grouping at the prefix boundary`` pre
 [<InlineData("rs")>]
 [<InlineData("uf4")>]
 [<InlineData("uf6")>]
+[<InlineData("ufk")>]
 let ``stage conversion and model sets include the prefix in full sorter form`` kind =
     let source = model kind (prefix ())
     let stages = RandomNetwork.toStages source

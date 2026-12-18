@@ -274,6 +274,9 @@ public sealed class RandomNetworkTests
     [InlineData("msrs", 10, 5)]
     [InlineData("msuf4", 16, 5)]
     [InlineData("msuf6", 24, 5)]
+    [InlineData("msuf_k", 18, 5)]
+    [InlineData("msuf_k", 20, 5)]
+    [InlineData("msuf_k", 24, 5)]
     public void Generated_networks_preserve_requested_size_and_replay(string kind, int width, int size)
     {
         var id = Guid.Parse("8741ece5-b169-45ba-8556-c87329db496d");
@@ -414,6 +417,7 @@ public sealed class RandomNetworkTests
     [InlineData("msrs", 16)]
     [InlineData("msuf4", 16)]
     [InlineData("msuf6", 24)]
+    [InlineData("msuf_k", 20)]
     public void Generate_uses_fresh_replayable_seeds_and_generator_variety(string method, int width) => OnSta(() =>
     {
         using var vm = new RandomNetworksPageViewModel(() => { });
@@ -1004,6 +1008,7 @@ public sealed class RandomNetworkTests
     [InlineData("msrs", 10, 3)]
     [InlineData("msuf4", 16, 3)]
     [InlineData("msuf6", 24, 3)]
+    [InlineData("msuf_k", 20, 3)]
     public async Task Search_replays_family_mutations_and_keeps_the_best_score(string family, int width, int size)
     {
         var model = RandomNetwork.generateModel(family, width, size, Guid.Empty);

@@ -44,15 +44,18 @@ public sealed class SorterMutationSettings : ViewModelBase
     private int channelCount;
     private string variant = "V1";
     private double[,] stepRates = new double[1, 0];
+    private double[,] msufKWeights = new double[0, 0];
     private MutationStep[] steps = [];
     private MutationEditorTable? selectedTable;
 
     public string Method => method;
     public string Variant { get => variant; set { if (!Variants.Contains(value)) throw new ArgumentOutOfRangeException(nameof(value)); SetProperty(ref variant, value); } }
-    public string[] Variants => method is "mssi" or "msuf4" ? ["V1", "V2"] : ["V1"];
+    public string[] Variants => method is "mssi" or "msuf4" or "msuf_k" ? ["V1", "V2"] : ["V1"];
     public bool CanExcludeSelf => method == "msce";
     public bool ExcludeSelf { get; set; } = true;
     public MutationParameter OverallRate { get; private set; } = new("Overall modification rate", 0.1);
+    public MutationParameter UnfoldingRate { get; private set; } = new("Unfolding rate", 0.1);
+    public bool HasUnfoldingRate => method == "msuf_k" && msufKWeights.GetLength(0) == 2;
     public IReadOnlyList<MutationParameter> Parameters { get; private set; } = [];
     public IReadOnlyList<MutationEditorTable> ParameterTables { get; private set; } = [];
     public bool HasMultipleTables => ParameterTables.Count > 1;
@@ -60,7 +63,7 @@ public sealed class SorterMutationSettings : ViewModelBase
 
     public void SelectMethod(string kind, int width = 0)
     {
-        if (kind is not ("msce" or "mssi" or "msrs" or "msuf4" or "msuf6")) throw new ArgumentOutOfRangeException(nameof(kind));
+        if (kind is not ("msce" or "mssi" or "msrs" or "msuf4" or "msuf6" or "msuf_k")) throw new ArgumentOutOfRangeException(nameof(kind));
         var unfolding = kind is "msuf4" or "msuf6";
         var seedWidth = kind == "msuf6" ? 6 : 4;
         if (width == 0) width = method == kind ? channelCount : seedWidth;
@@ -68,13 +71,15 @@ public sealed class SorterMutationSettings : ViewModelBase
             throw new ArgumentOutOfRangeException(nameof(width));
         var stepCount = unfolding ? MathUtils.exactLog2(width / seedWidth) + 1 : 0;
         var sameMethod = method == kind;
-        if (sameMethod && (!unfolding || channelCount == width)) return;
+        if (sameMethod && ((!unfolding && kind != "msuf_k") || channelCount == width)) return;
         var previousTable = sameMethod ? SelectedTable?.Name : null;
         if (!sameMethod)
         {
             method = kind;
-            Variant = kind == "msuf4" ? "V2" : "V1";
-            OverallRate = new("Overall modification rate", 0.1);
+            Variant = kind is "msuf4" or "msuf_k" ? "V2" : "V1";
+            OverallRate = new(kind == "msuf_k" ? "Seed modification rate" : "Overall modification rate", 0.1);
+            UnfoldingRate = new("Unfolding rate", 0.1);
+            msufKWeights = new double[0, 0];
             steps = [];
             stepRates = new double[1, 0];
         }
@@ -84,6 +89,19 @@ public sealed class SorterMutationSettings : ViewModelBase
         {
             ConfigureSteps(seedWidth, stepCount);
             Parameters = [OverallRate];
+        }
+        else if (kind == "msuf_k")
+        {
+            string[] rows = Sortopia.Models.Sorting.Simple.UfK.MsufK.seedWidth(width) < width
+                ? ["MSRS seed", "Unfolding"] : ["MSRS seed"];
+            var weights = new double[rows.Length, 3];
+            for (var row = 0; row < rows.Length; row++)
+                for (var col = 0; col < 3; col++)
+                    weights[row, col] = row < msufKWeights.GetLength(0) ? msufKWeights[row, col] : 1;
+            msufKWeights = weights;
+            Parameters = HasUnfoldingRate ? [OverallRate, UnfoldingRate] : [OverallRate];
+            ParameterTables = [new("Action weights", new ParameterArrayViewModel(weights,
+                rowHeaders: rows, columnHeaders: ["Ortho", "Para", "SelfSym"]))];
         }
         else
         {
@@ -102,7 +120,7 @@ public sealed class SorterMutationSettings : ViewModelBase
             ParameterTables = [new("Action weights", table)];
         }
         SelectedTable = ParameterTables.FirstOrDefault(table => table.Name == previousTable) ?? ParameterTables[0];
-        foreach (var property in new[] { nameof(Method), nameof(OverallRate), nameof(Parameters), nameof(ParameterTables),
+        foreach (var property in new[] { nameof(Method), nameof(OverallRate), nameof(UnfoldingRate), nameof(HasUnfoldingRate), nameof(Parameters), nameof(ParameterTables),
             nameof(HasMultipleTables), nameof(Variants), nameof(CanExcludeSelf) }) OnPropertyChanged(property);
     }
 
@@ -129,11 +147,19 @@ public sealed class SorterMutationSettings : ViewModelBase
 
     internal simpleSorterModelMutator Create(simpleSorterModel model)
     {
-        var parentMethod = model.IsMsce ? "msce" : model.IsMssi ? "mssi" : model.IsMsrs ? "msrs" : model.IsMsuf4 ? "msuf4" : "msuf6";
+        var parentMethod = model.IsMsce ? "msce" : model.IsMssi ? "mssi" : model.IsMsrs ? "msrs" : model.IsMsuf4 ? "msuf4" : model.IsMsufK ? "msuf_k" : "msuf6";
         if (Method != parentMethod) throw new InvalidOperationException("Mutation settings must match the parent model family.");
         var rng = rngFactory.SmxFactory;
         var width = SimpleSorterModel.getChannelCount(model);
         var v = Variant == "V2" ? mutatorVariant.V2 : mutatorVariant.V1;
+        if (method == "msuf_k")
+        {
+            SelectMethod(method, width);
+            var unfold = HasUnfoldingRate ? 1 : 0;
+            return SimpleSorterModelMutator.getMsufKModelMutator(rng, OverallRate.Value, HasUnfoldingRate ? UnfoldingRate.Value : 0,
+                msufKWeights[0, 0], msufKWeights[0, 1], msufKWeights[0, 2],
+                msufKWeights[unfold, 0], msufKWeights[unfold, 1], msufKWeights[unfold, 2], v);
+        }
         if (method is "msuf4" or "msuf6")
         {
             SelectMethod(method, width);

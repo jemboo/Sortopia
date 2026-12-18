@@ -126,6 +126,12 @@ module ParamKeys =
     let rngTypeKey = ParamKey.text "RngType"
     let runFinishedKey = ParamKey.boolean "RunFinished"
     let seedModificationRateKey = ParamKey.floating "SeedModificationRate"
+    let seedOrthoGenRateKey = ParamKey.floating "SeedOrthoGenRate"
+    let seedParaGenRateKey = ParamKey.floating "SeedParaGenRate"
+    let seedSelfSymGenRateKey = ParamKey.floating "SeedSelfSymGenRate"
+    let seedOrthoRateKey = ParamKey.floating "SeedOrthoRate"
+    let seedParaRateKey = ParamKey.floating "SeedParaRate"
+    let seedSelfSymRateKey = ParamKey.floating "SeedSelfSymRate"
     let seedSorterPoolSelectionTypeKey = ParamKey.text "SeedPoolSorterSelectionType"
     let seedSossKey = ParamKey.unsigned64 "SeedSoss"
     let selectedSorterPoolCountKey = ParamKey.integer "SelectedSorterPoolCount"
@@ -239,6 +245,12 @@ module ParamKeys =
         ParamKey.describe rngTypeKey
         ParamKey.describe runFinishedKey
         ParamKey.describe seedModificationRateKey
+        ParamKey.describe seedOrthoGenRateKey
+        ParamKey.describe seedParaGenRateKey
+        ParamKey.describe seedSelfSymGenRateKey
+        ParamKey.describe seedOrthoRateKey
+        ParamKey.describe seedParaRateKey
+        ParamKey.describe seedSelfSymRateKey
         ParamKey.describe seedSorterPoolSelectionTypeKey
         ParamKey.describe seedSossKey
         ParamKey.describe selectedSorterPoolCountKey

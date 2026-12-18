@@ -207,8 +207,9 @@ initializer; the same Random or Best policy and full capacity preserve the secon
 
 ## Unified toroidal evolution
 
-Use `sorter-sgd.toroidal.msuf4.simple` or `sorter-sgd.toroidal.msrs.simple`
-(version **2**) to choose the interaction policy through one typed parameter:
+Use `sorter-sgd.toroidal.msuf4.simple` or `sorter-sgd.toroidal.msrs.simple` (version **2**),
+or [`sorter-sgd.toroidal.msuf_k.simple`](models.md#msuf_k) (version **3**).
+Choose the interaction policy through the typed parameter
 `ToroidalMode = Standard of toroidalMigrationSettings | Scan of toroidalScanSettings | Diffuse of gridDiffusionSeed`.
 The default is `Standard(migrationInterval=10, migrationCount=1)`.
 These functions consume the entire mapped source pool population and its exact

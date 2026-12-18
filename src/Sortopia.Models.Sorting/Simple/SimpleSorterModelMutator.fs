@@ -11,6 +11,7 @@ open Sortopia.Models.Sorting.Simple.Rs
 open Sortopia.Models.Sorting.Simple.Si
 open Sortopia.Models.Sorting.Simple.Uf4
 open Sortopia.Models.Sorting.Simple.Uf6
+open Sortopia.Models.Sorting.Simple.UfK
 
 
 type simpleSorterModelMutator =
@@ -19,6 +20,7 @@ type simpleSorterModelMutator =
      | SmmMsrsRandMutate of msrsRandMutate
      | SmmMsuf4RandMutate of msuf4RandMutate
      | SmmMsuf6RandMutate of msuf6RandMutate
+     | SmmMsufKRandMutate of msufKRandMutate
 
 /// A relative modification rate and a matrix of destination weights, one row per source mode.
 type unfoldingMutationStep =
@@ -35,6 +37,7 @@ module SimpleSorterModelMutator =
         | SmmMsrsRandMutate msrs -> msrs.Id
         | SmmMsuf4RandMutate msuf4 -> msuf4.Id
         | SmmMsuf6RandMutate msuf6 -> msuf6.Id
+        | SmmMsufKRandMutate msufK -> msufK.Id
 
 
     let getMsceModelMutator
@@ -163,6 +166,14 @@ module SimpleSorterModelMutator =
                   mutVariant
             |> simpleSorterModelMutator.SmmMsuf6RandMutate
 
+    let getMsufKModelMutator rngFactory
+            (seedModificationRate: float<seedModificationRate>) (modificationRate: float<modificationRate>)
+            (seedOrtho: float<orthoRate>) (seedPara: float<paraRate>) (seedSelfSym: float<selfSymRate>)
+            (orthoRate: float<orthoRate>) (paraRate: float<paraRate>) (selfSymRate: float<selfSymRate>) variant =
+        msufKRandMutate.createWithWeights rngFactory %seedModificationRate %modificationRate
+            (%seedOrtho, %seedPara, %seedSelfSym) (%orthoRate, %paraRate, %selfSymRate) variant
+        |> SmmMsufKRandMutate
+
 
     let private checkProbability name value =
         if not (System.Double.IsFinite value) || value < 0.0 || value > 1.0 then
@@ -228,6 +239,7 @@ module SimpleSorterModelMutator =
         | (SmmMsrsRandMutate msrs, Msrs parent) -> msrs.MakeSorterModelId parent index modd
         | (SmmMsuf4RandMutate msuf4, Msuf4 parent) -> msuf4.MakeSorterModelId parent index modd
         | (SmmMsuf6RandMutate msuf6, Msuf6 parent) -> msuf6.MakeSorterModelId parent index modd
+        | (SmmMsufKRandMutate msufK, MsufK parent) -> msufK.MakeSorterModelId parent index modd
         | _ -> failwith "Mutator and parent model types do not match."
 
 
@@ -242,6 +254,7 @@ module SimpleSorterModelMutator =
         | (SmmMsrsRandMutate msrs, Msrs parent) -> msrs.MakeSorterModelFromIndexAndMod parent index modd |> simpleSorterModel.Msrs
         | (SmmMsuf4RandMutate msuf4, Msuf4 parent) -> msuf4.MakeSorterModelFromIndexAndMod parent index modd |> simpleSorterModel.Msuf4
         | (SmmMsuf6RandMutate msuf6, Msuf6 parent) -> msuf6.MakeSorterModelFromIndexAndMod parent index modd |> simpleSorterModel.Msuf6
+        | (SmmMsufKRandMutate msufK, MsufK parent) -> msufK.MakeSorterModelFromIndexAndMod parent index modd |> simpleSorterModel.MsufK
         | _ -> failwith "Mutator and parent model types do not match."
 
 
@@ -256,6 +269,7 @@ module SimpleSorterModelMutator =
         | (SmmMsrsRandMutate msrs, Msrs parent) -> msrs.MakeSorterModelFromId parent sorterModelId |> simpleSorterModel.Msrs
         | (SmmMsuf4RandMutate msuf4, Msuf4 parent) -> msuf4.MakeSorterModelFromId parent sorterModelId |> simpleSorterModel.Msuf4
         | (SmmMsuf6RandMutate msuf6, Msuf6 parent) -> msuf6.MakeSorterModelFromId parent sorterModelId |> simpleSorterModel.Msuf6
+        | (SmmMsufKRandMutate msufK, MsufK parent) -> msufK.MakeSorterModelFromId parent sorterModelId |> simpleSorterModel.MsufK
         | _ -> failwith "Mutator and parent model types do not match."
 
 
@@ -267,6 +281,7 @@ module SimpleSorterModelMutator =
         | Msrs parent  -> parent.Id
         | Msuf4 parent -> parent.Id
         | Msuf6 parent -> parent.Id
+        | MsufK parent -> parent.Id
 
 
     // creates a map from mutant sorterModeIds to their parent sorterModelIds for a given list of mutant sorterModelIds,

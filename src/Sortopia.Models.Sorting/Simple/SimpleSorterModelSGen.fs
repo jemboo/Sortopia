@@ -39,6 +39,7 @@ type simpleSorterModelSGen =
         | SmmMsrsRandGen g -> g.RngFactory
         | SmmMsuf4RandGen g -> g.RngFactory
         | SmmMsuf6RandGen g -> g.RngFactory
+        | SmmMsufKRandGen g -> g.RngFactory
 
     member this.MakeSorterModelId (index: int<sortingGenIndex>) : Guid<sorterModelId> =
         CommonGen.makeSorterModelId this.Id index

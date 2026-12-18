@@ -28,12 +28,12 @@ module FunctionConfiguration =
                 (key = ParamKeys.snapshotIntervalKey.Name || key = ParamKeys.generationCurrentKey.Name || key = ParamKeys.generationFirstKey.Name))
 
     let resultsSpanKeys (config: resultsConfig) =
-        let definition = ResultsFunctionCatalog.require config.FunctionName
+        let definition = ResultsFunctionCatalog.forSavedVersion config.FunctionName config.FunctionVersion
         config.QueryParameterKeys |> List.filter (fun key -> definition.RequiredParameters |> List.exists (fun p -> p.Name = key))
 
     // A sealed snapshot remains readable when the installed implementation changes.
     let private validateResultsWithSetup (setup: setupConfig option) (config: resultsConfig) =
-        let definition = ResultsFunctionCatalog.require config.FunctionName
+        let definition = ResultsFunctionCatalog.forSavedVersion config.FunctionName config.FunctionVersion
         if String.IsNullOrWhiteSpace config.FunctionVersion then invalidArg "resultsFunctionVersion" "A results function version is required."
         if config.FunctionVersion = definition.Version then
             let dependencies = definition.OutputDependencies
@@ -85,7 +85,7 @@ module FunctionConfiguration =
         | _ -> ()
 
     let validateSetup requireSources (config: setupConfig) =
-        let definition = SetupFunctionCatalog.require config.FunctionName
+        let definition = SetupFunctionCatalog.forSavedVersion config.FunctionName config.FunctionVersion
         let pinned = config.Outputs |> List.filter (fun entry -> entry.SourceData.IsSome)
         if not pinned.IsEmpty then
             if config.FunctionName <> SetupFunctionNames.poolSource then invalidArg "sourceData" "Exact snapshot sources require sorter-pool.source."
@@ -110,14 +110,14 @@ module FunctionConfiguration =
                         invalidArg "sourceProjectId" $"Choose a source project for '{dataType}'; the selected setup function consumes this input."
 
     let private validateInputs executable (value: run) =
-        let results = ResultsFunctionCatalog.require value.ResultsFunctionName
+        let config = value.ProjectConfiguration.Results
+        let results = ResultsFunctionCatalog.forSavedVersion value.ResultsFunctionName config.FunctionVersion
         value.Reporting |> Option.iter (fun reporting ->
             SgdReporting.validate reporting |> ignore
             if not results.SupportsEvolutionReporting then invalidArg "reporting" "The selected results function does not support evolution reporting.")
         value.Sgd |> Option.iter (fun controls ->
             SgdRun.validate controls |> ignore
             if not results.SupportsEvolutionReporting then invalidArg "sgd" "Only SGD runs support snapshot controls.")
-        let config = value.ProjectConfiguration.Results
         if executable then version (string config.FunctionName) config.FunctionVersion results.Version
         if executable && results.SupportsEvolutionReporting && value.Sgd.IsNone then
             invalidArg "sgd" "Set SnapshotInterval and SnapshotCount on the SGD run."
@@ -129,7 +129,7 @@ module FunctionConfiguration =
             if executable && not results.SourceDataTypes.IsEmpty then invalidArg "resultsFunctionName" "This results function requires a branch run with setup data."
         | Some settings ->
             let spans = value.SetupParameterSpans.Value
-            let setup = SetupFunctionCatalog.require settings.FunctionName
+            let setup = SetupFunctionCatalog.forSavedVersion settings.FunctionName settings.FunctionVersion
             if executable then version (string settings.FunctionName) settings.FunctionVersion setup.Version
             if settings.FunctionVersion = setup.Version then
                 let setup =

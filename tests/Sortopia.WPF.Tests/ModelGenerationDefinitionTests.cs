@@ -23,6 +23,7 @@ public sealed class ModelGenerationDefinitionTests
     [InlineData("msrs", "3", "reflection-symmetric (MSRS)")]
     [InlineData("msuf4", "7", "4-channel seed unfolding (MSUF4)")]
     [InlineData("msuf6", "2", "6-channel seed unfolding (MSUF6)")]
+    [InlineData("msuf_k", "2", "MSRS seed unfolding (MSUF_K)")]
     public void Algorithm_registrations_preserve_published_versions_and_descriptions(string algorithm, string version, string description)
     {
         void Check<T>(functionDefinition<T> definition, bool selects)

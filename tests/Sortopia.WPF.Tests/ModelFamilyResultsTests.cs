@@ -18,7 +18,7 @@ public sealed class ModelFamilyResultsTests
     };
     public static IEnumerable<object[]> Choices =>
         from functionGroup in new[] { "sorter-model-set.prefix", "sorter-model-set.uniform", "sorter-sgd-gen_inputs.standard" }
-        from algorithm in new[] { "msce", "mssi", "msrs", "msuf4", "msuf6" }
+        from algorithm in new[] { "msce", "mssi", "msrs", "msuf4", "msuf6", "msuf_k" }
         from family in new[] { "Simple", "SimpleR", "SimpleS" }
         select new object[] { functionGroup, algorithm, family };
 

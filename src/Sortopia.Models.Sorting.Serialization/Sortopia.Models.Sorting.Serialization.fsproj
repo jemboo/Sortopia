@@ -16,6 +16,7 @@
     <Compile Include="Simple/Uf6/Msuf6Dto.fs" />
     <Compile Include="Simple/Uf6/Msuf6RandGenDto.fs" />
     <Compile Include="Simple/Uf6/Msuf6RandMutateDto.fs" />
+    <Compile Include="Simple/UfK/MsufKDto.fs" />
     <Compile Include="Simple/SimpleSorterModelDto.fs" />
     <Compile Include="Simple/SimpleSorterModelRDto.fs" />
     <Compile Include="Simple/SimpleSorterModelSDto.fs" />
