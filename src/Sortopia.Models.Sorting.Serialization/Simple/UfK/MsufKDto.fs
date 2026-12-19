@@ -12,8 +12,17 @@ open Sortopia.Permutations.Serialization.TwoOrbitUnfolder
 
 type msufKStageDto = { Seed: permRsDto; Steps: twoOrbitUfStepDto array }
 type msufKDto = { Id: Guid; Width: int; Prefix: int array; Stages: msufKStageDto array }
+type packedMsufK20Dto = { Id: Guid; Prefix: int[]; StageCodes: byte[] }
 
 module MsufKDto =
+    let tryPack (model: msuf_k) =
+        match model.TryGetPacked20() with
+        | ValueSome bytes -> ValueSome { Id = %model.Id; Prefix = PrefixDto.encode model.Prefix; StageCodes = bytes }
+        | ValueNone -> ValueNone
+
+    let unpack (dto: packedMsufK20Dto) =
+        msuf_k.fromPacked20 (UMX.tag dto.Id) (PrefixDto.decode dto.Prefix) dto.StageCodes
+
     let fromDomain (model: msuf_k) =
         { Id = %model.Id; Width = int model.ChannelCount; Prefix = PrefixDto.encode model.Prefix
           Stages = model.Stages |> Array.map (fun stage ->

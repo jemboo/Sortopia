@@ -34,12 +34,15 @@ type msufKRandGen =
 
     member x.MakeSorterModelFromId (id: Guid<sorterModelId>) =
         let rng = x.rng.Create %id
-        let stages = Array.init (int x.length) (fun _ ->
-            let seed = PermRsOps.makeRandomPerm_Rs rng.NextIndex rng.NextFloat x.seed (2 * x.k)
-            let steps = x.widths |> Array.map (fun width ->
-                TwoOrbitTypeOps.makeRandomTwoOrbitUnfolderStep rng.NextFloat width x.unfolding)
-            msufKStage.create seed steps)
-        msuf_k.create id x.width x.prefix stages
+        if int x.width = 20 then
+            msuf_k.Generate20 id x.prefix (int x.length) rng.NextIndex rng.NextFloat x.seed x.unfolding
+        else
+            let stages = Array.init (int x.length) (fun _ ->
+                let seed = PermRsOps.makeRandomPerm_Rs rng.NextIndex rng.NextFloat x.seed (2 * x.k)
+                let steps = x.widths |> Array.map (fun width ->
+                    TwoOrbitTypeOps.makeRandomTwoOrbitUnfolderStep rng.NextFloat width x.unfolding)
+                msufKStage.create seed steps)
+            msuf_k.create id x.width x.prefix stages
 
     member x.MakeSorterModelFromIndex index = x.MakeSorterModelFromId (x.MakeSorterModelId index)
 

@@ -73,11 +73,7 @@ type msufKRandMutate private (rng: rngFactory, seedRate: float, rate: float,
     member _.MakeSorterModelFromId (parent: msuf_k) (childId: Guid<sorterModelId>) =
         let random = rng.Create %childId
         let levels = transitions[parent.P].Value
-        parent.MapStages(childId, fun stage ->
-            let mode = seedActions.PickMode random.NextFloat
-            let seed = PermRsOps.mutatePerm_Rs random.NextIndex mode stage.Seed
-            stage.Mutate(seed, fun i step ->
-                TwoOrbitTypeOps.mutateTwoOrbitUnfolderStep random.NextFloat levels[i] step))
+        parent.Mutate(childId, random.NextIndex, random.NextFloat, seedActions, levels)
 
     member x.MakeSorterModelFromIndexAndMod parent index modd =
         x.MakeSorterModelFromId parent (x.MakeSorterModelId parent index modd)

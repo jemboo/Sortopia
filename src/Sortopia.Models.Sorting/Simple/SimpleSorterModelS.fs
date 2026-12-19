@@ -37,9 +37,9 @@ type simpleSorterModelS =
             | Msce model -> model.CeCodes |> active |> Array.map Ce.fromIndex
             | Mssi model -> model.Perm_Sis |> active |> Array.collect ModelPrefix.expandPermutation
             | Msrs model -> model.Perm_Rss |> active |> Array.collect (fun entry -> Ce.fromPermSi entry.PermSi)
-            | Msuf4 model -> model.TwoOrbitUnfolder4s |> active |> Array.collect (fun entry -> Ce.fromPermSi entry.MakePerm_Si)
+            | Msuf4 model -> model.SelectedStages (fun i -> this.activators[i]) |> Array.concat
             | Msuf6 model -> model.TwoOrbitUnfolder6s |> active |> Array.collect (fun entry -> Ce.fromPermSi entry.MakePerm_Si)
-            | MsufK model -> model.Stages |> active |> Array.collect (fun entry -> Ce.fromPermSi entry.MakePerm_Si)
+            | MsufK model -> model.SelectedStages (fun i -> this.activators[i]) |> Array.concat
         ModelPrefix.truncate maxCeLength allCes
 
     member this.MakeSorter (maxCeLength: int<ceLength> option) : sorter =

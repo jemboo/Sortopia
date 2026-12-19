@@ -16,6 +16,7 @@
     <Compile Include="Simple/Si/Mssi.fs" />
     <Compile Include="Simple/Si/MssiRandGen.fs" />
     <Compile Include="Simple/Si/MssiRandMutate.fs" />
+    <Compile Include="Simple/Uf4/PackedStages32.fs" />
     <Compile Include="Simple/Uf4/Msuf4.fs" />
     <Compile Include="Simple/Uf4/Msuf4RandGen.fs" />
     <Compile Include="Simple/Uf4/Msuf4RandMutate.fs" />

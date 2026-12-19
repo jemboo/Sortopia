@@ -72,9 +72,9 @@ module RandomNetwork =
                 result.ToArray()
             | simpleSorterModel.Mssi model -> model.Perm_Sis |> Array.map fromPermutation
             | simpleSorterModel.Msrs model -> model.Perm_Rss |> Array.map (fun p -> fromPermutation p.PermSi)
-            | simpleSorterModel.Msuf4 model -> model.TwoOrbitUnfolder4s |> Array.map (fun p -> fromPermutation p.MakePerm_Si)
+            | simpleSorterModel.Msuf4 model -> model.SelectedStages (fun _ -> true) |> Array.map (fun ces -> stage.create ces channels)
             | simpleSorterModel.Msuf6 model -> model.TwoOrbitUnfolder6s |> Array.map (fun p -> fromPermutation p.MakePerm_Si)
-            | simpleSorterModel.MsufK model -> model.Stages |> Array.map (fun p -> fromPermutation p.MakePerm_Si)
+            | simpleSorterModel.MsufK model -> model.SelectedStages (fun _ -> true) |> Array.map (fun ces -> stage.create ces channels)
         let prefixStages = StageBuilderSequence.toStageSequence channels (SimpleSorterModel.getPrefix model)
         stageSequence.create (Array.append prefixStages.Stages suffixStages) channels
 

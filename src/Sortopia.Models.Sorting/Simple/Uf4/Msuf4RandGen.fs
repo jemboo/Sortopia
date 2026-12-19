@@ -86,11 +86,11 @@ type msuf4RandGen =
         let rates = this.genRates
         let width = this.channelCount
 
-        let twoOrbitUnfolder4s =
-            Array.init sc (fun _ ->
-                RandomUnfolderOps4.makeRandomTwoOrbitUf4 rando.NextFloat rates)
-
-        msuf4.create id width this.Prefix twoOrbitUnfolder4s
+        if int width = 32 && rates.OpsGenRatesArray.Length = 3 then
+            msuf4.Generate32 id this.prefix sc rando.NextFloat rates
+        else
+            let stages = Array.init sc (fun _ -> RandomUnfolderOps4.makeRandomTwoOrbitUf4 rando.NextFloat rates)
+            msuf4.create id width this.prefix stages
 
 
     member this.MakeSorterModelFromIndex (index: int<sortingGenIndex>) : msuf4 =

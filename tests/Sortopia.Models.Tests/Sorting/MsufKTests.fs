@@ -10,6 +10,7 @@ open Sortopia.Models.Sorting.Simple
 open Sortopia.Models.Sorting.Simple.UfK
 open Sortopia.Models.Sorting.Serialization
 open Sortopia.Models.Sorting.Serialization.Simple
+open Sortopia.Models.Sorting.Serialization.Simple.UfK
 open Sortopia.Permutations
 open Sortopia.Sorting
 open Sortopia.Sorting.Networks
@@ -18,6 +19,104 @@ let private prefix = [| ce.create 0 1; ce.create 0 2 |]
 let private seedId = Guid.Parse("e623d822-0186-46cf-8c77-e95c89eca482") |> UMX.tag<sorterModelId>
 let private generator (width: int) = MsufKRandGen.createUniform rngFactory.LcgFactory (UMX.tag width) prefix 12<stageLength>
 let private bytes model = SimpleSorterModelDto.fromDomain (simpleSorterModel.MsufK model) |> MessagePackSetup.serialize
+
+let private packed (m: msuf_k) =
+    match m.TryGetPacked20() with
+    | ValueSome codes -> codes
+    | _ -> failwith "Expected packed 20-channel stages."
+
+[<Fact>]
+let ``all 19683 packed stages round trip and expand in original comparator order`` () =
+    let codes = [| for seed in 0..80 do
+                       for step in 0..242 do
+                           yield byte seed
+                           yield byte step |]
+    let model = msuf_k.fromPacked20 seedId prefix codes
+    let stages = model.Stages
+    Assert.Equal(19683, stages.Length)
+    let seeds = Array.init 81 (fun i -> stages[i * 243].Seed.Array)
+    Assert.Equal<int[]>(seeds |> Array.distinct |> Array.sort, seeds)
+    Assert.Equal<int>([|1; 0; 3; 2; 5; 4; 7; 6; 9; 8|], seeds[0])
+    Assert.Equal<int>([|9 .. -1 .. 0|], seeds[80])
+    let modes = [|twoOrbitPairType.Ortho; twoOrbitPairType.Para; twoOrbitPairType.SelfRefl|]
+    for code = 0 to 242 do
+        let expected = Array.init 5 (fun i -> modes[code / pown 3 i % 3])
+        Assert.Equal<twoOrbitPairType>(expected, stages[code].Steps[0].TwoOrbitPairTypes)
+    let rebuilt = msuf_k.create seedId 20<channelCount> prefix stages
+    Assert.Equal<byte>(codes, packed rebuilt)
+    let full = stages |> Array.collect (fun s -> Ce.fromPermSi s.MakePerm_Si)
+    Assert.Equal<ce>(Array.append prefix full, (model.MakeSorter None).Ces)
+    for n in [0; 1; 9; 10; 11; full.Length - 1; full.Length + 1] do
+        Assert.Equal<ce>(Array.append prefix (Array.truncate n full), (model.MakeSorter(Some (UMX.tag n))).Ces)
+    Assert.Throws<ArgumentException>(fun () -> model.MakeSorter(Some -1<ceLength>) |> ignore) |> ignore
+
+[<Fact>]
+let ``packing preserves seed and unfolding draws across generators and both mutation variants`` () =
+    let seedRates = opsGenRates.create (0.15, 0.25, 0.60)
+    let stepRates = opsGenRates.create (0.55, 0.40, 0.05)
+    for factory in [rngFactory.LcgFactory; rngFactory.SmxFactory; rngFactory.NetFactory] do
+        let gen = MsufKRandGen.create factory 20<channelCount> prefix 1024<stageLength> seedRates stepRates
+        let rng = factory.Create %seedId
+        let expected = Array.init 1024 (fun _ ->
+            let seed = PermRsOps.makeRandomPerm_Rs rng.NextIndex rng.NextFloat seedRates 10
+            let step = TwoOrbitTypeOps.makeRandomTwoOrbitUnfolderStep rng.NextFloat 10 stepRates
+            msufKStage.create seed [|step|])
+        let parent = gen.MakeSorterModelFromId seedId
+        Assert.Equal<msufKStage>(expected, parent.Stages)
+        for variant in [mutatorVariant.V1; mutatorVariant.V2] do
+            let m = msufKRandMutate.createWithWeights factory 0.83 0.43 (1., 4., 3.) (3., 1., 2.) variant
+            let seedActions = opsActionRates.createMod 0.83 1. 4. 3.
+            let transitions = opsActionRates.createMod 0.43 3. 1. 2. |> opsTransitionRates.createUniformFromRates
+            let id = m.MakeSorterModelId parent 3<mutationIndex> 7<mutationMod>
+            let r = factory.Create %id
+            let mutated = expected |> Array.map (fun s ->
+                let mode = seedActions.PickMode r.NextFloat
+                let seed = PermRsOps.mutatePerm_Rs r.NextIndex mode s.Seed
+                let step = TwoOrbitTypeOps.mutateTwoOrbitUnfolderStep r.NextFloat transitions s.Steps[0]
+                msufKStage.create seed [|step|])
+            let child = m.MakeSorterModelFromIndexAndMod parent 3<mutationIndex> 7<mutationMod>
+            Assert.Equal(id, child.Id)
+            Assert.Equal<msufKStage>(mutated, child.Stages)
+            Assert.Equal<msufKStage>(expected, parent.Stages)
+
+[<Fact>]
+let ``packed and legacy payloads preserve stages and reject invalid codes`` () =
+    let model = (generator 20).MakeSorterModelFromId seedId
+    let legacy = simpleSorterModelDto.MsufK (MsufKDto.fromDomain model) |> MessagePackSetup.serialize
+    let current = bytes model
+    Assert.True(current.Length < legacy.Length / 2)
+    for payload in [legacy; current] do
+        match MessagePackSetup.deserialize<simpleSorterModelDto> payload |> SimpleSorterModelDto.toDomain with
+        | simpleSorterModel.MsufK saved ->
+            Assert.Equal(seedId, saved.Id)
+            Assert.Equal<ce>(prefix, saved.Prefix)
+            Assert.Equal<byte>(packed model, packed saved)
+        | _ -> failwith "Expected MSUF_K"
+    for code in [null; [||]; [|0uy|]; [|0uy;0uy;81uy;0uy|]; [|80uy;243uy|]] do
+        Assert.Throws<ArgumentException>(fun () -> msuf_k.fromPacked20 seedId prefix code |> ignore) |> ignore
+    let ordinary = (generator 24).MakeSorterModelFromId seedId
+    Assert.True(ordinary.TryGetPacked20().IsNone)
+    Assert.Equal<byte>(simpleSorterModelDto.MsufK (MsufKDto.fromDomain ordinary) |> MessagePackSetup.serialize, bytes ordinary)
+
+[<Fact>]
+let ``activators and concurrent readers never expose the shared comparator table`` () =
+    let codes = [| 0uy; 0uy; 7uy; 81uy; 80uy; 242uy |]
+    let model = msuf_k.fromPacked20 seedId [||] codes
+    let value = simpleSorterModel.MsufK model
+    let expected = model.Stages |> Array.map (fun s -> Ce.fromPermSi s.MakePerm_Si)
+    codes[0] <- 99uy
+    (packed model)[1] <- 255uy
+    let s = simpleSorterModelS.create value [|true;false;true|]
+    let r = simpleSorterModelR.create value 2 [|1;-1;2|]
+    let active = Array.append expected[0] expected[2] |> Array.take 14
+    Assert.Equal<ce>(active, (s.MakeSorter(Some 14<ceLength>)).Ces)
+    Assert.Equal<ce>(active, (r.MakeSorter(Some 14<ceLength>)).Ces)
+    let stages = expected |> Array.map (fun ces -> stage.create ces 20<channelCount>)
+    Assert.Equal<stage>(stages, (RandomNetwork.toStages value).Stages)
+    System.Threading.Tasks.Parallel.For(0, 512, fun _ ->
+        let ces = (model.MakeSorter None).Ces
+        Assert.Equal<ce>(Array.concat expected, ces)
+        ces[0] <- ce.create 0 19) |> ignore
 
 [<Theory>]
 [<InlineData(4, 4, 0)>]

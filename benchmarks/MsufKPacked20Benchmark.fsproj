@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="ToroidalPacking.fs" />
+    <Compile Include="MeasureMsufKPacked20.fs" />
+    <ProjectReference Condition="'$(ReferenceBuild)' == ''" Include="../src/Sortopia.FileDb/Sortopia.FileDb.fsproj" />
+    <!-- Use the same driver against an older CLI's Release binaries. -->
+    <Reference Condition="'$(ReferenceBuild)' != ''"
+               Include="$(ReferenceBuild)/Sortopia.*.dll;$(ReferenceBuild)/FSharp.UMX.dll;$(ReferenceBuild)/MessagePack*.dll;$(ReferenceBuild)/Microsoft.NET.StringTools.dll" />
+  </ItemGroup>
+</Project>

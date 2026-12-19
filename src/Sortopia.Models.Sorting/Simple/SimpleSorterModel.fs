@@ -32,7 +32,7 @@ module SimpleSorterModel =
         | Msce model -> model.CeCodes.Length
         | Mssi model -> model.Perm_Sis.Length
         | Msrs model -> model.Perm_Rss.Length
-        | Msuf4 model -> model.TwoOrbitUnfolder4s.Length
+        | Msuf4 model -> int model.StageLength
         | Msuf6 model -> model.TwoOrbitUnfolder6s.Length
         | MsufK model -> int model.StageLength
 
@@ -88,9 +88,9 @@ module SimpleSorterModel =
         | Msce m -> msce.create id width prefix m.CeCodes |> Msce
         | Mssi m -> mssi.create id width prefix m.Perm_Sis |> Mssi
         | Msrs m -> msrs.create id width prefix m.Perm_Rss |> Msrs
-        | Msuf4 m -> msuf4.create id width prefix m.TwoOrbitUnfolder4s |> Msuf4
+        | Msuf4 m -> m.WithPrefix(id, prefix) |> Msuf4
         | Msuf6 m -> msuf6.create id width prefix m.TwoOrbitUnfolder6s |> Msuf6
-        | MsufK m -> msuf_k.create id width prefix m.Stages |> MsufK
+        | MsufK m -> m.WithPrefix(id, prefix) |> MsufK
 
     let getCeLength (model: simpleSorterModel) : int<ceLength> =
         match model with

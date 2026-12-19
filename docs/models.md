@@ -96,6 +96,25 @@ seed settings and use the same mutation weights for both levels. The
 [stage budget](stage-lengths.md) uses the MSRS estimate at the final width
 until MSUF_K measurements are available.
 
+### Compact 20-channel MSUF_K stages
+
+At 20 channels each suffix stage uses two bytes in memory and in new model
+and checkpoint payloads. The first byte indexes the 81 complete
+reflection-symmetric 10-channel seed permutations in lexicographic order.
+The second byte encodes the five unfolding decisions as a base-three integer
+from 0 through 242, with the first decision in the least significant position.
+Ortho, Para and SelfRefl have values 0, 1 and 2.
+
+Sortopia computes all 19,683 expansions once on first use and shares the
+immutable table across workers. Each entry contains ten comparators in the
+original order. Two different encodings can produce the same comparators.
+Keeping both codes preserves the seed and unfolding choices for later mutation,
+including those beyond the current CE cutoff. The table itself is never saved.
+
+The updated reader loads earlier expanded models and checkpoints directly.
+New compact files require an updated reader. Other MSUF_K widths keep the
+expanded representation. No configuration or parameter changes are required.
+
 ## Fixed prefixes
 
 Each concrete simple model (`msce`, `mssi`, `msrs`, `msuf4`, `msuf6`, `msuf_k`) and generator owns a `prefix: ce array`. Constructors take it immediately after the channel count, for example `msce.create id channelCount prefix ceCodes` and `SimpleSorterModelGen.makeUniform rng channelCount prefix stages modelType excludeSelfCe`. Empty prefixes are allowed; null arrays and endpoints outside the model width are rejected. Inputs and exposed `Prefix` arrays are copied. Prefix contents participate in model and generator equality. SimpleR/S and their generators expose the underlying prefix without storing another copy.

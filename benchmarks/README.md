@@ -1,5 +1,289 @@
 # Evaluation performance
 
+## MSUF_K at generation 5,000 on Ls_cc-20
+
+The mature-grid test uses the same work item and evolution settings as
+the sparse-grid test below. It resumes the saved Diffuse population for
+four generations, with one member per pool at capacity. Standard and Scan
+use this same starting population and generation with their own schedules.
+Standard migrates one member every two generations. Scan has dwell time two.
+Diffuse keeps the saved seed of zero. The first step includes the scheduled
+CE cutoff adjustment. There are no checkpoint writes in the timed interval.
+
+### Results
+
+The comparison uses the original reader and checkpoint before the change,
+and the updated reader with a verified packed copy afterward. The table
+reports medians of five trials. Time changes compare the two medians.
+
+| Mode | Seconds before → packed | µs per member per generation before → packed | Time change | Packed faster in paired trials |
+| --- | ---: | ---: | ---: | ---: |
+| Standard | 32.95 → 15.18 | 577.4 → 266.0 | −53.9% | 5 of 5 |
+| Scan | 11.16 → 13.24 | 173.2 → 205.4 | +18.6% | 2 of 5 |
+| Diffuse | 12.42 → 14.10 | 192.7 → 218.8 | +13.6% | 3 of 5 |
+
+Standard was faster in each pair. The size of that gain varied. The other
+two modes showed mixed results. The timing ranges below make a long-run
+speed estimate unreliable, particularly for Scan and Diffuse. No trials
+were removed. The original three rounds were extended to five because the
+same unchanged build varied by several times between runs.
+
+| Mode | Original range (µs) | Packed range (µs) | Peak including load (MiB), original → packed | Sampled evolution peak (MiB), original → packed |
+| --- | ---: | ---: | ---: | ---: |
+| Standard | 254.3–1,012.8 | 213.8–445.8 | 2,742.6 → 178.4 | 2,630.2 → 149.6 |
+| Scan | 154.4–207.5 | 109.1–370.7 | 2,736.8 → 178.3 | 2,612.6 → 156.9 |
+| Diffuse | 141.2–731.8 | 122.1–413.0 | 2,731.1 → 178.4 | 2,612.6 → 157.7 |
+
+Peak resident memory including load dropped by about 93.5% in each mode.
+The live managed heap after loading and collection fell from about 903 MiB
+to 22.6 MiB. In three additional compatibility runs the **updated build
+reading the original checkpoint** peaked at 1,941.0 MiB (Standard),
+1,941.2 MiB (Scan) and 1,938.2 MiB (Diffuse). The expansion of older
+payloads during loading accounts for much of this difference. Only the
+benchmark copy was re-encoded. The workspace checkpoint was unchanged.
+
+All 33 runs agreed within their respective modes on each generation's
+member count and the final summary digest. The first pair for each mode
+also matched on the complete normalized final population, including the
+lattice, evaluations and every stored model stage. These checks ran after
+timing and memory capture.
+
+### How to interpret the measurements
+
+Each build ran once per mode in each of five rounds on a Ryzen 9 7945HX,
+using fresh Release processes, eight workers and workstation GC. Mode order
+rotated each round and build order alternated between pairs. Each trial
+times the evolution call including validation, scheduling, first-use
+expansion and member counting. Checkpoint input, pre-run GC, and verification
+are excluded. Time per member is wall time divided by the sum of the four
+starting population counts, independent of the number of children evaluated
+or migrants reevaluated.
+
+| Mode | 5,000 | 5,001 | 5,002 | 5,003 | 5,004 | Starting members summed across steps |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard | 16,140 | 16,139 | 12,393 | 12,391 | 10,572 | 57,063 |
+| Scan | 16,140 | 16,008 | 16,123 | 16,165 | 16,143 | 64,436 |
+| Diffuse | 16,140 | 16,008 | 16,112 | 16,175 | 16,168 | 64,435 |
+
+The process peak is the Windows working-set high-water mark through the
+end of evolution. The evolution-only peak is sampled every 10 ms, including
+both endpoints, after a compacting collection clears temporary loading
+objects. The working set can still contain pages retained from loading.
+Sampling can miss very brief peaks. Live managed bytes and cumulative
+allocations are separate measurements. All memory units use powers of two.
+
+### Repeating the mature-grid benchmark
+
+Use the two driver paths, work item and original snapshot from the
+reproduction section below. The updated driver saves the same population
+to a fresh benchmark directory and checks the round trip using normalized
+model data. No workspace migration is needed.
+
+```powershell
+$out = "$root/matureRepeat"
+dotnet $after $item encode-snapshot $snapshot "$out/compact"
+$packed = (Get-ChildItem "$out/compact/Source/data/results/SorterPoolSet" -Filter "*.msgpack").FullName
+$modes = "Standard", "Scan", "Diffuse"
+foreach ($round in 0..4) {
+    foreach ($offset in 0..2) {
+        $mode = $modes[($round + $offset) % 3]
+        $order = if (($round + $offset) % 2) { "New", "Old" } else { "Old", "New" }
+        foreach ($version in $order) {
+            $driver = if ($version -eq "New") { $after } else { $before }
+            $file = if ($version -eq "New") { $packed } else { $snapshot }
+            $check = @(if ($round -eq 0) { "check" })
+            dotnet $driver $item measure-resume $mode $file 4 "$out/$($round+1)-$mode-$version.json" @check
+            if ($LASTEXITCODE) { throw "Benchmark failed" }
+        }
+    }
+}
+foreach ($mode in $modes) {
+    dotnet $after $item measure-resume $mode $snapshot 4 "$out/$mode-original-file.json"
+}
+```
+
+## Compact 20-channel MSUF_K stages on Ls_cc-20
+
+[MeasureMsufKPacked20.fs](MeasureMsufKPacked20.fs) reads the run parameters
+and their exact setup outputs. These measurements used a copy of
+`Ls_cc-20/Evo/GridSize_128/pramsA`, work item
+`bf0539ac-d188-1307-f228-68af63da3343`. The 128×128 lattice started with
+2,048 members, 329 suffix stages per member, and 59,049 sortable inputs.
+The run uses capacity one, unlimited lifespan, MutationMod 0, Global
+distinctness, no genealogy, and LCG with V2 mutation. Both modification
+probabilities are 0.03. Each group of weights is 1, 0.1, 1.
+
+The driver keeps the saved Diffuse seed of zero. For the other modes it uses
+the same source and evolution parameters, with migration of one member every
+two generations for Standard and dwell time two for Scan. Each Release
+process uses eight workers and workstation GC. After two warmup generations
+of Scan, it rotates the order of the three modes over three trials. Each
+trial starts from the same input and runs six generations. The medians
+exclude input loading, cache warmup, verification and checkpoint I/O.
+
+| Mode | Elapsed seconds, old → packed | Time saved | CPU seconds, old → packed | Allocated MiB, old → packed |
+| --- | ---: | ---: | ---: | ---: |
+| Standard | 15.089 → 10.646 | 29.4% | 103.53 → 78.67 | 50,738 → 12,349 |
+| Scan | 7.453 → 5.456 | 26.8% | 48.67 → 40.42 | 19,467 → 5,321 |
+| Diffuse | 6.842 → 5.019 | 26.6% | 46.38 → 35.91 | 18,528 → 5,075 |
+
+Allocated MiB measures cumulative managed allocations across workers.
+These trials cover the initial sparse lattice. The separate generation
+5,000 replay below checks correctness on a nearly full lattice.
+
+Deserializing a second copy of the initial population added 116.61 MiB of
+live managed data before packing and 4.86 MiB afterward, a reduction of 95.8%.
+Its uncompressed MessagePack size fell from 67.94 MiB to 3.04 MiB. This
+measurement excludes the shared 1.50 MiB comparator table and other process
+memory. Reading the original expanded setup still has a conversion cost.
+That first load allocated 624.7 MiB in the updated build and 587.3 MiB in
+the original build. The updated reader can use compact payloads directly
+on subsequent reads of newly saved data.
+
+### Correctness checks
+
+[ToroidalPacking.fs](ToroidalPacking.fs) compares each generation after
+converting packed models to the original expanded DTO. This includes every
+stored decision, even past the active CE cutoff. It separately compares the
+encoded summary rows. The driver writes generation 2 through the temporary
+snapshot API with pending summary rows and generation 3 through the permanent
+database API. It then resumes from both builds' checkpoints using four workers
+for temporary snapshots and one worker for permanent snapshots.
+
+All 21 generation comparisons and 12 resumes matched, including the pending
+summary rows. The checkpoint files have different encodings. The updated
+reader accepts both, while older builds require the original format.
+
+| Mode | Generation 2 temporary bytes, old → packed | Generation 3 permanent bytes, old → packed |
+| --- | ---: | ---: |
+| Standard | 10,869,169 → 4,959,947 | 8,602,875 → 2,688,149 |
+| Scan | 11,625,419 → 4,929,924 | 10,283,664 → 2,897,849 |
+| Diffuse | 11,653,984 → 4,938,085 | 9,254,477 → 2,591,828 |
+
+An additional check used the actual generation 5,000 Diffuse checkpoint
+`a44737cf-0fca-eab1-c974-a4ae10508c15.msgpack`. Both builds loaded 16,140
+members and advanced to 16,008 members at generation 5,001. Population and
+summary hashes matched at both generations. This check hashes the lattice
+and batches of 256 pools to limit memory during the comparison.
+
+### Reproduction with saved inputs
+
+Use a copy of the project folder with the project definition, run parameters,
+referenced setup outputs and the generation 5,000 snapshot. Keep the earlier
+CLI Release output in `artifacts/CompactK20/old` and use fresh verification
+directories. Each TIME line reports seconds elapsed, CPU seconds and total
+allocated MiB.
+
+```powershell
+$root = "artifacts/CompactK20"
+$project = "benchmarks/MsufKPacked20Benchmark.fsproj"
+$item = "$root/fixture/runParameters/bf0539ac-d188-1307-f228-68af63da3343.msgpack"
+$snapshot = "$root/fixture/data/results/SorterPoolSet/a44737cf-0fca-eab1-c974-a4ae10508c15.msgpack"
+$old = (Resolve-Path "$root/old").Path
+dotnet build $project -c Release "-p:ReferenceBuild=$old" -o "$root/driverOld"
+dotnet build $project -c Release -o "$root/driverNew"
+$before = "$root/driverOld/MsufKPacked20Benchmark.dll"
+$after = "$root/driverNew/MsufKPacked20Benchmark.dll"
+dotnet $before $item verify "$root/oldReplay"
+dotnet $after $item verify "$root/packedReplay" "$root/oldReplay"
+$oldFrames = dotnet $before $item replay-diffuse $snapshot
+$newFrames = dotnet $after $item replay-diffuse $snapshot
+Compare-Object $oldFrames $newFrames
+dotnet $before $item measure
+dotnet $after $item measure
+```
+
+## Packed 32-channel MSUF4 stages and expansion caching
+
+[MeasureMsuf4Packed32.fs](MeasureMsuf4Packed32.fs) compares the three toroidal
+evolution modes on the same deterministic 8×8 lattice with four members per
+pool. The source has 256 models, 512 stored suffix stages each, and the 32-channel
+four-stage PrefixA with 28,224 distinct outputs in Bitv512 tests. The stage
+count is specific to this benchmark. It leaves application defaults unchanged.
+
+The fixture uses LCG, weights 2.5/1/0.05, V2 mutation with both modification
+probabilities at 0.03, MutationMod 1, Global distinctness, genealogy tracking,
+and one child per parent. Standard migrates one member every two generations,
+Scan uses dwell time two, and Diffuse uses seed 1770. The CE cutoff adjusts
+every three generations. The earlier CPU profile below uses 4,194,307 inputs
+and 128 stages. Evaluation costs a much larger fraction of time in that case.
+
+### Evolution measurements
+
+Release builds ran on a Ryzen 9 7945HX with eight workers and workstation GC.
+Each process warmed up with two Scan generations and rotated the order of the
+three modes over three trials. The table reports medians over six trials per
+build and mode, using separate processes in baseline, packed, packed, baseline
+order. Each trial runs six generations, excluding source creation, checkpoint
+I/O and verification. Allocations measure cumulative managed allocation traffic.
+
+| Mode | Elapsed seconds, old → packed | Time reduction | CPU seconds, old → packed | Allocated MiB, old → packed |
+| --- | ---: | ---: | ---: | ---: |
+| Standard | 4.694 → 3.497 | 25.5% | 29.71 → 22.82 | 18,688 → 3,929 |
+| Scan | 3.233 → 2.311 | 28.5% | 20.13 → 15.63 | 10,148 → 2,365 |
+| Diffuse | 2.935 → 2.031 | 30.8% | 18.54 → 13.88 | 10,114 → 2,356 |
+
+Elapsed times varied considerably. For example, baseline Standard ranged
+from 4.27 to 18.90 seconds, while packed Standard ranged from 2.98 to 4.02.
+All samples are included. An earlier six-trial comparison before the display
+and activator changes gave reductions of 42%, 37%, and 39% respectively.
+Allocation reductions were consistent across both comparisons, at 79% for
+Standard and 77% for Scan and Diffuse.
+
+Deserializing a second copy of the starting population added approximately
+46.24 MiB of live managed data before packing and 0.62 MiB afterward. Its
+uncompressed MessagePack representation fell from 19.59 to 0.46 MiB. These
+figures exclude the shared expansion cache, transient buffers, and other
+process memory. The cache holds up to 262,144 expansions (about 48 MiB when
+full on x64), with separate small tables for unfolding choices.
+
+On a full 512×512 lattice with four members per pool and 512 stored stages,
+the packed stage bytes alone would occupy 1.50 GiB per population. This
+benchmark does not establish the peak RAM of that run. Peak usage also
+depends on overlapping populations, genealogy, evaluation and checkpoint I/O.
+
+### Checkpoints and replay
+
+The driver compares generation 0 through 6 for every mode. It converts only
+the genotype representation back to the expanded DTO for comparison, then
+hashes the complete population and separately encoded summary rows. All 21
+generation comparisons matched the baseline, including IDs, inactive stages,
+evaluations, pool ordering, cutoffs, lineage and lattice positions.
+
+For each mode, both the old and new files resumed through generation 6.
+Generation 2 used a temporary checkpoint with pending summaries and four
+workers. Generation 3 used a permanent checkpoint and one worker. All 12
+resumes reproduced every remaining generation and the pending rows matched.
+The new format requires an updated reader. The existing files stay readable.
+
+| Mode | Generation 2 temporary bytes, old → packed | Generation 3 permanent bytes, old → packed |
+| --- | ---: | ---: |
+| Standard | 3,516,112 → 344,362 | 3,892,418 → 346,061 |
+| Scan | 3,911,506 → 424,194 | 3,902,082 → 436,212 |
+| Diffuse | 3,910,655 → 425,108 | 3,897,881 → 394,257 |
+
+### Reproduction
+
+Run from the repository root. Place the unmodified Release CLI output from
+commit `af3a4a6` in `artifacts/Compact32/old` before building the candidate.
+Use fresh verification directories. The comparison reads the baseline files.
+Each TIME line gives elapsed seconds, CPU seconds, and allocated MiB.
+
+```powershell
+$root = "artifacts/Compact32"
+$project = "benchmarks/Msuf4Packed32Benchmark.fsproj"
+$old = (Resolve-Path "$root/old").Path
+dotnet build $project -c Release "-p:ReferenceBuild=$old" -o "$root/driverOld"
+dotnet build $project -c Release -o "$root/driverNew"
+$before = "$root/driverOld/Msuf4Packed32Benchmark.dll"
+$after = "$root/driverNew/Msuf4Packed32Benchmark.dll"
+dotnet $before verify "$root/baseline"
+dotnet $after verify "$root/candidate" "$root/baseline"
+foreach ($driver in $before, $after, $after, $before) {
+    dotnet $driver measure
+}
+```
+
 ## Toroidal pool scheduling, selection, and directional caches (2026-12-09)
 
 Toroidal-standard now evolves pools concurrently when the pool count is at least

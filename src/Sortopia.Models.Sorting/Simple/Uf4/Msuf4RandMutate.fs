@@ -63,13 +63,10 @@ type msuf4RandMutate =
                         (id: Guid<sorterModelId>) : msuf4 =
         let rng = this.RngFactory.Create %id
 
-        // Pull values out of 'this' into local variables to avoid capturing the struct byref
-        let parentUf4mutationRates = this.Uf4MutationRates
-
         match this.MutatorVariant with
         | mutatorVariant.V1
         | mutatorVariant.V2 ->
-            parent.MapStages(id, RandomUnfolderOps4.mutateTwoOrbitUf4 rng.NextFloat parentUf4mutationRates)
+            parent.Mutate(id, rng.NextFloat, this.Uf4MutationRates)
         | mutatorVariant.V3 ->
             failwith "V3 mutator variant not implemented for msuf4RandMutate"
 

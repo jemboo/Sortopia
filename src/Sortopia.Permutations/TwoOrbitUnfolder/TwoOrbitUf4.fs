@@ -53,20 +53,18 @@ type twoOrbitUf4 = private { seedType: twoOrbitPairType; twoOrbitUnfolderSteps: 
     override this.ToString () =
         sprintf "TwoOrbitUnfolder4(seedTypes=%A, twoOrbitUnfolderSteps=%A)" this.seedType this.twoOrbitUnfolderSteps 
 
+    /// Keep the unfolding order for callers that will apply another step.
+    member this.MakeTwoOrbitPairs() =
+        let seed =
+            this.seedType
+            |> TwoOrbit.getCannonicalTwoOrbits
+            |> TwoOrbitPairOps.fromTwoOrbits 4
+            |> Seq.toArray
+        this.twoOrbitUnfolderSteps
+        |> Array.fold (fun pairs step -> TwoOrbitUfStep.unfoldTwoOrbitPairs step pairs) seed
+
     member this.MakePerm_Si : permSi =
-            let seedTwoOrbitPairs = 
-                this.seedType 
-                    |> TwoOrbit.getCannonicalTwoOrbits 
-                    |> TwoOrbitPairOps.fromTwoOrbits 4 |> Seq.toArray
-
-            let twoOrbitPairs = 
-                    this.twoOrbitUnfolderSteps 
-                    |> Array.fold (fun pair step -> 
-                        let result = TwoOrbitUfStep.unfoldTwoOrbitPairs step pair
-                        result
-                    ) seedTwoOrbitPairs
-
-            PermSi.fromTwoOrbitPair twoOrbitPairs
+        PermSi.fromTwoOrbitPair (this.MakeTwoOrbitPairs())
 
 
 module TwoOrbitUnfolder4 =

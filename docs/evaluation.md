@@ -410,10 +410,23 @@ adds the typed hash scope.
 For 16-channel MSUF4 models, construction, checkpoint loading, and mutation share
 equal immutable stages through a bounded table of 2,187 possible conventional
 stage values. Comparator expansions are computed lazily once per shared value
-and stay private to materialization. This applies to all SGD families, including
-toroidal standard, scan, and diffuse. Other channel counts and nonstandard
-unfolding shapes use ordinary expansion. Random draws, model IDs, comparator
-order, prefixes, selection, genealogy, and checkpoint encoding are unchanged.
+and stay private to materialization.
+
+For conventional 32-channel MSUF4 models, each suffix stage occupies three
+bytes in memory and in new model and checkpoint payloads. The little-endian
+integer holds 15 base-three digits, starting with the seed in the least
+significant position, then the 2, 4, and 8 unfolding choices in draw order.
+Ortho, Para, and SelfRefl have values 0, 1, and 2. Generation and mutation
+operate on these codes and retain all stages, even beyond the current CE cutoff.
+Materialization uses a shared cache of up to 262,144 expansions. A miss uses
+the precomputed final-step choices for one of 2,187 intermediate stages.
+Cache entries are private to the process and never enter checkpoints.
+
+Both optimizations apply to all SGD families, including toroidal Standard,
+Scan, and Diffuse. Other widths and nonstandard unfolding shapes use ordinary
+expansion. Random draws, IDs, comparator order, prefixes, selection, and
+genealogy are unchanged. Existing expanded checkpoints load directly. Reading
+new packed 32-channel payloads requires a build that supports the new format.
 
 Library entry points are `StandardSgd.runObservedScanningPoolsWithSnapshots` and
 `StandardSgd.resumeObservedScanningWithSnapshots`, accepting

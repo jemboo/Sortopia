@@ -9,6 +9,9 @@ open Sortopia.Sorting
 open Sortopia.Models.Sorting
 open Sortopia.Models.Sorting.Simple.Uf4
 
+/// The enclosing union identifies both the width and the three-byte stage format.
+type packedMsuf4Dto = { Id: Guid; PrefixCeCodes: int[]; StageCodes: byte[] }
+
 type msuf4Dto =
     { id: Guid
       channelCount: int
@@ -31,6 +34,15 @@ type msuf4Dto =
               prefixCeCodes = defaultArg prefixCeCodes [||] }
 
 module Msuf4Dto =
+
+    let tryPack (model: msuf4) =
+        match model.TryGetPacked32() with
+        | ValueSome codes ->
+            ValueSome { Id = %model.Id; PrefixCeCodes = PrefixDto.encode model.Prefix; StageCodes = codes }
+        | ValueNone -> ValueNone
+
+    let unpack (dto: packedMsuf4Dto) =
+        msuf4.fromPacked32 (UMX.tag dto.Id) (PrefixDto.decode dto.PrefixCeCodes) dto.StageCodes
 
     let fromDomain (msuf4: msuf4) : msuf4Dto =
         { id = %msuf4.Id

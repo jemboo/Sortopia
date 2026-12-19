@@ -15,6 +15,7 @@
     <Compile Include="Sorting/Sorter/Rs/MsrsRandMutateTests.fs" />
     <Compile Include="Sorting/Sorter/Uf/Msuf4Tests.fs" />
     <Compile Include="Sorting/Sorter/Uf/Msuf4StageSharingTests.fs" />
+    <Compile Include="Sorting/Sorter/Uf/Msuf4Packed32Tests.fs" />
     <Compile Include="Activated/SimpleSorterModelRTests.fs" />
     <Compile Include="Activated/SimpleSorterModelSTests.fs" />
     <Compile Include="Activated/SimpleSorterModelRGenTests.fs" />

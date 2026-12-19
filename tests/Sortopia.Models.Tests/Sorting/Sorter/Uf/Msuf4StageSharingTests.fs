@@ -84,7 +84,7 @@ module Msuf4StageSharingTests =
     [<Theory>]
     [<InlineData(4)>]
     [<InlineData(8)>]
-    [<InlineData(32)>]
+    [<InlineData(64)>]
     let ``other widths retain ordinary expansion`` width =
         let original = twoOrbitUf4.create twoOrbitPairType.Para
                            (Array.init (MathUtils.exactLog2 (width / 4)) (fun index ->
