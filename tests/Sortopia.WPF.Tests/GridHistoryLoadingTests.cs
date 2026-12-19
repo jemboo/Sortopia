@@ -4,6 +4,7 @@ using System.Windows.Threading;
 using Microsoft.FSharp.Core;
 using Sortopia.Evaluation.Sgd;
 using Sortopia.FileDb;
+using Sortopia.GridHistory;
 using Sortopia.WPF.Models;
 using Sortopia.WPF.ViewModels.Pages.FileInspector;
 using Sortopia.WPF.Views.Pages.FileInspector;
@@ -108,6 +109,127 @@ public sealed partial class ToroidalLatticeTests
         Assert.Equal(new[] { 0, 5, 10 }, cache.History!.Generations);
         using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
         Assert.Throws<OperationCanceledException>(() => cache.Read(file, cancelled.Token));
+    }
+
+    [Fact]
+    public void Paged_history_preserves_full_scales_and_selections_across_seeks_and_return() => GridDispatcher(async () =>
+    {
+        var store = Store();
+        string? path = null;
+        for (var i = 0; i < 10; i++)
+        {
+            var summary = Summary(i * 10, i * 10 + 5);
+            foreach (var row in summary.Rows)
+            {
+                var count = i == 7 ? 32 : i + 1;
+                row.SuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some(count == 32
+                    ? [new(40, 7, 32)] : [new(40, 7, count), new(45, 8, 32 - count)]);
+                row.UnsuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some([]);
+            }
+            var file = Save(store, summary);
+            path ??= file;
+        }
+        using var model = new FileInspectorPageViewModel(() => { }, _ => null);
+        await model.OpenFileAsync(temporary.FullName, path!);
+        Assert.Empty(model.Error);
+        var map = model.Lattice!;
+        var movie = model.BinMovie!;
+        Assert.Equal(20, map.Generations.Count);
+        Assert.InRange(model.ResidentGridBatches, 1, 3);
+        Assert.Equal(96, movie.FrequencyMaximum);
+        map.SelectPoolCommand.Execute(map.At(3, 0));
+        Assert.Equal(32, movie.FrequencyMaximum);
+        map.PlaybackSpeed = 4;
+        map.SelectedMetric = map.Metrics[2];
+        map.SelectedColorScale = map.ColorScales[1];
+        var bin = new Point(7, 40);
+        movie.SelectBinCommand.Execute(bin);
+        map.SelectedGeneration = 95;
+        var staleSeek = model.PendingGridFrame;
+        map.SelectedGeneration = 0;
+        await staleSeek;
+        Assert.Equal(0, map.SelectedGeneration);
+        Assert.Equal(0, movie.SelectedGeneration);
+        foreach (var generation in new[] { 95, 25, 0, 55, 75 })
+        {
+            map.SelectedGeneration = generation;
+            await model.PendingGridFrame;
+            Assert.Equal(generation, map.SelectedGeneration);
+            Assert.Equal(generation, movie.SelectedGeneration);
+            Assert.Equal((20 + generation) / 2, map.SelectedCell!.Value);
+            Assert.Equal(5, map.Minimum);
+            Assert.Equal(62, map.Maximum);
+            Assert.Equal(32, movie.FrequencyMaximum);
+            Assert.Equal(bin, movie.SelectedPosition);
+            Assert.Equal(PoolId(1), Assert.Single(map.HighlightedPoolIds!));
+            Assert.InRange(model.ResidentGridBatches, 1, 3);
+        }
+        Assert.Equal(32, movie.SelectedBinCount);
+        map.SelectedGeneration = 0;
+        var interrupted = model.PendingGridFrame;
+        model.StopHistoryMonitoring();
+        await interrupted;
+        Assert.Equal(0, model.ResidentGridBatches);
+        await model.OpenFileAsync(temporary.FullName, path!);
+        Assert.Empty(model.Error);
+        Assert.Same(map, model.Lattice);
+        Assert.Equal(75, map.SelectedGeneration);
+        Assert.Equal(4, map.PlaybackSpeed);
+        Assert.Equal(map.Metrics[2], map.SelectedMetric);
+        Assert.Equal(bin, movie.SelectedPosition);
+        Assert.Equal(PoolId(1), Assert.Single(map.HighlightedPoolIds!));
+        map.SelectedGeneration = 95;
+        await model.PendingGridFrame;
+        map.PlayPauseCommand.Execute(null);
+        // A tick during the return read must not treat the previous last frame as end of playback.
+        if (!model.PendingGridFrame.IsCompleted) map.AdvanceFrame();
+        await model.PendingGridFrame;
+        Assert.True(map.IsPlaying);
+        Assert.Equal(0, map.SelectedGeneration);
+        Assert.Equal(0, movie.SelectedGeneration);
+        map.Pause();
+    });
+
+    [Fact]
+    public void Returning_after_the_displayed_file_was_deleted_falls_back_to_the_previous_generation() => GridDispatcher(async () =>
+    {
+        var store = Store();
+        var path = Save(store, Summary(0, 10));
+        var removed = Save(store, Summary(20, 30));
+        using var model = new FileInspectorPageViewModel(() => { }, _ => null);
+        await model.OpenFileAsync(temporary.FullName, path);
+        model.Lattice!.SelectedGeneration = 30;
+        model.StopHistoryMonitoring();
+        File.Delete(removed);
+        Save(store, Summary(40, 50));
+        await model.OpenFileAsync(temporary.FullName, path);
+        Assert.Empty(model.Error);
+        Assert.Equal(new[] { 0, 10, 40, 50 }, model.Lattice.Generations);
+        Assert.Equal(10, model.Lattice.SelectedGeneration);
+        Assert.Equal(10, model.BinMovie!.SelectedGeneration);
+        Assert.Equal(20, model.Lattice.At(0, 0)!.Value);
+    });
+
+    [Fact]
+    public void Window_budget_allows_an_oversize_current_batch_alone()
+    {
+        var summary = Summary(0, 10);
+        var index = PoolSummaryFrames.FromValidated(summary, Token, reload: ct => GridIndexBatch.GroupRows(summary, ct, null));
+        var other = Summary(20, 30);
+        var next = PoolSummaryFrames.FromValidated(other, Token, reload: ct => GridIndexBatch.GroupRows(other, ct, null));
+        var history = PoolSummaryFrames.Merge(index, next, Token);
+        var window = new GridFrameWindow(1);
+        window.Index(index, history, Token);
+        Assert.True(window.Focus(history, 0));
+        Assert.Equal(1, window.Count);
+        Assert.Empty(window.MissingNeighbors(history));
+        Assert.False(window.Focus(history, 2));
+        var page = history.Frames[2].Page!;
+        Assert.True(window.Focus(history, 2, page.Read(Token)));
+        Assert.Null(index.Frames[0].Page!.Resident);
+        Assert.Equal(1, window.Count);
+        window.Clear();
+        Assert.Null(page.Resident);
     }
 
     [Fact]

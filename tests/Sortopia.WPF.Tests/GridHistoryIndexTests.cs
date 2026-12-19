@@ -1,0 +1,183 @@
+using System.IO;
+using System.Windows;
+using Microsoft.FSharp.Core;
+using Sortopia.Evaluation.Sgd;
+using Sortopia.FileDb;
+using Sortopia.GridHistory;
+using Sortopia.WPF.ViewModels.Pages.FileInspector;
+using Xunit;
+
+namespace Sortopia.WPF.Tests;
+
+public sealed partial class ToroidalLatticeTests
+{
+    private string IndexFolder => Path.Combine(temporary.FullName, "index");
+
+    [Fact]
+    public void Index_reuses_unchanged_batches_and_only_decodes_new_or_changed_files()
+    {
+        var reads = new List<string>();
+        poolSummaryFile Batch(string name, int generation)
+        {
+            var path = Path.Combine(temporary.FullName, name);
+            File.WriteAllText(path, "0");
+            return new(path, FuncConvert.FromFunc<CancellationToken, sorterPoolSummarySet>(_ =>
+            {
+                reads.Add(name);
+                return Summary(generation + int.Parse(File.ReadAllText(path)));
+            }));
+        }
+        var first = Batch("first", 0);
+        var second = Batch("second", 10);
+        var third = Batch("third", 20);
+        var cold = new GridHistoryCache(indexFolder: IndexFolder);
+        foreach (var file in new[] { first, second, third }) cold.Read(file, Token);
+        Assert.Equal(3, cold.Index!.Writes);
+        Assert.Single(Directory.GetFiles(IndexFolder, "*.layout", SearchOption.AllDirectories));
+        reads.Clear();
+
+        var warm = new GridHistoryCache(indexFolder: IndexFolder);
+        foreach (var file in new[] { third, second, first }) warm.Read(file, Token);
+        Assert.Empty(reads);
+        Assert.Equal(3, warm.Index!.Hits);
+        Assert.Equal(0, warm.IndexedFiles);
+        Assert.Equal(0, warm.Window.Count);
+        Assert.Equal(cold.History!.Generations, warm.History!.Generations);
+        Assert.Equal(cold.History.Lattice, warm.History.Lattice);
+        Assert.Equal(cold.History.Indices, warm.History.Indices);
+        Assert.Equal(cold.History.Frames[0].Successful.MissingPools, warm.History.Frames[0].Successful.MissingPools);
+        Assert.Equal(cold.History.Bounds, warm.History.Bounds);
+        foreach (var (original, saved) in cold.History.Ranges.Zip(warm.History.Ranges))
+            Assert.Equal(original.ToCounts(), saved.ToCounts());
+        Assert.Equal(10, warm.History.Frames[1].ReadRows(Token)[0].Generation);
+        Assert.Equal(new[] { "second" }, reads);
+        reads.Clear();
+
+        File.WriteAllText(second.Path, "5");
+        File.SetLastWriteTimeUtc(second.Path, DateTime.UtcNow.AddMinutes(1));
+        File.Delete(third.Path);
+        var fourth = Batch("fourth", 30);
+        var changed = new GridHistoryCache(indexFolder: IndexFolder);
+        foreach (var file in new[] { first, second, fourth }) changed.Read(file, Token);
+        Assert.Equal(new[] { "second", "fourth" }, reads);
+        Assert.Equal(1, changed.Index!.Hits);
+        Assert.Equal(2, changed.Index.Writes);
+        Assert.Equal(new[] { 0, 15, 30 }, changed.History!.Generations);
+        Assert.Null(changed.Read(second, Token));
+        Assert.Equal(2, reads.Count);
+        var otherMeasure = new GridHistoryCache("CeLen(fUnsorted=false, fRefl=false)", IndexFolder);
+        otherMeasure.Read(first, Token);
+        Assert.Equal(0, otherMeasure.Index!.Hits);
+        Assert.Equal(1, otherMeasure.IndexedFiles);
+    }
+
+    [Fact]
+    public void Missing_damaged_or_unwritable_index_is_disposable()
+    {
+        var path = Path.Combine(temporary.FullName, "summary");
+        File.WriteAllText(path, "source");
+        var reads = 0;
+        var file = new poolSummaryFile(path, FuncConvert.FromFunc<CancellationToken, sorterPoolSummarySet>(_ =>
+        {
+            reads++;
+            return Summary(10, 20);
+        }));
+        GridHistoryCache Open(string folder)
+        {
+            var cache = new GridHistoryCache(indexFolder: folder);
+            Assert.Equal(new[] { 10, 20 }, cache.Read(file, Token)!.Generations);
+            return cache;
+        }
+        Assert.Equal(1, Open(IndexFolder).Index!.Writes);
+        foreach (var pattern in new[] { "*.idx", "*.layout" })
+        {
+            var entry = Assert.Single(Directory.GetFiles(IndexFolder, pattern, SearchOption.AllDirectories));
+            var bytes = File.ReadAllBytes(entry);
+            bytes[^1] ^= 1;
+            File.WriteAllBytes(entry, bytes);
+            Assert.Equal(1, Open(IndexFolder).Index!.Writes);
+            Assert.Equal(1, Open(IndexFolder).Index!.Hits);
+        }
+        Assert.Equal(3, reads);
+        Assert.Equal(0, Open(path).Index!.Writes);
+        Assert.Equal(4, reads);
+        Assert.Equal("source", File.ReadAllText(path));
+        Assert.Empty(Directory.GetFiles(IndexFolder, "*.tmp", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void First_open_uses_publication_index_and_fills_a_cancelled_or_unwritable_entry() => GridDispatcher(async () =>
+    {
+        var store = Store();
+        var initial = Summary(0, 5);
+        var path = Save(store, initial);
+        var next = Summary(10, 15);
+        var nextPath = Save(store, next);
+        var publisher = new GridHistoryIndex(IndexFolder, null);
+        publisher.IndexPublished(path, initial, Token);
+        publisher.IndexPublished(nextPath, next, new CancellationToken(canceled: true));
+        Assert.Equal(1, publisher.Writes);
+        // A file where a cache directory is expected must not throw into evolution.
+        var blocked = new GridHistoryIndex(path, null);
+        blocked.IndexPublished(nextPath, next, Token);
+        Assert.Equal(0, blocked.Writes);
+        using var viewer = new FileInspectorPageViewModel(() => { }, _ => null) { GridIndexFolder = IndexFolder };
+        await viewer.OpenFileAsync(temporary.FullName, path);
+        Assert.Empty(viewer.Error);
+        Assert.Equal(1, viewer.GridIndexHits);
+        Assert.Equal(1, viewer.GridIndexWrites);
+        Assert.Equal(new[] { 0, 5, 10, 15 }, viewer.Lattice!.Generations);
+        Assert.Equal(45, viewer.Lattice.Maximum);
+    });
+
+    [Fact]
+    public void Persisted_history_drives_the_same_grid_histogram_and_highlights_after_a_fresh_open() => GridDispatcher(async () =>
+    {
+        var store = Store();
+        string? path = null;
+        for (var index = 0; index < 6; index++)
+        {
+            var summary = Summary(index * 10, index * 10 + 5);
+            foreach (var row in summary.Rows)
+            {
+                row.SuccessfulCount = 31;
+                row.SuccessFraction = 31d / 32;
+                row.SuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some(
+                    [new(40, 7, 10 + index), new(50, 8, 21 - index)]);
+                row.UnsuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some([new(65, 12, 1)]);
+            }
+            var file = Save(store, summary);
+            path ??= file;
+        }
+        using var original = new FileInspectorPageViewModel(() => { }, _ => null) { GridIndexFolder = IndexFolder };
+        await original.OpenFileAsync(temporary.FullName, path!);
+        Assert.Empty(original.Error);
+        Assert.Equal(6, original.GridIndexWrites);
+        using var viewer = new FileInspectorPageViewModel(() => { }, _ => null) { GridIndexFolder = IndexFolder };
+        await viewer.OpenFileAsync(temporary.FullName, path!);
+        Assert.Empty(viewer.Error);
+        Assert.Equal(6, viewer.GridIndexHits);
+        Assert.Equal(0, viewer.GridIndexedFiles);
+        var map = viewer.Lattice!;
+        var movie = viewer.BinMovie!;
+        Assert.Equal(original.BinMovie!.AllBounds, movie.AllBounds);
+        Assert.Equal(63, movie.FrequencyMaximum);
+        movie.SelectBinCommand.Execute(new Point(7, 40));
+        foreach (var generation in new[] { 0, 55, 10, 35 })
+        {
+            map.SelectedGeneration = generation;
+            original.Lattice!.SelectedGeneration = generation;
+            await Task.WhenAll(viewer.PendingGridFrame, original.PendingGridFrame);
+            Assert.Equal(generation, map.SelectedGeneration);
+            Assert.Equal(original.Lattice.Cells, map.Cells);
+            Assert.Equal(original.Lattice.LegendSteps, map.LegendSteps);
+            Assert.Equal(3 * (10 + generation / 10), movie.SelectedBinCount);
+            Assert.Equal(3, map.HighlightedPoolIds!.Count);
+            Assert.InRange(viewer.ResidentGridBatches, 1, 3);
+        }
+        map.SelectPoolCommand.Execute(map.At(0, 0));
+        Assert.Equal(21, movie.FrequencyMaximum);
+        movie.SelectedHistogram = "Unsuccessful";
+        Assert.Equal(1, movie.Visits.Counts[new Point(12, 65)]);
+    });
+}

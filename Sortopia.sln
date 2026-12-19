@@ -73,6 +73,8 @@ Project("{F2A71F9B-5D33-465A-A702-920D77279786}") = "Sortopia.Cli", "src\Sortopi
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Sortopia.FileDb.Tests", "tests\Sortopia.FileDb.Tests\Sortopia.FileDb.Tests.csproj", "{1091B0F1-8194-4990-91CC-FBBE7B97A1BA}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Sortopia.GridHistory", "src\Sortopia.GridHistory\Sortopia.GridHistory.csproj", "{9D9A71BC-54DC-4A2A-AD12-73BAAF4B49E7}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -479,6 +481,18 @@ Global
 		{1091B0F1-8194-4990-91CC-FBBE7B97A1BA}.Release|x64.Build.0 = Release|Any CPU
 		{1091B0F1-8194-4990-91CC-FBBE7B97A1BA}.Release|x86.ActiveCfg = Release|Any CPU
 		{1091B0F1-8194-4990-91CC-FBBE7B97A1BA}.Release|x86.Build.0 = Release|Any CPU
+		{9D9A71BC-54DC-4A2A-AD12-73BAAF4B49E7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9D9A71BC-54DC-4A2A-AD12-73BAAF4B49E7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9D9A71BC-54DC-4A2A-AD12-73BAAF4B49E7}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{9D9A71BC-54DC-4A2A-AD12-73BAAF4B49E7}.Debug|x64.Build.0 = Debug|Any CPU
+		{9D9A71BC-54DC-4A2A-AD12-73BAAF4B49E7}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{9D9A71BC-54DC-4A2A-AD12-73BAAF4B49E7}.Debug|x86.Build.0 = Debug|Any CPU
+		{9D9A71BC-54DC-4A2A-AD12-73BAAF4B49E7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9D9A71BC-54DC-4A2A-AD12-73BAAF4B49E7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9D9A71BC-54DC-4A2A-AD12-73BAAF4B49E7}.Release|x64.ActiveCfg = Release|Any CPU
+		{9D9A71BC-54DC-4A2A-AD12-73BAAF4B49E7}.Release|x64.Build.0 = Release|Any CPU
+		{9D9A71BC-54DC-4A2A-AD12-73BAAF4B49E7}.Release|x86.ActiveCfg = Release|Any CPU
+		{9D9A71BC-54DC-4A2A-AD12-73BAAF4B49E7}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -517,5 +531,6 @@ Global
 		{F08EDED2-2A9A-4E7E-816C-AE6C03695E5A} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{8C2F4BA4-815E-49BB-9E4D-03A29BD5DF26} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{1091B0F1-8194-4990-91CC-FBBE7B97A1BA} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{9D9A71BC-54DC-4A2A-AD12-73BAAF4B49E7} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

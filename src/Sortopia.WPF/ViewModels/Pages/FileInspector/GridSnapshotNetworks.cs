@@ -23,12 +23,13 @@ public sealed partial class FileInspectorPageViewModel
     public GridNetworkPaneViewModel GridPoolNetworks { get; } = new("Selected pool networks");
     public GridNetworkPaneViewModel GridBinNetworks { get; } = new("Selected bin networks");
     internal Task PendingGridSnapshot { get; private set; } = Task.CompletedTask;
+    internal bool HasGridSnapshot => gridSnapshot is not null;
 
     internal void SetGridGenerationSeeking(bool seeking)
     {
         if (seekingGridGeneration == seeking) return;
         seekingGridGeneration = seeking;
-        if (!seeking) UpdateGridNetworkSelection();
+        if (!seeking && gridSeek is null) UpdateGridNetworkSelection();
     }
 
     private void ConfigureGridNetworks()
@@ -106,31 +107,38 @@ public sealed partial class FileInspectorPageViewModel
     private void UpdateGridNetworkSelection()
     {
         NotifySnapshotBranch();
-        if (!IsGridViewer || BinMovie is not { } histogram) return;
+        if (gridSuspended || !IsGridViewer || BinMovie is not { } histogram)
+        {
+            if (gridSnapshot is not null || gridRequestedSnapshotFile is not null) ReleaseGridSnapshot();
+            return;
+        }
         var generation = Lattice?.SelectedGeneration ?? histogram.SelectedGeneration;
         if (!gridSnapshotFiles.TryGetValue(generation, out var file))
         {
-            CancelGridSnapshotLoading();
-            ClearGridNetworkPanes($"No sorterModels are available for generation {generation:N0}.");
+            ReleaseGridSnapshot($"No sorterModels are available for generation {generation:N0}.");
+            return;
+        }
+        var pool = Lattice?.SelectedCell;
+        if (pool is null && (histogram.SelectedGeneration != generation || histogram.SelectedPosition is null))
+        {
+            ReleaseGridSnapshot("Select a pool in the heat map.", "Select a performance bin in the histogram.");
             return;
         }
         if (gridLoadedSnapshotFile != file || gridSnapshot is null)
         {
             if (gridRequestedSnapshotFile == file) return;
-            CancelGridSnapshotLoading();
             if (seekingGridGeneration)
             {
-                ClearGridNetworkPanes($"Generation {generation:N0} has saved models. Release the slider to load them.");
+                ReleaseGridSnapshot($"Generation {generation:N0} has saved models. Release the slider to load them.");
                 return;
             }
-            ClearGridNetworkPanes($"Loading sorterModels for generation {generation:N0}…");
+            ReleaseGridSnapshot($"Loading sorterModels for generation {generation:N0}…");
             PendingGridSnapshot = LoadGridSnapshotAsync(file);
             return;
         }
 
         if (gridRequestedSnapshotFile is not null && gridRequestedSnapshotFile != file) CancelGridSnapshotLoading();
         var data = gridSnapshot;
-        var pool = Lattice?.SelectedCell;
         var poolRows = pool is null ? [] : data.Pool(pool.Id);
         GridPoolNetworks.Show(data, poolRows, pool is null ? "Select a pool in the heat map."
             : $"Generation {generation:N0} · ({pool.X}, {pool.Y}) · {poolRows.Count:N0} members");
@@ -184,12 +192,17 @@ public sealed partial class FileInspectorPageViewModel
         gridSnapshotCancellation?.Cancel(); gridSnapshotCancellation = null; gridRequestedSnapshotFile = null;
         GridPoolNetworks.Cancel(); GridBinNetworks.Cancel();
     }
-    private void ClearGridSnapshots()
+    private void ReleaseGridSnapshot(string message = "Select a red generation to inspect saved models.", string? binMessage = null)
     {
         CancelGridSnapshotLoading();
         gridSnapshot = null; gridLoadedSnapshotFile = null;
+        GridPoolNetworks.Show(null, [], message);
+        GridBinNetworks.Show(null, [], binMessage ?? message);
+    }
+    private void ClearGridSnapshots()
+    {
+        ReleaseGridSnapshot();
         gridSnapshotFiles = new Dictionary<int, GridSnapshotFile>(); gridSnapshotGenerations = new HashSet<int>();
         OnPropertyChanged(nameof(GridSnapshotGenerations));
-        ClearGridNetworkPanes("Select a red generation to inspect saved models.");
     }
 }

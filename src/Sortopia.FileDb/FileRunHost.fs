@@ -5,6 +5,7 @@ open System.Threading
 open FSharp.UMX
 open Sortopia.Runs
 open Sortopia.Functions
+open Sortopia.GridHistory
 open Sortopia.Workspaces
 
 module internal HostStorage =
@@ -19,6 +20,7 @@ type FileRunDatabase internal (store: ISortopiaDb, plan: Map<runDataOutput, plan
                                ?temporarySnapshots: ITemporaryEvolutionSnapshots,
                                ?selectPools: storedDataReference * Sortopia.Evaluation.Sgd.initialPoolSelection * int -> Sortopia.Evaluation.Sgd.sorterPoolSet,
                                ?validation: OutputValidationCache,
+                               ?indexSummary: storedDataReference * Sortopia.Evaluation.Sgd.sorterPoolSummarySet -> unit,
                                ?reuseHistory: plannedOutput -> storedDataReference option) =
     let saved = ResizeArray<storedOutput>()
     let outputs = RunOutputs(plan |> Map.toList |> List.map fst, fun () -> saved |> Seq.toList)
@@ -57,6 +59,12 @@ type FileRunDatabase internal (store: ISortopiaDb, plan: Map<runDataOutput, plan
                 supplied |> Option.iter (fun expected ->
                     if DataCodec.encode value.Value <> DataCodec.encode expected then
                         invalidOp $"Saved output differs from replay: {output.Key.Id}")
+            else
+                // The result is already committed. Index its in-memory rows without
+                // touching prior batches, temporary snapshots or checkpoint identities.
+                match indexSummary, value.Value with
+                | Some index, sortopiaStorageData.SorterPoolSummarySet summary -> index (value.Reference, summary)
+                | _ -> ()
             if previous.IsNone then saved.Add { Reference = value.Reference; Reused = reused }
     new(store, plan, token) = FileRunDatabase(store, plan, token, Map.empty, fun _ -> HostStorage.noSources ())
     member _.Outputs = outputs
@@ -199,7 +207,17 @@ module FileResultsHost =
             if not (historical.Contains output.Key.Reference) then None
             elif OutputPlan.exists fileStore output token then Some output.Key.Reference
             else invalidOp "A checkpoint output disappeared during continuation."
+        let indexSummary =
+            if not ((string config.FunctionName).StartsWith("sorter-sgd.toroidal", StringComparison.Ordinal)) then None
+            else
+                match GridHistoryIndex.DefaultFolder with
+                | null -> None
+                | folder ->
+                    let measure = FunctionParameters.required ParamKeys.sorterEvalMeasureKey parameters
+                    let index = GridHistoryIndex(folder, measure)
+                    Some (fun (reference, summary) -> index.IndexPublished(fileStore.GetPath reference, summary, token))
         let database = FileRunDatabase(store, plan, token, reads, (fun _ -> HostStorage.noSources ()), ?temporarySnapshots = temporary,
+                                       ?indexSummary = indexSummary,
                                        validation = validation, reuseHistory = reuseHistory,
                                        selectPools = (fun (reference, selection, count) -> fileStore.SelectPoolSource(reference, selection, count, token)))
         { Phase = runExecutionPhase.Results; Parameters = FunctionParameters.project definition.RequiredParameters parameters; CancellationToken = token; EvaluationParallelism = evaluationParallelism; Reporting = reporting; PreparationCache = None

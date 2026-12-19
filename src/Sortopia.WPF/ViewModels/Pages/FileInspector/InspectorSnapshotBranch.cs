@@ -21,7 +21,7 @@ public sealed partial class FileInspectorPageViewModel
     {
         branchSnapshot = action;
         BranchFromSnapshotCommand = new RelayCommand(async () => await BranchFromSnapshotAsync(),
-            () => !snapshotBranchDisposed && !IsInspecting && !branchingSnapshot && branchSnapshot is not null && BranchSnapshotPath is not null);
+            () => !snapshotBranchDisposed && !IsInspecting && gridSeek is null && !branchingSnapshot && branchSnapshot is not null && BranchSnapshotPath is not null);
     }
 
     public async Task BranchFromSnapshotAsync()

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sortopia.Evaluation.Serialization/Sortopia.Evaluation.Serialization.fsproj" />
+    <InternalsVisibleTo Include="Sortopia.WPF" />
+    <InternalsVisibleTo Include="Sortopia.FileDb" />
+    <InternalsVisibleTo Include="Sortopia.FileDb.Tests" />
+    <InternalsVisibleTo Include="Sortopia.WPF.Tests" />
+    <InternalsVisibleTo Include="GridPlayback" />
+  </ItemGroup>
+</Project>

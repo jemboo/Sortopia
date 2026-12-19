@@ -10,6 +10,7 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Sortopia.GridHistoryFolder" Value="$(MSBuildProjectDirectory)/obj/GridHistory" />
     <Compile Include="../WorkspaceFixtures.cs" Link="WorkspaceFixtures.cs" />
     <ProjectReference Include="..\..\src\Sortopia.WPF\Sortopia.WPF.csproj" />
     <ProjectReference Include="../../src/Sortopia.Cli/Sortopia.Cli.fsproj" ReferenceOutputAssembly="false" Private="false" />

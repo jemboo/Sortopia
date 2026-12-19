@@ -33,7 +33,16 @@ public sealed partial class FileInspectorPageViewModel
         if (stopGridLoading)
         {
             gridLoadCancellation?.Cancel();
-            CancelGridSnapshotLoading();
+            CancelGridSeek();
+            CancelGridPrefetch();
+            if (gridHistoryCache is { } cache)
+            {
+                gridSuspended = true;
+                cache.Window.Clear();
+                Lattice?.ReleaseCells();
+                ReleaseGridSnapshot();
+            }
+            else CancelGridSnapshotLoading();
             seekingGridGeneration = false;
         }
     }
@@ -51,7 +60,12 @@ public sealed partial class FileInspectorPageViewModel
     private void ClearHistorySource(bool preserveGridHistory = false)
     {
         gridLoadCancellation?.Cancel();
-        if (!preserveGridHistory) { gridHistoryCache = null; gridDisplayedHistory = null; ClearGridSnapshots(); }
+        if (!preserveGridHistory)
+        {
+            CancelGridSeek(); CancelGridPrefetch();
+            gridSuspended = false;
+            gridHistoryCache = null; gridDisplayedHistory = null; ClearGridSnapshots();
+        }
         ResetHistoryWatcher();
         historySource = null;
         historyFile = null;

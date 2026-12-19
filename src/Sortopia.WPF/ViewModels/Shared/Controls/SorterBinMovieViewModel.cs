@@ -13,8 +13,9 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
 {
     private PoolSummaryFrames history = null!;
     private Guid testsId;
-    private PoolHistogramFrame[] frames = [];
-    private readonly Dictionary<int, (PoolSummaryFrame Source, PoolHistogramFrame Frame)> selectedFrames = [];
+    private PoolHistogramFrame current = null!;
+    private bool hasHistograms;
+    internal IPoolFrameNavigation? Navigation { get; set; }
     private (int? Pool, bool Successful) frameSelection;
     private string selectedHistogram = "Successful";
     private HistogramPoolOption selectedPool;
@@ -33,7 +34,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         selectedPool = PoolOptions[0];
         PreviousCommand = new RelayCommand(() => SelectedFrameIndex--, () => !disposed && SelectedFrameIndex > 0);
         NextCommand = new RelayCommand(() => SelectedFrameIndex++, () => !disposed && SelectedFrameIndex < LastFrameIndex);
-        PlayPauseCommand = new RelayCommand(TogglePlayback, () => !disposed && HasMultipleGenerations && frames.Any(frame => frame.MissingPools == 0 && frame.PoolCount > 0));
+        PlayPauseCommand = new RelayCommand(TogglePlayback, () => !disposed && HasMultipleGenerations && hasHistograms);
         SelectBinCommand = new RelayCommand(value =>
         {
             if (value is Point point)
@@ -103,7 +104,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         get => selectedFrameIndex;
         set
         {
-            if (updatingSummary) return;
+            if (disposed || updatingSummary) return;
             var next = Math.Clamp(value, 0, LastFrameIndex);
             if (next == selectedFrameIndex) return;
             Pause(); SetFrame(next);
@@ -118,7 +119,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
             if (index >= 0) SelectedFrameIndex = index;
         }
     }
-    private PoolHistogramFrame Current => frames[SelectedFrameIndex];
+    private PoolHistogramFrame Current => current;
     public EvolutionVisits Visits => Current.Visits;
     public Point? SelectedPosition => selectedPosition;
     internal long? SelectedBinCount => SelectedPosition is { } point && Current.MissingPools == 0 && Current.PoolCount > 0
@@ -181,29 +182,20 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     private void RebuildFrames(bool notify = true)
     {
         var successful = SelectedHistogram == "Successful";
-        var selection = (SelectedPool.Index, successful);
-        if (selection != frameSelection) { selectedFrames.Clear(); frameSelection = selection; }
-        frames = history.Frames.Select(frame =>
-        {
-            if (selectedFrames.TryGetValue(frame.Generation, out var cached) && ReferenceEquals(frame, cached.Source)) return cached.Frame;
-            var selected = frame.Select(SelectedPool.Index, successful);
-            selectedFrames[frame.Generation] = (frame, selected);
-            return selected;
-        }).ToArray();
-        if (selectedFrames.Count > frames.Length)
-        {
-            var generations = Generations.ToHashSet();
-            foreach (var generation in selectedFrames.Keys.Where(generation => !generations.Contains(generation)).ToArray()) selectedFrames.Remove(generation);
-        }
-        FrequencyMaximum = Math.Max(1, frames.Max(frame => frame.Visits.Maximum));
+        frameSelection = (SelectedPool.Index, successful);
+        current = history.Frames[selectedFrameIndex].Select(SelectedPool.Index, successful);
+        var maximum = history.FrequencyLimit(SelectedPool.Index, successful);
+        hasHistograms = maximum >= 0;
+        FrequencyMaximum = Math.Max(1, maximum);
         if (!notify) return;
         OnPropertyChanged(nameof(FrequencyMaximum)); OnPropertyChanged(nameof(FrequencyMaximumLabel));
         NotifyFrame();
     }
-    private void SetFrame(int index)
+    internal void SetFrame(int index)
     {
-        if (index == selectedFrameIndex) return;
+        if (index == selectedFrameIndex || Navigation?.RequestFrame(index) == false) return;
         selectedFrameIndex = index;
+        current = history.Frames[index].Select(frameSelection.Pool, frameSelection.Successful);
         NotifyFrame(clearBin: !KeepBinOnGenerationChange);
     }
     private void NotifyFrame(bool clearBin = true)
@@ -234,7 +226,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     private void OnTick(object? sender, EventArgs e) => AdvanceFrame();
     internal void AdvanceFrame()
     {
-        if (!IsPlaying || disposed) return;
+        if (!IsPlaying || disposed || Navigation?.IsSeeking == true) return;
         if (SelectedFrameIndex < LastFrameIndex) SetFrame(SelectedFrameIndex + 1);
         if (SelectedFrameIndex == LastFrameIndex) Pause();
     }
@@ -247,7 +239,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     }
     public void Dispose()
     {
-        Pause(); disposed = true;
+        Pause(); disposed = true; Navigation = null;
         if (timer is not null) { timer.Tick -= OnTick; timer = null; }
         NotifyCommands();
     }

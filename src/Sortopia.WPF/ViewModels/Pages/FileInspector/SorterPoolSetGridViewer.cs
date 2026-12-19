@@ -152,7 +152,7 @@ public sealed partial class FileInspectorPageViewModel
     {
         if (BinMovie is { } histogram) histogram.KeepBinOnGenerationChange = IsGridViewer;
         if (!IsGridViewer) ClearGridSynchronization();
-        else if (gridSynchronization is null && Lattice is { } lattice && BinMovie is { } movie)
+        else if (!gridSuspended && gridSynchronization is null && Lattice is { } lattice && BinMovie is { } movie)
             gridSynchronization = new(lattice, movie);
         OnPropertyChanged(nameof(GridPlayback));
         ConfigureGridNetworks();

@@ -3,13 +3,23 @@ using System.Windows;
 using Microsoft.FSharp.Core;
 using Sortopia.Evaluation;
 using Sortopia.Evaluation.Sgd;
+using Sortopia.GridHistory;
 
 namespace Sortopia.WPF.Models;
 
 internal sealed record PoolHistogramFrame(EvolutionVisits Visits, int PoolCount, int MissingPools, long Members);
+
+internal interface IPoolFrameNavigation
+{
+    bool IsSeeking { get; }
+    bool RequestFrame(int index);
+}
+
 internal sealed class PoolMetricRange
 {
     private readonly ImmutableSortedDictionary<double, long> counts;
+    internal KeyValuePair<double, long>[] ToCounts() => counts.ToArray();
+    internal static PoolMetricRange FromCounts(KeyValuePair<double, long>[] values) => new(values.ToImmutableSortedDictionary());
     private PoolMetricRange(ImmutableSortedDictionary<double, long> counts)
     {
         this.counts = counts;
@@ -57,30 +67,47 @@ internal sealed class PoolMetricRange
     }
 }
 
-/// <summary>Immutable frame indexes and aggregates prepared off the UI thread, once per loaded file.</summary>
+// One independently readable summary file. Only the window of resident pages owns pool rows.
+internal sealed class PoolRowPage(long estimatedBytes, Func<CancellationToken, sgdPoolStatistics[][]> read)
+{
+    internal PoolRowPage(sgdPoolStatistics[][] rows, Func<CancellationToken, sgdPoolStatistics[][]> read)
+        : this(rows.Sum(frame => frame.Sum(GridIndexBatch.RowBytes)), read)
+        => Resident = rows;
+    internal volatile sgdPoolStatistics[][]? Resident;
+    internal sgdPoolStatistics[][] Read(CancellationToken token) => Resident ?? read(token);
+    internal long EstimatedBytes { get; } = estimatedBytes;
+}
+
+/// <summary>Frame indexes and aggregates survive eviction of the underlying pool samples.</summary>
 internal sealed class PoolSummaryFrame
 {
-    internal PoolSummaryFrame(int generation, sgdPoolStatistics[] rows)
+    private readonly sgdPoolStatistics[]? inline;
+    private readonly int offset;
+    internal PoolRowPage? Page { get; }
+    internal PoolSummaryFrame(GridIndexFrame frame, PoolRowPage? page, int offset, sgdPoolStatistics[]? rows)
     {
-        Generation = generation; Rows = rows;
-        Successful = Histogram(rows, true); Unsuccessful = Histogram(rows, false);
-        var bounds = Rect.Empty;
-        foreach (var row in rows)
-            foreach (var bins in new[] { row.SuccessfulLengthHistogram, row.UnsuccessfulLengthHistogram })
-                if (bins is not null)
-                    foreach (var bin in bins.Value) bounds.Union(new Point(bin.StageLength, bin.CeLength));
-        Bounds = bounds;
-        Ranges = PoolMetricRange.ForPools(rows);
+        Generation = frame.Generation; Page = page; this.offset = offset;
+        if (page is null) inline = rows;
+        Successful = Histogram(frame.Successful); Unsuccessful = Histogram(frame.Unsuccessful);
+        Bounds = frame.Bounds.Length == 0 ? Rect.Empty : new Rect(frame.Bounds[0], frame.Bounds[1], frame.Bounds[2], frame.Bounds[3]);
+        Ranges = frame.Ranges.Select(PoolMetricRange.FromCounts).ToArray();
     }
     internal int Generation { get; }
-    internal sgdPoolStatistics[] Rows { get; }
+    internal sgdPoolStatistics[] Rows => inline ?? Page!.Resident?[offset]
+        ?? throw new InvalidOperationException("The requested generation has not finished loading.");
+    internal sgdPoolStatistics[] ReadRows(CancellationToken token) => inline ?? Page!.Read(token)[offset];
     internal PoolHistogramFrame Successful { get; }
     internal PoolHistogramFrame Unsuccessful { get; }
     internal Rect Bounds { get; }
     internal PoolMetricRange[] Ranges { get; }
     internal PoolHistogramFrame Select(int? pool, bool successful) => pool is null ? successful ? Successful : Unsuccessful
-        : Histogram(PoolRows(pool), successful);
-    private sgdPoolStatistics[] PoolRows(int? pool) => pool is null ? Rows : Find(pool.Value) is { } row ? [row] : [];
+        : Histogram(GridIndexHistogram.Build(PoolRows(pool), successful));
+    private sgdPoolStatistics[] PoolRows(int? pool)
+    {
+        // A binding can change selection during unload or before the return read completes.
+        if (Page is { Resident: null }) return [];
+        return pool is null ? Rows : Find(pool.Value) is { } row ? [row] : [];
+    }
 
     // Only scan the displayed frame on selection, without indexing every bin in the history.
     internal IReadOnlySet<Guid> PoolsInBin(int? pool, bool successful, Point position)
@@ -103,30 +130,35 @@ internal sealed class PoolSummaryFrame
     private sgdPoolStatistics? Find(int index)
     {
         // Rows are already ordered by pool index. Avoid another dictionary per saved generation.
-        var lower = 0; var upper = Rows.Length - 1;
+        var rows = Rows;
+        var lower = 0; var upper = rows.Length - 1;
         while (lower <= upper)
         {
             var middle = lower + (upper - lower) / 2;
-            var row = Rows[middle];
+            var row = rows[middle];
             if (row.PoolIndex == index) return row;
             if (row.PoolIndex < index) lower = middle + 1; else upper = middle - 1;
         }
         return null;
     }
-    private static PoolHistogramFrame Histogram(sgdPoolStatistics[] rows, bool successful)
-    {
-        var histograms = rows.Select(row => successful ? row.SuccessfulLengthHistogram : row.UnsuccessfulLengthHistogram).ToArray();
-        var missing = histograms.Count(histogram => histogram is null);
-        var visits = missing > 0 ? EvolutionVisits.Empty : EvolutionVisits.FromCounts(histograms.SelectMany(histogram => histogram!.Value)
-            .Select(bin => KeyValuePair.Create(new Point(bin.StageLength, bin.CeLength), (long)bin.Count)));
-        return new(visits, rows.Length, missing, rows.Sum(row => (long)(successful ? row.SuccessfulCount : row.MemberCount - row.SuccessfulCount)));
-    }
+    private static PoolHistogramFrame Histogram(GridIndexHistogram frame) =>
+        new(EvolutionVisits.FromCounts(frame.Bins.Select(bin =>
+            KeyValuePair.Create(new Point(bin.Stage, bin.Ce), bin.Count))), frame.Pools, frame.Missing, frame.Members);
 }
 
 internal sealed class PoolSummaryFrames
 {
-    private PoolSummaryFrames(Guid testsId, FSharpOption<sorterPoolLattice>? lattice, PoolSummaryFrame[] frames, IReadOnlyDictionary<Guid, int> indices, PoolMetricRange[]? ranges = null)
+    // -1 distinguishes a missing histogram from a recorded, empty population.
+    private readonly record struct Frequencies(int Pool, int Successful, int Unsuccessful)
     {
+        internal Frequencies Add(Frequencies value) =>
+            new(Pool, Math.Max(Successful, value.Successful), Math.Max(Unsuccessful, value.Unsuccessful));
+    }
+    private readonly Frequencies[] frequencies;
+    private PoolSummaryFrames(Guid testsId, FSharpOption<sorterPoolLattice>? lattice, PoolSummaryFrame[] frames,
+        IReadOnlyDictionary<Guid, int> indices, Frequencies[] frequencies, PoolMetricRange[]? ranges = null)
+    {
+        this.frequencies = frequencies;
         TestsId = testsId; Lattice = lattice; Frames = frames; Indices = indices;
         Generations = frames.Select(frame => frame.Generation).ToArray();
         var bounds = Rect.Empty;
@@ -141,35 +173,66 @@ internal sealed class PoolSummaryFrames
     internal IReadOnlyDictionary<Guid, int> Indices { get; }
     internal Rect Bounds { get; }
     internal PoolMetricRange[] Ranges { get; }
+    internal long FrequencyLimit(int? pool, bool successful)
+    {
+        if (pool is null) return Frames.Select(frame => successful ? frame.Successful : frame.Unsuccessful)
+            .Where(h => h.MissingPools == 0 && h.PoolCount > 0).Select(h => h.Visits.Maximum).DefaultIfEmpty(-1).Max();
+        var index = Array.BinarySearch(frequencies, new Frequencies(pool.Value, 0, 0), ByPool);
+        return index < 0 ? -1 : successful ? frequencies[index].Successful : frequencies[index].Unsuccessful;
+    }
+    private static readonly IComparer<Frequencies> ByPool = Comparer<Frequencies>.Create((a, b) => a.Pool.CompareTo(b.Pool));
+    private static Frequencies[] CombineLimits(Frequencies[] first, Frequencies[] second)
+    {
+        if (ReferenceEquals(first, second)) return first;
+        var merged = new List<Frequencies>(Math.Max(first.Length, second.Length));
+        int i = 0, j = 0;
+        while (i < first.Length || j < second.Length)
+        {
+            if (j == second.Length || i < first.Length && first[i].Pool < second[j].Pool) merged.Add(first[i++]);
+            else if (i == first.Length || first[i].Pool > second[j].Pool) merged.Add(second[j++]);
+            else merged.Add(first[i++].Add(second[j++]));
+        }
+        return merged.ToArray();
+    }
 
     internal static PoolSummaryFrames Create(sorterPoolSummarySet summary, CancellationToken token = default)
     {
         SorterPoolSummarySet.validate(summary);
         return FromValidated(summary, token);
     }
-    internal static PoolSummaryFrames FromValidated(sorterPoolSummarySet summary, CancellationToken token, sorterEvalMeasure? measure = null)
+    internal static PoolSummaryFrames FromValidated(sorterPoolSummarySet summary, CancellationToken token,
+        sorterEvalMeasure? measure = null, Func<CancellationToken, sgdPoolStatistics[][]>? reload = null)
     {
-        var frames = summary.Rows.GroupBy(row => row.Generation, row =>
-            measure is null ? row : EvolutionReports.recoverSuccessfulScores(measure, row))
-            .OrderBy(group => group.Key).Select(group =>
+        var rows = GridIndexBatch.GroupRows(summary, token, measure);
+        return FromIndex(GridIndexEntry.Build(summary, rows, token, null, null), token, reload, rows);
+    }
+
+    internal static PoolSummaryFrames FromIndex(GridIndexEntry entry, CancellationToken token,
+        Func<CancellationToken, sgdPoolStatistics[][]>? reload, sgdPoolStatistics[][]? rows, PoolSummaryFrames? previous = null)
+    {
+        var batch = entry.Batch;
+        var page = reload is null ? null : new PoolRowPage(batch.EstimatedBytes, reload) { Resident = rows };
+        var frames = batch.Frames.Select((frame, index) =>
         {
             token.ThrowIfCancellationRequested();
-            return new PoolSummaryFrame(group.Key, group.ToArray());
+            return new PoolSummaryFrame(frame, page, index, rows?[index]);
         }).ToArray();
-        return new(summary.TestsId, summary.Lattice, frames, summary.Rows.DistinctBy(row => row.PoolId).ToDictionary(row => row.PoolId, row => row.PoolIndex));
+        var limits = batch.Limits.Select(limit => new Frequencies(limit.Pool, limit.Successful, limit.Unsuccessful)).ToArray();
+        if (previous is not null && previous.frequencies.AsSpan().SequenceEqual(limits)) limits = previous.frequencies;
+        return new(batch.TestsId, entry.Lattice, frames, entry.Indices, limits);
     }
 
     internal static PoolSummaryFrames Merge(PoolSummaryFrames? previous, PoolSummaryFrames next, CancellationToken token)
     {
         if (previous is null) return next;
         if (previous.TestsId != next.TestsId) throw new InvalidOperationException("Summary batches have different test identities.");
-        if (previous.Lattice is not null && next.Lattice is not null && !previous.Lattice.Equals(next.Lattice))
+        if (previous.Lattice is not null && next.Lattice is not null && !ReferenceEquals(previous.Lattice, next.Lattice) && !previous.Lattice.Equals(next.Lattice))
             throw new InvalidOperationException("Summary batches have different lattice layouts.");
         if ((previous.Lattice is null) != (next.Lattice is null))
         {
             var layout = (previous.Lattice ?? next.Lattice)!.Value;
             var unpositioned = previous.Lattice is null ? previous : next;
-            if (unpositioned.Frames.SelectMany(frame => frame.Rows).Any(row => !layout.Positions.ContainsKey(row.PoolId)))
+            if (unpositioned.Indices.Keys.Any(id => !layout.Positions.ContainsKey(id)))
                 throw new InvalidOperationException("Every sampled pool must have a lattice position.");
         }
         var frames = previous.Frames.ToDictionary(frame => frame.Generation);
@@ -180,29 +243,45 @@ internal sealed class PoolSummaryFrames
             if (!frames.TryGetValue(frame.Generation, out var existing)) { frames.Add(frame.Generation, frame); additions.Add(frame.Ranges); }
             else
             {
-                var rows = existing.Rows.ToDictionary(row => row.PoolIndex);
-                var addedRows = new List<sgdPoolStatistics>();
-                foreach (var row in frame.Rows)
+                var (merged, addedRows) = MergeRows(existing, frame, token);
+                if (addedRows.Count != 0)
                 {
-                    if (rows.TryGetValue(row.PoolIndex, out var saved) && !saved.Equals(row))
-                        throw new InvalidOperationException("Overlapping summary batches contain conflicting samples.");
-                    if (saved is null) addedRows.Add(row);
-                    rows[row.PoolIndex] = row;
-                }
-                if (rows.Count != existing.Rows.Length)
-                {
-                    if (rows.Values.Select(row => row.PoolId).Distinct().Count() != rows.Count)
-                        throw new InvalidOperationException("A pool can have only one sample per generation.");
-                    frames[frame.Generation] = new(frame.Generation, rows.Values.OrderBy(row => row.PoolIndex).ToArray());
+                    var page = existing.Page is null && frame.Page is null ? null :
+                        new PoolRowPage([merged], ct => [MergeRows(existing, frame, ct).Rows]);
+                    frames[frame.Generation] = new(GridIndexFrame.Build(merged), page, 0, merged);
                     additions.Add(PoolMetricRange.ForPools(addedRows));
                 }
             }
         }
-        var indices = previous.Indices.ToDictionary();
-        foreach (var (id, index) in next.Indices) indices[id] = index;
+        var indices = previous.Indices;
+        if (!ReferenceEquals(indices, next.Indices))
+        {
+            var combined = previous.Indices.ToDictionary();
+            foreach (var (id, index) in next.Indices) combined[id] = index;
+            indices = combined;
+        }
         // Merge only new samples' counts; do not rescan or sort the previously loaded history.
         var ranges = additions.Count == 0 ? previous.Ranges : Enumerable.Range(0, LatticeMetric.All.Count)
             .Select(index => PoolMetricRange.Combine(new[] { previous.Ranges[index] }.Concat(additions.Select(range => range[index])))).ToArray();
-        return new(previous.TestsId, previous.Lattice ?? next.Lattice, frames.Values.OrderBy(frame => frame.Generation).ToArray(), indices, ranges);
+        return new(previous.TestsId, previous.Lattice ?? next.Lattice, frames.Values.OrderBy(frame => frame.Generation).ToArray(), indices,
+            CombineLimits(previous.frequencies, next.frequencies), ranges);
+    }
+
+    private static (sgdPoolStatistics[] Rows, List<sgdPoolStatistics> Added) MergeRows(PoolSummaryFrame first, PoolSummaryFrame second, CancellationToken token)
+    {
+        var existing = first.ReadRows(token);
+        var rows = existing.ToDictionary(row => row.PoolIndex);
+        var added = new List<sgdPoolStatistics>();
+        foreach (var row in second.ReadRows(token))
+        {
+            if (rows.TryGetValue(row.PoolIndex, out var saved) && !saved.Equals(row))
+                throw new InvalidOperationException("Overlapping summary batches contain conflicting samples.");
+            if (saved is null) added.Add(row);
+            rows[row.PoolIndex] = row;
+        }
+        if (added.Count == 0) return (existing, added);
+        if (rows.Values.Select(row => row.PoolId).Distinct().Count() != rows.Count)
+            throw new InvalidOperationException("A pool can have only one sample per generation.");
+        return (rows.Values.OrderBy(row => row.PoolIndex).ToArray(), added);
     }
 }

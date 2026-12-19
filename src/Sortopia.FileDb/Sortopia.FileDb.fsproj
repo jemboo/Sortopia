@@ -29,6 +29,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Sortopia.Functions/Sortopia.Functions.fsproj" />
+    <ProjectReference Include="../Sortopia.GridHistory/Sortopia.GridHistory.csproj" />
     <ProjectReference Include="../Sortopia.Workspaces/Sortopia.Workspaces.fsproj" />
     <ProjectReference Include="../Sortopia.Sorting.Serialization/Sortopia.Sorting.Serialization.fsproj" />
     <ProjectReference Include="../Sortopia.Models.Sorting.Serialization/Sortopia.Models.Sorting.Serialization.fsproj" />

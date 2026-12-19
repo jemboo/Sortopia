@@ -1,6 +1,6 @@
 using Sortopia.Evaluation.Sgd;
 
-namespace Sortopia.WPF.Models;
+namespace Sortopia.GridHistory;
 
 /// <summary>Cells and all legend scales read the same successful subset of each pool.</summary>
 public sealed record LatticeMetric(string Label, Func<sgdPoolStatistics, double?> Read, string? LegendFormat = null)

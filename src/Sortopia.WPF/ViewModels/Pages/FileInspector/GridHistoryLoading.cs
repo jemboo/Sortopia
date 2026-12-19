@@ -1,25 +1,22 @@
 using System.IO;
 using System.Windows.Threading;
 using Sortopia.Evaluation;
+using Sortopia.Evaluation.Sgd;
 using Sortopia.FileDb;
+using Sortopia.GridHistory;
 using Sortopia.WPF.Models;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
-/// <summary>One selected history's decoded files. Accessed serially by the background loader.</summary>
-internal sealed class GridHistoryCache(string? measureText = null)
+/// <summary>Index one history. File readers can share a mutable layout, so serialize decoding.</summary>
+internal sealed class GridHistoryCache(string? measureText = null, string? indexFolder = null)
 {
+    private readonly Lock reader = new();
+    internal GridFrameWindow Window { get; } = new();
+    internal GridHistoryIndex? Index { get; } = indexFolder is null ? null : new(indexFolder, measureText);
+    internal int IndexedFiles { get; private set; }
     private readonly sorterEvalMeasure? measure = measureText is null ? null : SorterEvalMeasure.fromCompactStringOpt(measureText)?.Value;
-    private sealed record Stamp(long Length, DateTime Modified, DateTime Created)
-    {
-        internal static Stamp Read(string path)
-        {
-            var file = new FileInfo(path);
-            if ((file.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Linked summary files are not supported.");
-            return new(file.Length, file.LastWriteTimeUtc, file.CreationTimeUtc);
-        }
-    }
-    private sealed record Batch(poolSummaryFile File, Stamp Stamp, PoolSummaryFrames Frames);
+    private sealed record Batch(poolSummaryFile File, SummaryStamp Stamp, PoolSummaryFrames Frames);
     private readonly Dictionary<string, Batch> batches = new(StringComparer.OrdinalIgnoreCase);
     internal PoolSummaryFrames? History { get; private set; }
     internal int Count => batches.Count;
@@ -27,13 +24,39 @@ internal sealed class GridHistoryCache(string? measureText = null)
     internal PoolSummaryFrames? Read(poolSummaryFile file, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var stamp = Stamp.Read(file.Path);
+        var stamp = SummaryStamp.Read(file.Path);
         if (batches.TryGetValue(file.Path, out var previous) && previous.Stamp == stamp) return null;
-        var frames = PoolSummaryFrames.FromValidated(file.Read.Invoke(token), token, measure);
+        sorterPoolSummarySet Decode(CancellationToken ct)
+        {
+            lock (reader)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (stamp != SummaryStamp.Read(file.Path)) throw new IOException("The summary changed. Refresh its history.");
+                var summary = file.Read.Invoke(ct);
+                if (stamp != SummaryStamp.Read(file.Path)) throw new IOException("The summary changed while it was being read.");
+                return summary;
+            }
+        }
+        sgdPoolStatistics[][] Reload(CancellationToken ct) => GridIndexBatch.GroupRows(Decode(ct), ct, measure);
+        var entry = Index?.TryRead(file.Path, stamp, token);
+        sgdPoolStatistics[][]? rows = null;
+        if (entry is null)
+        {
+            var summary = Decode(token);
+            rows = GridIndexBatch.GroupRows(summary, token, measure);
+            entry = GridIndexEntry.Build(summary, rows, token, History?.Lattice, History?.Indices);
+        }
+        var frames = PoolSummaryFrames.FromIndex(entry, token, Reload, rows, History);
         var history = previous is null ? PoolSummaryFrames.Merge(History, frames, token)
             : Combine(batches.Where(pair => !StringComparer.OrdinalIgnoreCase.Equals(pair.Key, file.Path)).Select(pair => pair.Value.Frames).Append(frames), token);
         token.ThrowIfCancellationRequested();
-        if (stamp != Stamp.Read(file.Path)) throw new IOException("The summary changed while it was being read; it will be retried.");
+        if (stamp != SummaryStamp.Read(file.Path)) throw new IOException("The summary changed while it was being read; it will be retried.");
+        if (rows is not null)
+        {
+            Index?.Save(file.Path, stamp, entry, token);
+            IndexedFiles++;
+        }
+        Window.Index(frames, history, token);
         batches[file.Path] = new(file, stamp, frames);
         History = history;
         return history;
@@ -45,6 +68,7 @@ internal sealed class GridHistoryCache(string? measureText = null)
         var remaining = batches.Where(pair => !removed.Contains(pair.Key, StringComparer.OrdinalIgnoreCase)).ToArray();
         var history = Combine(remaining.Select(pair => pair.Value.Frames), token);
         token.ThrowIfCancellationRequested();
+        Window.Index(null, history, token);
         foreach (var path in removed) batches.Remove(path);
         History = history;
         return true;
@@ -59,6 +83,10 @@ internal sealed class GridHistoryCache(string? measureText = null)
 
 public sealed partial class FileInspectorPageViewModel
 {
+    internal string? GridIndexFolder { get; init; } = GridHistoryIndex.DefaultFolder;
+    internal int GridIndexHits => gridHistoryCache?.Index?.Hits ?? 0;
+    internal int GridIndexWrites => gridHistoryCache?.Index?.Writes ?? 0;
+    internal int GridIndexedFiles => gridHistoryCache?.IndexedFiles ?? 0;
     private GridHistoryCache? gridHistoryCache;
     private PoolSummaryFrames? gridDisplayedHistory;
     private CancellationTokenSource? gridLoadCancellation;
@@ -73,7 +101,7 @@ public sealed partial class FileInspectorPageViewModel
         using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         gridLoadCancellation = request;
         var token = request.Token;
-        var cache = gridHistoryCache ??= new(GridFile?.Values.GetValueOrDefault("SorterEvalMeasure"));
+        var cache = gridHistoryCache ??= new(GridFile?.Values.GetValueOrDefault("SorterEvalMeasure"), GridIndexFolder);
         gridFilesLoaded = cache.Count;
         OnPropertyChanged(nameof(IsLoadingGridHistory)); NotifyGridHeader();
         var parameters = string.Equals(Path.GetFileName(Path.GetDirectoryName(file.FullPath)), "runParameters", StringComparison.OrdinalIgnoreCase);
@@ -102,7 +130,8 @@ public sealed partial class FileInspectorPageViewModel
             await gridHistoryReader.WaitAsync(token);
             acquired = true;
             // A read may finish just as the page unloads. Publish that cached batch on return.
-            if (cache.History is { } loaded && !ReferenceEquals(loaded, gridDisplayedHistory)) UpdatePreparedSummaryViews(loaded);
+            if (!gridSuspended && cache.History is { } loaded && !ReferenceEquals(loaded, gridDisplayedHistory))
+                await PublishGridHistoryAsync(loaded, token);
             using var files = Files().GetEnumerator();
             var snapshotsDiscovered = false;
             while (await Task.Run(files.MoveNext, token))
@@ -112,10 +141,14 @@ public sealed partial class FileInspectorPageViewModel
                 if (!seen.Add(batch.Path)) continue;
                 try
                 {
+                    var hits = GridIndexHits;
                     var history = await Task.Run(() => cache.Read(batch, token), token);
                     token.ThrowIfCancellationRequested();
                     if (!ReferenceEquals(gridLoadCancellation, request)) return;
-                    if (history is not null) UpdatePreparedSummaryViews(history);
+                    // Make the first frame interactive immediately. Group subsequent disk hits
+                    // so a warm open doesn't redraw thousands of cells for every index entry.
+                    if (history is not null && !gridSuspended && (gridDisplayedHistory is null || hits == GridIndexHits))
+                        await PublishGridHistoryAsync(history, token);
                     if (!snapshotsDiscovered)
                     {
                         await RefreshGridSnapshotsAsync(file, token);
@@ -133,10 +166,13 @@ public sealed partial class FileInspectorPageViewModel
                 if (SynchronizationContext.Current is DispatcherSynchronizationContext)
                     await Dispatcher.Yield(DispatcherPriority.Background);
             }
-            if (await Task.Run(() => cache.RemoveMissing(seen, parameters, token), token))
+            // Recheck stamps and deletions first. The selected file may have changed while away.
+            if (await Task.Run(() => cache.RemoveMissing(seen, parameters, token), token) || gridSuspended
+                || !ReferenceEquals(cache.History, gridDisplayedHistory))
             {
                 token.ThrowIfCancellationRequested();
-                UpdatePreparedSummaryViews(cache.History);
+                CancelGridPrefetch();
+                await PublishGridHistoryAsync(cache.History, token);
             }
             token.ThrowIfCancellationRequested();
             if (!snapshotsDiscovered) await RefreshGridSnapshotsAsync(file, token);

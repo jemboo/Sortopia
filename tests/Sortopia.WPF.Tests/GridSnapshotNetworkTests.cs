@@ -87,8 +87,9 @@ public sealed partial class ToroidalLatticeTests
         Assert.Empty(model.Error);
         Assert.Equal(new[] { 0, 2, 4 }, model.GridSnapshotGenerations.Order());
         Assert.Equal(new[] { 0, 2, 4 }, FileInspection.listPoolSnapshots(fixture.Snapshots[2], Token).Select(file => file.Generation));
-        await model.PendingGridSnapshot;
+        Assert.False(model.HasGridSnapshot);
         model.Lattice!.SelectPoolCommand.Execute(model.Lattice.At(0, 0));
+        await model.PendingGridSnapshot;
         await model.GridPoolNetworks.PendingPreview;
         Assert.Equal(4, model.GridPoolNetworks.Members.Count);
         Assert.All(model.GridPoolNetworks.Members, row => Assert.Equal(PoolId(0), row.PoolId));
@@ -199,6 +200,12 @@ public sealed partial class ToroidalLatticeTests
         }
         finally { page.DataContext = null; window.Close(); PresentationTraceSources.DataBindingSource.Listeners.Remove(errors); }
 
+        Assert.False(model.HasGridSnapshot);
+        Assert.Equal(0, model.ResidentGridBatches);
+        await model.OpenFileAsync(Path.GetDirectoryName(fixture.SummaryPath)!, fixture.SummaryPath);
+        Assert.Same(movie, model.BinMovie);
+        Assert.Equal(2, model.Lattice.SelectedGeneration);
+        Assert.Equal(trackedBin.Key, movie.SelectedPosition);
         model.Lattice.SelectedGeneration = 1;
         Assert.Empty(model.GridPoolNetworks.Members); Assert.Empty(model.GridBinNetworks.Members);
         Assert.Null(model.GridPoolNetworks.Network); Assert.Null(model.GridBinNetworks.Network);
@@ -229,6 +236,7 @@ public sealed partial class ToroidalLatticeTests
         {
             window.Show();
             model.StopHistoryMonitoring(stopGridLoading: false);
+            model.Lattice!.SelectPoolCommand.Execute(model.Lattice.At(0, 0));
             await model.PendingGridSnapshot;
             var slider = (Slider)page.FindName("SharedGenerationSlider");
             var thumb = ((Track)slider.Template.FindName("PART_Track", slider)).Thumb;
@@ -281,6 +289,46 @@ public sealed partial class ToroidalLatticeTests
     });
 
     [Fact]
+    public void Bin_alone_requests_models_and_leaving_releases_and_restores_the_selection() => GridDispatcher(async () =>
+    {
+        var fixture = NetworkFixture();
+        using var model = new FileInspectorPageViewModel(() => { }, _ => null);
+        await model.OpenFileAsync(temporary.FullName, fixture.SummaryPath);
+        var map = model.Lattice!;
+        var movie = model.BinMovie!;
+        var idle = model.PendingGridSnapshot;
+        foreach (var generation in new[] { 2, 3, 4 })
+        {
+            map.SelectedGeneration = generation;
+            Assert.Same(idle, model.PendingGridSnapshot);
+            Assert.False(model.HasGridSnapshot);
+        }
+        Assert.Null(map.SelectedCell);
+        var bin = movie.Visits.Counts.First();
+        movie.SelectBinCommand.Execute(bin.Key);
+        await model.PendingGridSnapshot;
+        await model.GridBinNetworks.PendingPreview;
+        Assert.True(model.HasGridSnapshot);
+        Assert.Equal(bin.Value, model.GridBinNetworks.Members.Count);
+        Assert.NotNull(model.GridBinNetworks.Network);
+        model.StopHistoryMonitoring();
+        Assert.False(model.HasGridSnapshot);
+        Assert.Null(model.GridBinNetworks.Network);
+        Assert.Empty(model.GridBinNetworks.Members);
+        Assert.Empty(map.Cells);
+        await model.OpenFileAsync(temporary.FullName, fixture.SummaryPath);
+        await model.PendingGridSnapshot;
+        await model.GridBinNetworks.PendingPreview;
+        Assert.Equal(4, map.SelectedGeneration);
+        Assert.Equal(bin.Key, movie.SelectedPosition);
+        Assert.Equal(bin.Value, model.GridBinNetworks.Members.Count);
+        Assert.NotNull(model.GridBinNetworks.Network);
+        map.SelectedGeneration = 3;
+        Assert.False(model.HasGridSnapshot);
+        Assert.Empty(model.GridBinNetworks.Members);
+    });
+
+    [Fact]
     public void Snapshot_discovery_reads_only_headers_and_defers_payload_errors_to_selection() => GridDispatcher(async () =>
     {
         var fixture = NetworkFixture();
@@ -291,6 +339,9 @@ public sealed partial class ToroidalLatticeTests
         await model.OpenFileAsync(temporary.FullName, fixture.SummaryPath);
         Assert.Empty(model.Error);
         model.Lattice!.SelectedGeneration = 4;
+        Assert.False(model.HasGridSnapshot);
+        Assert.DoesNotContain("Cannot load", model.GridPoolNetworks.Status);
+        model.Lattice.SelectPoolCommand.Execute(model.Lattice.At(0, 0));
         await model.PendingGridSnapshot;
         Assert.Contains("Cannot load generation 4", model.GridPoolNetworks.Status);
         Assert.Empty(model.GridPoolNetworks.Members);
@@ -320,8 +371,9 @@ public sealed partial class ToroidalLatticeTests
         File.WriteAllBytes(path, bytes);
         await published.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
         model.Lattice!.SelectedGeneration = 4;
+        model.Lattice.SelectPoolCommand.Execute(model.Lattice.At(0, 0));
         await model.PendingGridSnapshot;
-        model.Lattice.SelectPoolCommand.Execute(model.Lattice.At(0, 0)); await model.GridPoolNetworks.PendingPreview;
+        await model.GridPoolNetworks.PendingPreview;
         Assert.NotNull(model.GridPoolNetworks.Network);
         File.Delete(path);
         await removed.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);

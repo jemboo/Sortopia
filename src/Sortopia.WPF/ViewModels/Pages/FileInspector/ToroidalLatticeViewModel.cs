@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows.Threading;
 using Sortopia.Evaluation.Sgd;
+using Sortopia.GridHistory;
 using Sortopia.WPF.Commands;
 using Sortopia.WPF.Rendering;
 using Sortopia.WPF.Models;
@@ -28,6 +29,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     private int selectedMetricIndex;
     private string selectedColorScale;
     private int selectedFrameIndex;
+    internal IPoolFrameNavigation? Navigation { get; set; }
     private Guid? selectedPool;
     private IReadOnlySet<Guid>? highlightedPoolIds;
     private double playbackSpeed = 1;
@@ -72,7 +74,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public bool UsesCyclicColors => SelectedColorScale == ColorScales[0];
     public bool IsPlaying => isPlaying;
     public string PlayPauseLabel => IsPlaying ? "Pause" : "Play";
-    public string Status => $"Generation {SelectedGeneration:N0} · {SelectedFrameIndex + 1:N0} of {Generations.Count:N0} saved generations · {Width:N0} × {Height:N0} grid · {summary.Frames[SelectedFrameIndex].Rows.Length:N0} sampled pools";
+    public string Status => $"Generation {SelectedGeneration:N0} · {SelectedFrameIndex + 1:N0} of {Generations.Count:N0} saved generations · {Width:N0} × {Height:N0} grid · {summary.Frames[SelectedFrameIndex].Successful.PoolCount:N0} sampled pools";
     public LatticePoolCell? SelectedCell => Cells.FirstOrDefault(cell => cell.Id == selectedPool);
     internal IReadOnlySet<Guid>? HighlightedPoolIds
     {
@@ -109,6 +111,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
             if (disposed || updating) return;
             var index = Math.Clamp(value, 0, LastFrameIndex);
             if (index != selectedFrameIndex) { Pause(); SetFrame(index); }
+            else if (!IsPlaying && Navigation?.IsSeeking == true) Navigation.RequestFrame(index);
         }
     }
     public int SelectedGeneration
@@ -126,7 +129,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     private void SetSummary(PoolSummaryFrames value, int? selectedGeneration = null)
     {
         if (value.Lattice?.Value.Lengths.Length != 2) throw new ArgumentException("A heat map requires a two-dimensional lattice.", nameof(value));
-        if (summary.TestsId != value.TestsId || summary.Lattice is not null && !summary.Lattice.Equals(value.Lattice))
+        if (summary.TestsId != value.TestsId || summary.Lattice is not null && !ReferenceEquals(summary.Lattice, value.Lattice) && !summary.Lattice.Equals(value.Lattice))
             throw new InvalidOperationException("Updated history has a different test identity or lattice layout.");
         summary = value;
         Generations = value.Generations;
@@ -238,6 +241,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     }
     private void RebuildCells()
     {
+        if (summary.Frames[SelectedFrameIndex].Page is { Resident: null }) return;
         var rows = summary.Frames[SelectedFrameIndex].Rows.ToDictionary(row => row.PoolId);
         Cells = summary.Lattice!.Value.Positions.Select(pair =>
         {
@@ -249,12 +253,21 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(Cells));
         NotifySelection();
     }
+    internal void ReleaseCells()
+    {
+        // The selected pool ID and scale survive navigation. Rebuild from the selected
+        // batch on return, without keeping the coordinate dictionary and cell objects.
+        Cells = [];
+        positions = [];
+        highlightedPoolIds = null;
+    }
     public LatticePoolCell? At(int x, int y) => positions.GetValueOrDefault(
         ((int)(((long)x % Width + Width) % Width), (int)(((long)y % Height + Height) % Height)));
     public double Normalize(double value) => Maximum == Minimum ? .5 : Math.Clamp(double.IsFinite(Maximum - Minimum)
         ? (value - Minimum) / (Maximum - Minimum) : (value * .5 - Minimum * .5) / (Maximum * .5 - Minimum * .5), 0, 1);
-    private void SetFrame(int index)
+    internal void SetFrame(int index)
     {
+        if (Navigation?.RequestFrame(index) == false) return;
         selectedFrameIndex = index;
         if (ScalePerGeneration || UsesIntegerCycle) UpdateScale();
         RebuildCells(); NotifyFrame();
@@ -283,7 +296,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     private void OnTick(object? sender, EventArgs args) => AdvanceFrame();
     internal void AdvanceFrame()
     {
-        if (!IsPlaying || disposed) return;
+        if (!IsPlaying || disposed || Navigation?.IsSeeking == true) return;
         if (SelectedFrameIndex < LastFrameIndex) SetFrame(SelectedFrameIndex + 1);
         if (SelectedFrameIndex == LastFrameIndex) Pause();
     }
@@ -293,5 +306,5 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         if (!isPlaying) return;
         isPlaying = false; NotifyFrame();
     }
-    public void Dispose() { Pause(); disposed = true; if (timer is not null) timer.Tick -= OnTick; timer = null; }
+    public void Dispose() { Pause(); disposed = true; Navigation = null; if (timer is not null) timer.Tick -= OnTick; timer = null; }
 }

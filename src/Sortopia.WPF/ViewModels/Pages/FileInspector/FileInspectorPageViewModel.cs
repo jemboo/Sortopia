@@ -159,6 +159,11 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
         {
             root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
             path = WorkspaceFileInspection.checkedPath(root, path);
+            if (IsGridViewer && directlyOpenedFile && RootFolder == root && GridFile?.FullPath == path && Selected is { } current)
+            {
+                await InspectAsync(current, preserveGridHistory: true);
+                return;
+            }
             RootFolder = root;
             // Keep a directly opened file visible even in folders larger than one page.
             Filter = Path.GetFileName(path);
@@ -226,7 +231,8 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
 
     public async Task InspectAsync(InspectorFile? file, bool preserveGridHistory = false)
     {
-        preserveGridHistory &= IsGridViewer && GridFile?.FullPath == file?.FullPath;
+        preserveGridHistory = (preserveGridHistory && IsGridViewer || gridSuspended)
+            && file is not null && GridFile?.FullPath == file.FullPath;
         ClearHistorySource(preserveGridHistory);
         inspectionCancellation?.Cancel();
         using var request = new CancellationTokenSource();

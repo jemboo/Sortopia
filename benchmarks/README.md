@@ -1,5 +1,7 @@
 # Evaluation performance
 
+For WPF memory and playback measurements, see the [Grid viewer benchmark](GridPlayback/README.md).
+
 ## MSUF_K at generation 5,000 on Ls_cc-20
 
 The mature-grid test uses the same work item and evolution settings as
