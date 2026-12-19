@@ -319,6 +319,159 @@ public sealed partial class ToroidalLatticeTests
         });
     }
 
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    public async Task Grid_dividers_can_drag_to_either_edge_and_back_after_maximizing(double scale)
+    {
+        var path = Save(Store(), Summary(0, 5), functionName: "sorter-sgd.toroidal.msuf4.simple");
+        using var model = new FileInspectorPageViewModel(() => { }, _ => null);
+        await model.OpenFileAsync(temporary.FullName, path);
+        Sta(() =>
+        {
+            var page = new SorterPoolSetGridPage { DataContext = model, UseLayoutRounding = true };
+            VisualTreeHelper.SetRootDpi(page, new DpiScale(scale, scale));
+            var left = (Grid)page.FindName("HeatMapSections");
+            var right = (Grid)page.FindName("HistogramSections");
+            void Resize(double width, double height)
+            {
+                page.Measure(new Size(width, height));
+                page.Arrange(new Rect(0, 0, width, height));
+                page.UpdateLayout();
+            }
+            void Drag(GridSplitter splitter, double distance)
+            {
+                var horizontal = splitter.ResizeDirection == GridResizeDirection.Rows;
+                var thickness = horizontal ? splitter.ActualHeight : splitter.ActualWidth;
+                Assert.True(thickness >= 10);
+                var grip = Assert.IsType<Border>(splitter.Template.FindName("Grip", splitter));
+                Assert.Equal(2, horizontal ? grip.Height : grip.Width);
+                Assert.Equal(40, horizontal ? grip.Width : grip.Height);
+                var surface = Assert.IsType<Border>(VisualTreeHelper.GetParent(grip));
+                Assert.Equal(0, Assert.IsType<SolidColorBrush>(surface.Background).Color.A);
+                // The transparent margins on both sides of the thin line must still accept drags.
+                foreach (var offset in new[] { 1, thickness / 2, thickness - 1 })
+                {
+                    var grab = horizontal ? new Point(splitter.ActualWidth / 2, offset) : new Point(offset, splitter.ActualHeight / 2);
+                    var hit = VisualTreeHelper.HitTest(page, splitter.TranslatePoint(grab, page))?.VisualHit;
+                    Assert.True(hit == splitter || hit != null && splitter.IsAncestorOf(hit));
+                }
+                var x = horizontal ? 0 : distance;
+                var y = horizontal ? distance : 0;
+                var start = splitter.TranslatePoint(new Point(), page);
+                splitter.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+                foreach (var part in new[] { 0.25, 0.5, 1.0 })
+                {
+                    splitter.RaiseEvent(new DragDeltaEventArgs(x * part, y * part) { RoutedEvent = Thumb.DragDeltaEvent });
+                    page.UpdateLayout();
+                    // Only the guide moves until release, even on a large, expensive plot.
+                    Assert.Equal(start, splitter.TranslatePoint(new Point(), page));
+                }
+                splitter.RaiseEvent(new DragCompletedEventArgs(x, y, false) { RoutedEvent = Thumb.DragCompletedEvent });
+                page.UpdateLayout();
+            }
+
+            Resize(1100, 780);
+            var columns = Assert.Single(Descendants(page).OfType<GridSplitter>(), s => s.ResizeDirection == GridResizeDirection.Columns);
+            foreach (var size in new[] { new Size(1920, 1080), new Size(1001, 721) })
+            {
+                Resize(size.Width, size.Height);
+                var initialWidth = left.ActualWidth;
+                Drag(columns, -size.Width);
+                Assert.InRange(left.ActualWidth, 1, 100);
+                Drag(columns, size.Width);
+                Assert.InRange(right.ActualWidth, 1, 100);
+                Drag(columns, initialWidth - left.ActualWidth);
+                Assert.InRange(Math.Abs(left.ActualWidth - initialWidth), 0, 1);
+                foreach (var (current, other) in new[] { (left, right), (right, left) })
+                {
+                    var divider = Assert.Single(current.Children.OfType<GridSplitter>());
+                    var originalHeight = current.RowDefinitions[0].ActualHeight;
+                    var otherHeight = other.RowDefinitions[0].ActualHeight;
+                    Drag(divider, size.Height);
+                    Assert.InRange(current.RowDefinitions[2].ActualHeight, 1, 80);
+                    Drag(divider, -size.Height);
+                    Assert.InRange(current.RowDefinitions[0].ActualHeight, 1, 80);
+                    Drag(divider, originalHeight - current.RowDefinitions[0].ActualHeight);
+                    Assert.InRange(Math.Abs(current.RowDefinitions[0].ActualHeight - originalHeight), 0, 1);
+                    Assert.Equal(otherHeight, other.RowDefinitions[0].ActualHeight);
+                }
+            }
+            page.DataContext = null;
+        });
+    }
+
+    [Fact]
+    public void Grid_remembers_all_three_dividers_after_back_and_reopen()
+    {
+        var path = Save(Store(), Summary(0, 5));
+        WpfTestThread.RunWithDispatcher(async () =>
+        {
+            using var model = new FileInspectorPageViewModel(() => { }, _ => null);
+            await model.OpenRootAsync(temporary.FullName);
+            async Task<SorterPoolSetGridPage> Open()
+            {
+                await model.InspectAsync(new(WorkspaceFileInspection.entry(path)));
+                Assert.True(model.IsGridViewer);
+                var page = new SorterPoolSetGridPage { DataContext = model, UseLayoutRounding = true };
+                page.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                return page;
+            }
+            void Back(SorterPoolSetGridPage page)
+            {
+                model.GridReturnCommand.Execute(null);
+                Assert.False(model.IsGridViewer);
+                page.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
+                page.DataContext = null;
+            }
+            static (double Width, double LeftHeight, double RightHeight) Layout(SorterPoolSetGridPage page, double width, double height)
+            {
+                page.Measure(new Size(width, height));
+                page.Arrange(new Rect(0, 0, width, height));
+                page.UpdateLayout();
+                var left = (Grid)page.FindName("HeatMapSections");
+                var right = (Grid)page.FindName("HistogramSections");
+                return (left.ActualWidth, left.RowDefinitions[0].ActualHeight, right.RowDefinitions[0].ActualHeight);
+            }
+            static void AssertPositions((double Width, double LeftHeight, double RightHeight) expected,
+                (double Width, double LeftHeight, double RightHeight) actual)
+            {
+                // WPF may round a star-sized pane to the adjacent pixel at fractional display scales.
+                Assert.InRange(Math.Abs(expected.Width - actual.Width), 0, 1);
+                Assert.InRange(Math.Abs(expected.LeftHeight - actual.LeftHeight), 0, 1);
+                Assert.InRange(Math.Abs(expected.RightHeight - actual.RightHeight), 0, 1);
+            }
+
+            var first = await Open();
+            var initial = Layout(first, 1100, 780);
+            var left = (Grid)first.FindName("HeatMapSections");
+            var right = (Grid)first.FindName("HistogramSections");
+            DragDivider(Assert.Single(Descendants(first).OfType<GridSplitter>(), s => s.ResizeDirection == GridResizeDirection.Columns), 90, 0);
+            DragDivider(Assert.Single(left.Children.OfType<GridSplitter>()), 0, -35);
+            DragDivider(Assert.Single(right.Children.OfType<GridSplitter>()), 0, 55);
+            var chosen = Layout(first, 1100, 780);
+            AssertPositions((initial.Width + 90, initial.LeftHeight - 35, initial.RightHeight + 55), chosen);
+            var larger = Layout(first, 1600, 1000);
+            Back(first);
+            var weights = Assert.IsType<GridPaneLayout>(model.PaneLayout);
+
+            var reopened = await Open();
+            AssertPositions(chosen, Layout(reopened, 1100, 780));
+            AssertPositions(larger, Layout(reopened, 1600, 1000));
+            Back(reopened);
+            Assert.Equal(weights, model.PaneLayout);
+        });
+    }
+
+    private static void DragDivider(GridSplitter splitter, double x, double y)
+    {
+        splitter.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+        splitter.RaiseEvent(new DragDeltaEventArgs(x, y) { RoutedEvent = Thumb.DragDeltaEvent });
+        splitter.RaiseEvent(new DragCompletedEventArgs(x, y, false) { RoutedEvent = Thumb.DragCompletedEvent });
+        splitter.UpdateLayout();
+    }
+
     private static void AssertGridResizingAndZoom(SorterPoolSetGridPage page, FileInspectorPageViewModel model)
     {
         var map = (ToroidalLatticeView)page.FindName("PoolLatticeView");
@@ -350,10 +503,7 @@ public sealed partial class ToroidalLatticeTests
             var splitter = Assert.Single(sections.Children.OfType<GridSplitter>());
             var height = currentPlot.ActualHeight;
             var otherHeight = otherPlot.ActualHeight;
-            splitter.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
-            splitter.RaiseEvent(new DragDeltaEventArgs(0, 50) { RoutedEvent = Thumb.DragDeltaEvent });
-            splitter.RaiseEvent(new DragCompletedEventArgs(0, 50, false) { RoutedEvent = Thumb.DragCompletedEvent });
-            page.UpdateLayout();
+            DragDivider(splitter, 0, 50);
             Assert.Equal(height + 50, currentPlot.ActualHeight, 1);
             Assert.Equal(otherHeight, otherPlot.ActualHeight, 1);
         }

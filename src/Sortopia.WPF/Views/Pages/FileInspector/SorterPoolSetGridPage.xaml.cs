@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Sortopia.WPF.ViewModels.Pages.FileInspector;
@@ -40,13 +41,29 @@ public partial class SorterPoolSetGridPage : UserControl
     private void Attach()
     {
         model = DataContext as FileInspectorPageViewModel;
+        if (model?.PaneLayout is { } layout)
+        {
+            static GridLength Star(double weight) => new(weight, GridUnitType.Star);
+            HeatMapColumn.Width = Star(layout.Columns.Left);
+            HistogramColumn.Width = Star(layout.Columns.Right);
+            HeatMapRow.Height = Star(layout.HeatMap.Top);
+            PoolNetworksRow.Height = Star(layout.HeatMap.Bottom);
+            HistogramRow.Height = Star(layout.Histogram.Top);
+            BinNetworksRow.Height = Star(layout.Histogram.Bottom);
+        }
         UpdateGenerationSeek();
         model?.StartHistoryMonitoring(action => Dispatcher.BeginInvoke(action));
     }
     private void Detach()
     {
-        model?.StopHistoryMonitoring();
-        model = null;
         generationSeekKey = null;
+        if (model is null) return;
+        // Keep the splitter's star weights even when a small window temporarily clamps a pane.
+        model.PaneLayout = new(
+            (HeatMapColumn.Width.Value, HistogramColumn.Width.Value),
+            (HeatMapRow.Height.Value, PoolNetworksRow.Height.Value),
+            (HistogramRow.Height.Value, BinNetworksRow.Height.Value));
+        model.StopHistoryMonitoring();
+        model = null;
     }
 }

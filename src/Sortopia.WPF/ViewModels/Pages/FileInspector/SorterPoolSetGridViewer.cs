@@ -82,11 +82,18 @@ public sealed record GridFileInfo(string FullPath, string ProjectName, string Fu
     }
 }
 
+internal sealed record GridPaneLayout(
+    (double Left, double Right) Columns,
+    (double Top, double Bottom) HeatMap,
+    (double Top, double Bottom) Histogram);
+
 public sealed partial class FileInspectorPageViewModel
 {
     private GridFileInfo? gridFile;
     private bool isGridViewer, directlyOpenedFile;
     private GridSelectionSynchronization? gridSynchronization;
+    internal GridPaneLayout? PaneLayout { get; set; }
+
     public bool IsGridViewer
     {
         get => isGridViewer;
