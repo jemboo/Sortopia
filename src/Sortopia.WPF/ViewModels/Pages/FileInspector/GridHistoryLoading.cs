@@ -9,11 +9,11 @@ using Sortopia.WPF.Models;
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
 /// <summary>Index one history. File readers can share a mutable layout, so serialize decoding.</summary>
-internal sealed class GridHistoryCache(string? measureText = null, string? indexFolder = null)
+internal sealed class GridHistoryCache(string? measureText = null, GridHistoryIndex? index = null)
 {
     private readonly Lock reader = new();
     internal GridFrameWindow Window { get; } = new();
-    internal GridHistoryIndex? Index { get; } = indexFolder is null ? null : new(indexFolder, measureText);
+    internal GridHistoryIndex? Index { get; } = index;
     internal int IndexedFiles { get; private set; }
     private readonly sorterEvalMeasure? measure = measureText is null ? null : SorterEvalMeasure.fromCompactStringOpt(measureText)?.Value;
     private sealed record Batch(poolSummaryFile File, SummaryStamp Stamp, PoolSummaryFrames Frames);
@@ -83,7 +83,8 @@ internal sealed class GridHistoryCache(string? measureText = null, string? index
 
 public sealed partial class FileInspectorPageViewModel
 {
-    internal string? GridIndexFolder { get; init; } = GridHistoryIndex.DefaultFolder;
+    internal string? GridLocalFolder { get; init; } = GridHistoryIndex.DefaultFolder;
+    internal string? GridIndexFolder { get; init; }
     internal int GridIndexHits => gridHistoryCache?.Index?.Hits ?? 0;
     internal int GridIndexWrites => gridHistoryCache?.Index?.Writes ?? 0;
     internal int GridIndexedFiles => gridHistoryCache?.IndexedFiles ?? 0;
@@ -101,7 +102,9 @@ public sealed partial class FileInspectorPageViewModel
         using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         gridLoadCancellation = request;
         var token = request.Token;
-        var cache = gridHistoryCache ??= new(GridFile?.Values.GetValueOrDefault("SorterEvalMeasure"), GridIndexFolder);
+        var measure = GridFile?.Values.GetValueOrDefault("SorterEvalMeasure");
+        var cache = gridHistoryCache ??= new(measure,
+            new GridHistoryIndex(GridLocalFolder, measure, GridHistoryStorage.summaryChecksum, GridIndexFolder));
         gridFilesLoaded = cache.Count;
         OnPropertyChanged(nameof(IsLoadingGridHistory)); NotifyGridHeader();
         var parameters = string.Equals(Path.GetFileName(Path.GetDirectoryName(file.FullPath)), "runParameters", StringComparison.OrdinalIgnoreCase);

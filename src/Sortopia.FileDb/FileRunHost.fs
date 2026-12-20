@@ -210,12 +210,10 @@ module FileResultsHost =
         let indexSummary =
             if not ((string config.FunctionName).StartsWith("sorter-sgd.toroidal", StringComparison.Ordinal)) then None
             else
-                match GridHistoryIndex.DefaultFolder with
-                | null -> None
-                | folder ->
-                    let measure = FunctionParameters.required ParamKeys.sorterEvalMeasureKey parameters
-                    let index = GridHistoryIndex(folder, measure)
-                    Some (fun (reference, summary) -> index.IndexPublished(fileStore.GetPath reference, summary, token))
+                let measure = FunctionParameters.required ParamKeys.sorterEvalMeasureKey parameters
+                let index = GridHistoryIndex(GridHistoryIndex.DefaultFolder, measure,
+                                             Func<_,_,_>(GridHistoryStorage.summaryChecksum))
+                Some (fun (reference, summary) -> index.IndexPublished(fileStore.GetPath reference, summary, token))
         let database = FileRunDatabase(store, plan, token, reads, (fun _ -> HostStorage.noSources ()), ?temporarySnapshots = temporary,
                                        ?indexSummary = indexSummary,
                                        validation = validation, reuseHistory = reuseHistory,

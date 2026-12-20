@@ -112,7 +112,7 @@ public sealed partial class ToroidalLatticeTests
     }
 
     [Fact]
-    public void Paged_history_preserves_full_scales_and_selections_across_seeks_and_return() => GridDispatcher(async () =>
+    public void Paged_history_updates_both_color_ranges_and_preserves_selections_across_seeks_and_return() => GridDispatcher(async () =>
     {
         var store = Store();
         string? path = null;
@@ -136,12 +136,11 @@ public sealed partial class ToroidalLatticeTests
         var movie = model.BinMovie!;
         Assert.Equal(20, map.Generations.Count);
         Assert.InRange(model.ResidentGridBatches, 1, 3);
-        Assert.Equal(96, movie.FrequencyMaximum);
+        Assert.Equal((3L, 93L), (movie.FrequencyMinimum, movie.FrequencyMaximum));
         map.SelectPoolCommand.Execute(map.At(3, 0));
-        Assert.Equal(32, movie.FrequencyMaximum);
+        Assert.Equal((1L, 31L), (movie.FrequencyMinimum, movie.FrequencyMaximum));
         map.PlaybackSpeed = 4;
         map.SelectedMetric = map.Metrics[2];
-        map.SelectedColorScale = map.ColorScales[1];
         var bin = new Point(7, 40);
         movie.SelectBinCommand.Execute(bin);
         map.SelectedGeneration = 95;
@@ -157,9 +156,11 @@ public sealed partial class ToroidalLatticeTests
             Assert.Equal(generation, map.SelectedGeneration);
             Assert.Equal(generation, movie.SelectedGeneration);
             Assert.Equal((20 + generation) / 2, map.SelectedCell!.Value);
-            Assert.Equal(5, map.Minimum);
-            Assert.Equal(62, map.Maximum);
-            Assert.Equal(32, movie.FrequencyMaximum);
+            Assert.Equal((10 + generation) / 2, map.Minimum);
+            Assert.Equal((30 + generation) / 2, map.Maximum);
+            var expected = generation == 75 ? (32L, 32L) : (generation / 10 + 1L, 31L - generation / 10);
+            Assert.Equal(expected, (movie.FrequencyMinimum, movie.FrequencyMaximum));
+            Assert.Equal(generation == 75 ? new Rect(7, 40, 0, 0) : new Rect(7, 40, 1, 5), movie.AllBounds);
             Assert.Equal(bin, movie.SelectedPosition);
             Assert.Equal(PoolId(1), Assert.Single(map.HighlightedPoolIds!));
             Assert.InRange(model.ResidentGridBatches, 1, 3);
@@ -174,6 +175,8 @@ public sealed partial class ToroidalLatticeTests
         Assert.Empty(model.Error);
         Assert.Same(map, model.Lattice);
         Assert.Equal(75, map.SelectedGeneration);
+        Assert.Equal((42d, 52d), (map.Minimum, map.Maximum));
+        Assert.Equal((32L, 32L), (movie.FrequencyMinimum, movie.FrequencyMaximum));
         Assert.Equal(4, map.PlaybackSpeed);
         Assert.Equal(map.Metrics[2], map.SelectedMetric);
         Assert.Equal(bin, movie.SelectedPosition);

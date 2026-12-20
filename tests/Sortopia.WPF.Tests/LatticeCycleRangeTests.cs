@@ -93,6 +93,138 @@ public sealed partial class ToroidalLatticeTests
         Assert.Same(model.LegendSteps[0].Color, model.ColorFor(2.25));
     }
 
+    private static IEnumerable<GeometryDrawing> HistogramShapes(Drawing drawing)
+    {
+        if (drawing is GeometryDrawing shape) yield return shape;
+        if (drawing is DrawingGroup group)
+            foreach (var child in group.Children)
+                foreach (var nested in HistogramShapes(child)) yield return nested;
+    }
+
+    [Fact]
+    public void Histogram_saturation_uses_logarithmic_bin_counts_and_preserves_data() => Sta(() =>
+    {
+        var summary = Summary(0);
+        foreach (var row in summary.Rows)
+        {
+            row.SuccessfulCount = 28;
+            row.SuccessFraction = 28d / 32;
+            row.SuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some(
+                [new(40, 7, 4), new(45, 8, 8), new(50, 9, 16)]);
+            row.UnsuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some([new(55, 10, 4)]);
+        }
+        using var movie = SorterBinMovieViewModel.FromHistory(PoolSummaryFrames.Create(summary), gridLegend: new(true));
+        var view = new SorterBinMovie { DataContext = movie, ShowDetails = false, ShowPlaybackControls = false };
+        view.Measure(new Size(500, 380));
+        view.Arrange(new Rect(0, 0, 500, 380));
+        view.UpdateLayout();
+        var plot = (EvolutionPlot)view.FindName("HistogramPlot");
+        var legend = (GradientLegend)view.FindName("ColorLegend");
+        var visits = movie.Visits;
+        int RedBins() => HistogramShapes(VisualTreeHelper.GetDrawing(plot)).Count(shape =>
+            shape.Geometry is RectangleGeometry && shape.Brush is SolidColorBrush brush && brush.Color == Colors.Red);
+
+        Assert.Equal(1, RedBins());
+        var cutoff = DragLegendThumb(legend, "SaturationSlider", .5);
+        Assert.Equal(.5, plot.ColorSaturation, 6);
+        Assert.Contains("24", Assert.IsType<string>(cutoff.Tag));
+        Assert.Equal(2, RedBins());
+        Assert.Same(visits, movie.Visits);
+        Assert.Equal(("12", "48"), (legend.MinimumLabel, legend.MaximumLabel));
+        var counts = VisibleTickLabels(legend).Select(label => int.Parse(label.Text)).ToArray();
+        Assert.True(counts.Length > 3);
+        Assert.Equal(counts.Distinct().Order(), counts);
+        AssertLegendTicks(legend, counts.Select(count => (count.ToString(), Math.Log(count / 12d) / Math.Log(4))).ToArray());
+        DragColorExponent(legend, .75);
+        Assert.Equal(2, RedBins());
+        DragLegendThumb(legend, "SaturationSlider", 0);
+        Assert.Equal(3, RedBins());
+        DragLegendThumb(legend, "SaturationSlider", 1);
+        Assert.Equal(1, RedBins());
+    });
+
+    [Fact]
+    public void Grid_histogram_axes_legend_and_colors_follow_occupied_bins_during_playback() => Sta(() =>
+    {
+        var summary = Summary(0, 10, 20);
+        foreach (var row in summary.Rows)
+        {
+            row.SuccessfulCount = row.Generation == 20 ? 0 : 24;
+            row.SuccessFraction = row.SuccessfulCount / 32d;
+            row.SuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some(row.Generation switch
+            {
+                0 => [new(40, 7, 4), new(45, 8, 8), new(50, 9, 12)],
+                10 => [new(60, 12, 8), new(65, 16, 16)],
+                _ => []
+            });
+            row.UnsuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some([new(55, 10, 32 - row.SuccessfulCount)]);
+        }
+        using var movie = SorterBinMovieViewModel.FromHistory(PoolSummaryFrames.Create(summary), gridLegend: new(true));
+        var view = new SorterBinMovie { DataContext = movie, ShowDetails = false, ShowPlaybackControls = false };
+        var plot = (EvolutionPlot)view.FindName("HistogramPlot");
+        var legend = (GradientLegend)view.FindName("ColorLegend");
+        void Layout()
+        {
+            view.Measure(new Size(500, 380));
+            view.Arrange(new Rect(0, 0, 500, 380));
+            view.UpdateLayout();
+        }
+        void CheckRange(string minimum, string maximum, Rect expectedBounds)
+        {
+            Layout();
+            Assert.True(plot.FitToBins);
+            Assert.Equal(expectedBounds, plot.AllBufferBounds);
+            Assert.Equal(Visibility.Visible, legend.Visibility);
+            Assert.Equal((minimum, maximum), (legend.MinimumLabel, legend.MaximumLabel));
+            var squares = HistogramShapes(VisualTreeHelper.GetDrawing(plot))
+                .Where(shape => shape.Geometry is RectangleGeometry && shape.Brush is not null).ToArray();
+            Assert.Equal(movie.Visits.Counts.Count, squares.Length);
+            foreach (var square in squares)
+            {
+                var center = new Point(square.Bounds.Left + square.Bounds.Width / 2, square.Bounds.Top + square.Bounds.Height / 2);
+                Assert.NotNull(view.BinToolTipAt(center));
+            }
+            var colors = squares.Select(shape => Assert.IsType<SolidColorBrush>(shape.Brush).Color).ToArray();
+            Assert.Contains(SpectralPalette.HistogramShades[0].Color, colors);
+            if (minimum != maximum) Assert.Contains(SpectralPalette.HistogramShades[^1].Color, colors);
+        }
+        CheckRange("12", "36", new Rect(7, 40, 2, 10));
+        var visits = movie.Visits;
+        DragColorExponent(legend, .75);
+        Assert.Same(visits, movie.Visits);
+        Assert.Equal(10, plot.ColorExponent, 6);
+        var shade = (int)Math.Round(256 * Math.Pow(Math.Log(2) / Math.Log(3), plot.ColorExponent));
+        Assert.Contains(HistogramShapes(VisualTreeHelper.GetDrawing(plot)), shape =>
+            shape.Brush is SolidColorBrush fill && fill.Color == SpectralPalette.HistogramShades[shade].Color);
+        movie.KeepBinOnGenerationChange = true;
+        var tracked = new Point(7, 40);
+        movie.SelectBinCommand.Execute(tracked);
+        movie.PlayPauseCommand.Execute(null);
+        movie.AdvanceFrame();
+        CheckRange("24", "48", new Rect(12, 60, 4, 5));
+        Assert.Equal(.75, movie.LegendScale.SliderPosition, 6);
+        Assert.Equal(tracked, plot.SelectedPosition);
+        Assert.Equal(0, movie.SelectedBinCount);
+        Assert.DoesNotContain(HistogramShapes(VisualTreeHelper.GetDrawing(plot)),
+            shape => shape.Geometry is RectangleGeometry && shape.Pen is not null);
+        movie.AdvanceFrame();
+        Layout();
+        Assert.Equal(Visibility.Hidden, legend.Visibility);
+        Assert.Empty(plot.Visits.Counts);
+        Assert.Equal(Rect.Empty, plot.AllBufferBounds);
+        Assert.Null(plot.PointAt(new Point(plot.ActualWidth / 2, plot.ActualHeight / 2)));
+        movie.SelectedGeneration = 0;
+        CheckRange("12", "36", new Rect(7, 40, 2, 10));
+        Assert.Equal(12, movie.SelectedBinCount);
+        Assert.Contains(HistogramShapes(VisualTreeHelper.GetDrawing(plot)),
+            shape => shape.Geometry is RectangleGeometry && shape.Pen is not null);
+        movie.SelectedGeneration = 20;
+        movie.SelectedHistogram = "Unsuccessful";
+        CheckRange("96", "96", new Rect(10, 55, 0, 0));
+        movie.SelectedGeneration = 0;
+        CheckRange("24", "24", new Rect(10, 55, 0, 0));
+    });
+
     [Fact]
     public void Histogram_lowest_count_uses_the_legends_light_blue_even_for_a_single_count() => Sta(() =>
     {
@@ -111,14 +243,7 @@ public sealed partial class ToroidalLatticeTests
         var lightBlue = Color.FromRgb(66, 165, 245);
         Assert.Equal(lightBlue, EvolutionPlot.HistogramFrequencyLegend.GradientStops[0].Color);
         Assert.Equal(lightBlue, SpectralPalette.HistogramShades[0].Color);
-        static IEnumerable<GeometryDrawing> Shapes(Drawing drawing)
-        {
-            if (drawing is GeometryDrawing shape) yield return shape;
-            if (drawing is DrawingGroup group)
-                foreach (var child in group.Children)
-                    foreach (var nested in Shapes(child)) yield return nested;
-        }
-        var cells = Shapes(VisualTreeHelper.GetDrawing(plot)).Where(shape => shape.Geometry is RectangleGeometry).ToArray();
+        var cells = HistogramShapes(VisualTreeHelper.GetDrawing(plot)).Where(shape => shape.Geometry is RectangleGeometry).ToArray();
         Assert.Equal(3, cells.Length);
         Assert.All(cells, shape => Assert.Equal(lightBlue, Assert.IsType<SolidColorBrush>(shape.Brush).Color));
         if (Environment.GetEnvironmentVariable("SORTOPIA_CYCLIC_PREVIEW") is { Length: > 0 } preview)

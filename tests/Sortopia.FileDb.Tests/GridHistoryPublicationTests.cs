@@ -14,7 +14,7 @@ public sealed partial class PreparedExecutionTests
         var branch = ToroidalBranch(msrs, mode == "Scan", mode == "Diffuse", unified: true, msufK: msufK);
         var item = RunParameterFiles.loadFile(branch.Path);
         var measure = item.Parameters.ParamMap.Select(pair => pair.Value).Single(binding => binding.KeyName == "SorterEvalMeasure").FormattedValue;
-        var index = new GridHistoryIndex(GridHistoryIndex.DefaultFolder!, measure);
+        var index = new GridHistoryIndex(null, measure, GridHistoryStorage.summaryChecksum);
         Completed(RunParameterExecution.executeFile(branch.Path, null!, Token));
         var files = RunOutputFiles.summaryFiles(branch.Folder, item, Token).ToArray();
         Assert.True(files.Length > 1);

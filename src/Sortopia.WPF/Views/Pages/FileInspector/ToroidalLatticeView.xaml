@@ -9,6 +9,11 @@
    <Style x:Key="DetailText" TargetType="TextBlock">
     <Setter Property="Visibility" Value="{Binding ShowDetails, ElementName=Root, Converter={StaticResource BoolVisibility}}" />
    </Style>
+   <Style x:Key="InspectorColors" TargetType="FrameworkElement">
+    <Style.Triggers>
+     <DataTrigger Binding="{Binding UsesGradient}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+    </Style.Triggers>
+   </Style>
   </ResourceDictionary>
  </UserControl.Resources>
  <Grid>
@@ -23,7 +28,7 @@
     <TextBlock Style="{StaticResource DetailText}" Text="Generation" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
     <ComboBox x:Name="GenerationSelector" ItemsSource="{Binding Generations}" SelectedItem="{Binding SelectedGeneration}" MinWidth="100" AutomationProperties.Name="Heat map generation" />
    </StackPanel>
-   <StackPanel Margin="0,0,12,8">
+   <StackPanel Margin="0,0,12,8" Style="{StaticResource InspectorColors}">
     <TextBlock Style="{StaticResource DetailText}" Text="Color mapping" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
     <ComboBox x:Name="ColorScaleSelector" ItemsSource="{Binding ColorScales}" SelectedItem="{Binding SelectedColorScale}" MinWidth="175" AutomationProperties.Name="Heat map color scale" ToolTip="Heat map color scale" />
    </StackPanel>
@@ -54,8 +59,25 @@
     <controls:ToroidalLatticeDiagram x:Name="LatticeDiagram" Model="{Binding}" AutomationProperties.Name="Pool lattice heat map. Select a cell to inspect its value." />
    </controls:PlotViewport>
   </Border>
-  <StackPanel Grid.Row="4" Margin="0,8,0,4">
-   <ItemsControl x:Name="ColorLegendSteps" ItemsSource="{Binding LegendSteps}" AutomationProperties.Name="Grid color legend">
+  <StackPanel Grid.Row="4" Margin="0,8,0,0">
+   <controls:GradientLegend x:Name="ColorLegend" MinimumLabel="{Binding MinimumLabel}" MaximumLabel="{Binding MaximumLabel}"
+                            AutomationProperties.Name="Grid color legend" ToolTip="Successful sorters in the selected generation">
+    <controls:GradientLegend.Style>
+     <Style TargetType="controls:GradientLegend">
+      <Setter Property="Visibility" Value="Collapsed" />
+      <Style.Triggers>
+       <MultiDataTrigger>
+        <MultiDataTrigger.Conditions>
+         <Condition Binding="{Binding UsesGradient}" Value="True" />
+         <Condition Binding="{Binding HasLegendValues}" Value="True" />
+        </MultiDataTrigger.Conditions>
+        <Setter Property="Visibility" Value="Visible" />
+       </MultiDataTrigger>
+      </Style.Triggers>
+     </Style>
+    </controls:GradientLegend.Style>
+   </controls:GradientLegend>
+   <ItemsControl x:Name="ColorLegendSteps" Style="{StaticResource InspectorColors}" ItemsSource="{Binding LegendSteps}" AutomationProperties.Name="Grid color legend">
     <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
     <ItemsControl.ItemTemplate><DataTemplate>
      <StackPanel Margin="1,0,1,6" ToolTip="{Binding Description}">
@@ -68,14 +90,14 @@
     <TextBlock.Style>
      <Style TargetType="TextBlock">
       <Setter Property="Visibility" Value="Collapsed" />
-      <Style.Triggers><DataTrigger Binding="{Binding LegendSteps.Count}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+      <Style.Triggers><DataTrigger Binding="{Binding HasLegendValues}" Value="False"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
      </Style>
     </TextBlock.Style>
    </TextBlock>
-   <TextBlock FontSize="11" Margin="0,5,0,0" Foreground="{DynamicResource Workspace.TextSecondary}">
+   <TextBlock FontSize="11" Margin="0,5,0,4" Foreground="{DynamicResource Workspace.TextSecondary}">
     <TextBlock.Style>
      <Style TargetType="TextBlock" BasedOn="{StaticResource DetailText}">
-      <Style.Triggers><DataTrigger Binding="{Binding LegendSteps.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+      <Style.Triggers><DataTrigger Binding="{Binding HasLegendValues}" Value="False"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
      </Style>
     </TextBlock.Style>
     <Run Text="{Binding LegendRangeTitle, Mode=OneWay}" /><Run Text="{Binding LegendMinimumLabel, Mode=OneWay}" /><Run Text=" – " /><Run Text="{Binding LegendMaximumLabel, Mode=OneWay}" />

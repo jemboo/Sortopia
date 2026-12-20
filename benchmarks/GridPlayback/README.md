@@ -13,12 +13,14 @@ dotnet benchmarks/GridPlayback/bin/Release/net10.0-windows/GridPlayback.dll $fil
 ### During execution
 
 For Standard, Scan and Diffuse the file runner builds one entry immediately
-after publishing each new permanent summary. It uses the in-memory rows and
-does not read the summary back. The runner and the viewer share the builder
-and the local cache. The extra work runs synchronously at batch boundaries
+after publishing each new permanent summary. It uses the in-memory rows
+and reads the payload checksum from the published envelope header. The runner
+and viewer share the builder and the index under
+`data/results/SorterPoolSummarySet/GridHistory/v2`.
+The extra work runs synchronously at batch boundaries
 to avoid queuing large sets of rows. Temporary checkpoints and reused output
-files skip this step. On another machine, under another account, or after
-moving a project, the viewer builds any missing entries when it opens.
+files skip this step. Copy the results tree, including the index directory,
+to reuse the history under a different path or on another machine.
 
 To measure the execution hook without repeating evolution, use a fresh cache
 folder and replay the saved summaries. The publication timer covers index
@@ -30,7 +32,7 @@ dotnet benchmarks/GridPlayback/bin/Release/net10.0-windows/GridPlayback.dll $fil
 dotnet benchmarks/GridPlayback/bin/Release/net10.0-windows/GridPlayback.dll $file 0 $published
 ```
 
-For `pramsA` the publication replay took 1.828 seconds in total across 70
+For `pramsA` the original v1 publication replay took 1.828 seconds across 70
 batches, averaging 26 ms per batch. Three fresh viewer processes opened
 the indexed history in 3.526, 1.911 and 1.874 seconds. All three reported
 70 hits and zero rebuilds. The original v1 index also loaded without a
@@ -39,8 +41,9 @@ rebuild. Full run durations depend on generation cost and reporting intervals.
 ### Viewer-side fallback
 
 Set the transition count to zero to measure opening alone. An optional third
-argument selects an isolated index folder. Run twice against the same folder
-to measure index creation and reuse in separate processes.
+argument redirects the portable index to an isolated folder and disables the
+local fallback. Omit it to use normal project storage. Run twice against the
+same isolated folder to measure creation and reuse in separate processes.
 
 ```powershell
 $index = Join-Path 'artifacts' ([guid]::NewGuid().ToString('N'))
@@ -53,6 +56,7 @@ starts just before opening the run parameters and ends after rendering the
 first frame with the complete history available. Each measurement used a
 fresh Release process, with the OS file cache left in its normal state.
 The baseline used the paged viewer before disk persistence was added.
+These measurements used the original machine-local v1 index.
 
 | Scenario | Open times (seconds) | Median | Reused | Indexed |
 |---|---|---:|---:|---:|
@@ -62,18 +66,24 @@ The baseline used the paged viewer before disk persistence was added.
 
 Repeat opens took 94.1% less time than the in-memory baseline. All trials
 reported 346 generations through 34,500 and 70 saved snapshots. The entries
-and one shared layout occupied 9.03 MiB. A separate copy of the run without
-network snapshots took 3.26 s to open after adding one summary and changing
-another file's timestamp. It rebuilt exactly two entries and reused 68.
-Changing just one timestamp in each of two further trials rebuilt one entry
-and reused 69 each time.
+and one shared layout occupied 9.03 MiB.
 
-The default cache is under `%LOCALAPPDATA%\Sortopia\GridHistory\v1`. The
-viewer discovers the run's current summaries on every open. It matches entries
-by path, score measure, byte length, last-write time and creation time. A
-replacement that preserves all three file attributes can go undetected.
-The cache can be deleted with Sortopia closed to force a rebuild. Missing
-or damaged entries rebuild automatically. The viewer still reads actual pool
+### Portable index
+
+Opening the original `pramsA` project promoted 70 matching v1 entries to v2
+with zero summaries reindexed. The portable index occupied 9,464,634 bytes
+across 70 entries and one layout. A copy with a different project path,
+changed summary timestamps and no network snapshots opened all 346 generations
+through 34,500. On the same machine after the test suites finished, three fresh
+Release processes took 1.870, 1.916 and 2.030 seconds (median 1.916 s).
+Each reported `reused=70 indexed=0 written=0`.
+
+The viewer discovers the run's current summaries on every open. It matches v2
+entries by result filename, score measure, byte length and the payload checksum
+in the summary header. The original cache at
+`%LOCALAPPDATA%\Sortopia\GridHistory\v1` remains available to migrate earlier
+runs and as a fallback for read-only projects. Missing or damaged entries
+rebuild automatically. The viewer still reads actual pool
 rows for the displayed batch, neighboring batches and overlap checks.
 
 ## Playback method
@@ -84,7 +94,7 @@ timer at 4×. Each transition includes a synchronous render to a reused bitmap.
 It checks that no frames are skipped and that the histogram follows the lattice.
 Neither a pool nor a bin is selected. File monitoring stays off so concurrent
 publications cannot change the sequence. Throughput includes the playback interval,
-UI work, and rendering. The driver leaves the project files untouched.
+UI work, and rendering. Pass an isolated folder to avoid writing project indexes.
 
 The managed memory readings use full collections with the viewer still reachable.
 Peak working set is the Windows process high-water mark, including native WPF

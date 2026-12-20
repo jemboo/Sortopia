@@ -26,6 +26,14 @@ public sealed class EvolutionPlot : FrameworkElement
     public static readonly DependencyProperty FrequencyMaximumProperty = DependencyProperty.Register(
         nameof(FrequencyMaximum), typeof(long), typeof(EvolutionPlot), new FrameworkPropertyMetadata(0L, FrameworkPropertyMetadataOptions.AffectsRender));
     public long FrequencyMaximum { get => (long)GetValue(FrequencyMaximumProperty); set => SetValue(FrequencyMaximumProperty, value); }
+    public static readonly DependencyProperty ColorExponentProperty = DependencyProperty.Register(
+        nameof(ColorExponent), typeof(double), typeof(EvolutionPlot),
+        new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.AffectsRender));
+    public double ColorExponent { get => (double)GetValue(ColorExponentProperty); set => SetValue(ColorExponentProperty, value); }
+    public static readonly DependencyProperty ColorSaturationProperty = DependencyProperty.Register(
+        nameof(ColorSaturation), typeof(double), typeof(EvolutionPlot),
+        new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.AffectsRender));
+    public double ColorSaturation { get => (double)GetValue(ColorSaturationProperty); set => SetValue(ColorSaturationProperty, value); }
     public static readonly DependencyProperty VisitsProperty = DependencyProperty.Register(
         nameof(Visits), typeof(EvolutionVisits), typeof(EvolutionPlot),
         new FrameworkPropertyMetadata(EvolutionVisits.Empty, FrameworkPropertyMetadataOptions.AffectsRender, UpdateDomain));
@@ -33,6 +41,10 @@ public sealed class EvolutionPlot : FrameworkElement
         nameof(AllBufferBounds), typeof(Rect?), typeof(EvolutionPlot),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, UpdateDomain));
     public Rect? AllBufferBounds { get => (Rect?)GetValue(AllBufferBoundsProperty); set => SetValue(AllBufferBoundsProperty, value); }
+    public static readonly DependencyProperty FitToBinsProperty = DependencyProperty.Register(
+        nameof(FitToBins), typeof(bool), typeof(EvolutionPlot),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender, UpdateDomain));
+    public bool FitToBins { get => (bool)GetValue(FitToBinsProperty); set => SetValue(FitToBinsProperty, value); }
     public static readonly DependencyProperty FillHighlightMarkersProperty = DependencyProperty.Register(
         nameof(FillHighlightMarkers), typeof(bool), typeof(EvolutionPlot), new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.AffectsRender));
     public bool FillHighlightMarkers { get => (bool)GetValue(FillHighlightMarkersProperty); set => SetValue(FillHighlightMarkersProperty, value); }
@@ -67,10 +79,12 @@ public sealed class EvolutionPlot : FrameworkElement
 
     internal Point? PointAt(Point mouse)
     {
+        if (FitToBins && Visits.Counts.IsEmpty) return null;
         var bounds = LatticeBounds(32 + LabelWidth, out var unit);
         if (!bounds.Contains(mouse)) return null;
         var point = new Point(Math.Floor(domain.Left + (mouse.X - bounds.Left) / unit + 0.5),
             Math.Floor(domain.Top + (bounds.Bottom - mouse.Y) / unit + 0.5));
+        if (FitToBins && !Visits.Bounds.Contains(point)) return null;
         if (Visits.Counts.ContainsKey(point) || BestPosition == point || BestKnownNetworks.Any(network => network.Position == point)) return point;
         bool HitsMarker(Point p) => Math.Abs(mouse.X - (bounds.Left + (p.X - domain.Left) * unit)) <= MarkerSize / 2
             && Math.Abs(mouse.Y - (bounds.Bottom - (p.Y - domain.Top) * unit)) <= MarkerSize / 2;
@@ -117,9 +131,11 @@ public sealed class EvolutionPlot : FrameworkElement
         if (plot.BestPosition is { } best) bounds.Union(best);
         foreach (var known in plot.BestKnownNetworks) bounds.Union(known.Position);
         if (bounds.IsEmpty) bounds = new Rect(0, 0, 0, 0);
-        bounds.Inflate(PaddingUnits, PaddingUnits);
+        // Leave one bin of space between the outer squares and the axes, even for a single bin.
+        var padding = plot.FitToBins ? 1.5 : PaddingUnits;
+        bounds.Inflate(padding, padding);
         // Selecting an empty cell in the existing margin must not add another margin and move the lattice.
-        if (plot.SelectedPosition is { } selected) bounds.Union(selected);
+        if (!plot.FitToBins && plot.SelectedPosition is { } selected) bounds.Union(selected);
         if (plot.domain == bounds) return;
         plot.domain = bounds;
         plot.InvalidateMeasure();
@@ -149,6 +165,11 @@ public sealed class EvolutionPlot : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
+        if (FitToBins && Visits.Counts.IsEmpty)
+        {
+            CenterLabel(dc, EmptyMessage, ActualWidth / 2, ActualHeight / 2);
+            return;
+        }
         var labelWidth = LabelWidth;
         var gutter = 32 + labelWidth;
         var bounds = LatticeBounds(gutter, out var unit);
@@ -162,18 +183,28 @@ public sealed class EvolutionPlot : FrameworkElement
 
         // Keep background dots distinguishable when several integer coordinates share a pixel.
         var latticeStep = IntegerStep(6 / unit);
-        var labelStep = latticeStep * IntegerStep(Math.Max(32, labelWidth + 12) / (unit * latticeStep));
-        for (var x = FirstTick(domain.Left, domain.Right, latticeStep); x <= domain.Right; x += latticeStep)
-            for (var y = FirstTick(domain.Top, domain.Bottom, latticeStep); y <= domain.Bottom; y += latticeStep)
+        var labelSpacing = Math.Max(32, labelWidth + 12) / unit;
+        var labelStep = latticeStep * IntegerStep(labelSpacing / latticeStep);
+        var ticks = FitToBins ? Visits.Bounds : domain;
+        for (var x = FirstTick(ticks.Left, ticks.Right, latticeStep); x <= ticks.Right; x += latticeStep)
+            for (var y = FirstTick(ticks.Top, ticks.Bottom, latticeStep); y <= ticks.Bottom; y += latticeStep)
                 dc.DrawEllipse(LatticeDot, null, new Point(X(x), Y(y)), 1, 1);
 
-        for (var tick = FirstTick(domain.Left, domain.Right, labelStep); tick <= domain.Right; tick += labelStep)
+        IEnumerable<double> AxisTicks(double min, double max)
+        {
+            // Label both occupied endpoints when they fit, keeping regular ticks between them.
+            if (FitToBins) yield return min;
+            for (var tick = FirstTick(min, max, labelStep); tick <= max; tick += labelStep)
+                if (!FitToBins || (tick - min >= labelSpacing && max - tick >= labelSpacing)) yield return tick;
+            if (FitToBins && max - min >= labelSpacing) yield return max;
+        }
+        foreach (var tick in AxisTicks(ticks.Left, ticks.Right))
         {
             var x = X(tick);
             dc.DrawLine(AxisPen, new Point(x, bottom), new Point(x, bottom + 3));
             CenterLabel(dc, tick.ToString("N0"), x, bottom + 11);
         }
-        for (var tick = FirstTick(domain.Top, domain.Bottom, labelStep); tick <= domain.Bottom; tick += labelStep)
+        foreach (var tick in AxisTicks(ticks.Top, ticks.Bottom))
         {
             var y = Y(tick);
             dc.DrawLine(AxisPen, new Point(left - 3, y), new Point(left, y));
@@ -212,11 +243,17 @@ public sealed class EvolutionPlot : FrameworkElement
         var logRange = Math.Log(maximum) - logMinimum;
         var palette = UseLightBlueMinimum ? SpectralPalette.HistogramShades : SpectralPalette.Shades;
         var lastShade = palette.Count - 1;
-        var minimumShade = maximum == 1 && !UseLightBlueMinimum ? lastShade : 0;
+        var exponent = ColorExponent;
+        var saturation = ColorSaturation;
+        var minimumShade = saturation == 0 || (maximum == 1 && !UseLightBlueMinimum) ? lastShade : 0;
         foreach (var (position, count) in visits.Counts)
         {
-            var shade = count == minimum ? minimumShade : count >= maximum ? lastShade
-                : Math.Clamp((int)Math.Round(lastShade * (Math.Log(count) - logMinimum) / logRange), 1, lastShade - 1);
+            var shade = count == minimum ? minimumShade : lastShade;
+            if (count > minimum && count < maximum)
+            {
+                var fraction = SpectralPalette.ColorFraction((Math.Log(count) - logMinimum) / logRange, exponent, saturation);
+                if (fraction < 1) shade = Math.Clamp((int)Math.Round(lastShade * fraction), 1, lastShade - 1);
+            }
             dc.DrawRectangle(palette[shade], null, new Rect(X(position.X - 0.5), Y(position.Y + 0.5), unit, unit));
         }
         if (best is { } bestCell && FillHighlightMarkers && bestCell != current) DrawMarker(bestCell, Brushes.LimeGreen);
@@ -227,7 +264,7 @@ public sealed class EvolutionPlot : FrameworkElement
         foreach (var variant in knownNetworks)
             DrawMarker(variant.Position, null, new Pen(variant.VariantBrush, 1.5) { DashStyle = DashStyles.Dash });
         // Outline the displayed network without replacing visit, current, or best colors.
-        if (SelectedPosition is { } selected)
+        if (SelectedPosition is { } selected && (!FitToBins || visits.Bounds.Contains(selected)))
         {
             DrawMarker(selected, null, new Pen(Brushes.Black, 3));
             DrawMarker(selected, null, new Pen(Brushes.White, 1.5));

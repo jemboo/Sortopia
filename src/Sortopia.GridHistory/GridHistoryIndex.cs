@@ -36,57 +36,88 @@ internal sealed record GridIndexEntry(GridIndexBatch Batch, FSharpOption<sorterP
 }
 
 /// <summary>Disposable per-file metadata. Only the live run plan or summary discovery supplies source paths.</summary>
-internal sealed class GridHistoryIndex(string folder, string? measure)
+internal sealed class GridHistoryIndex(string? localFolder, string? measure,
+    Func<string, CancellationToken, byte[]> readChecksum, string? portableFolder = null)
 {
-    private const string Version = "v1";
     private const int DigestSize = SHA256.HashSizeInBytes;
-    private readonly string directory = Path.Combine(folder, Version);
     internal static string? DefaultFolder => AppContext.GetData("Sortopia.GridHistoryFolder") as string
         ?? (Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify)
             is { Length: > 0 } root ? Path.Combine(root, "Sortopia", "GridHistory") : null);
 
-    private sealed record Layout(byte[] Id, FSharpOption<sorterPoolLattice>? Lattice, IReadOnlyDictionary<Guid, int> Indices);
-    private Layout? layout;
+    private sealed record Layout(string Directory, byte[] Id, FSharpOption<sorterPoolLattice>? Lattice, IReadOnlyDictionary<Guid, int> Indices);
+    // Promotion reads from one folder and writes to another. Keep the shared
+    // layout on both sides so it is only decoded and encoded once per run.
+    private Layout? loadedLayout;
+    private Layout? savedLayout;
     internal int Hits { get; private set; }
     internal int Writes { get; private set; }
 
     private static byte[] Hash(string text) => SHA256.HashData(Encoding.UTF8.GetBytes(text));
-    private (string Path, byte[] Tag) Entry(string path, SummaryStamp stamp)
+    private sealed record Entry(string Directory, string Id, byte[] Tag)
     {
-        // Evaluation measure affects recovery of scores in legacy summaries.
-        var id = Convert.ToHexString(Hash($"{Version}\0{Path.GetFullPath(path)}\0{measure}"));
-        var tag = Hash(FormattableString.Invariant($"{id}:{stamp.Length}:{stamp.Modified.Ticks}:{stamp.Created.Ticks}"));
-        return (Path.Combine(directory, id + ".idx"), tag);
+        internal string FileName => Path.Combine(Directory, Id + ".idx");
     }
 
-    private string LayoutPath(byte[] id)
+    // Preserve the path and timestamp keys of the original per-user cache.
+    private Entry LocalEntry(string path, SummaryStamp stamp)
+    {
+        var id = Convert.ToHexString(Hash($"v1\0{Path.GetFullPath(path)}\0{measure}"));
+        var tag = Hash(FormattableString.Invariant($"{id}:{stamp.Length}:{stamp.Modified.Ticks}:{stamp.Created.Ticks}"));
+        return new(Path.Combine(localFolder!, "v1"), id, tag);
+    }
+
+    // A result's GUID filename and envelope digest survive a copy to another
+    // volume. The evaluation measure affects recovery of scores in older runs.
+    private Entry PortableEntry(string path, SummaryStamp stamp, CancellationToken token)
+    {
+        var root = portableFolder ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, "GridHistory");
+        var directory = Path.Combine(root, "v2");
+        RejectLink(root);
+        RejectLink(directory);
+        var id = Convert.ToHexString(Hash($"v2\0{Path.GetFileName(path).ToUpperInvariant()}\0{measure}"));
+        var checksum = readChecksum(path, token);
+        var tag = Hash(FormattableString.Invariant($"{id}:{stamp.Length}:{Convert.ToHexString(checksum)}"));
+        return new(directory, id, tag);
+    }
+
+    private static void RejectLink(string path)
+    {
+        var attributes = new FileInfo(path).Attributes;
+        if (attributes != (FileAttributes)(-1) && attributes.HasFlag(FileAttributes.ReparsePoint))
+            throw new IOException("Linked grid index files and directories are not supported.");
+    }
+
+    private static string LayoutPath(string directory, byte[] id)
     {
         if (id.Length != DigestSize) throw new InvalidDataException("Invalid layout key.");
         return Path.Combine(directory, Convert.ToHexString(id) + ".layout");
     }
 
-    private Layout ReadLayout(byte[] id)
+    private Layout ReadLayout(string directory, byte[] id)
     {
-        if (layout is not null && id.AsSpan().SequenceEqual(layout.Id)) return layout;
-        var bytes = File.ReadAllBytes(LayoutPath(id));
+        if (loadedLayout?.Directory == directory && id.AsSpan().SequenceEqual(loadedLayout.Id)) return loadedLayout;
+        var path = LayoutPath(directory, id);
+        RejectLink(path);
+        var bytes = File.ReadAllBytes(path);
         if (!SHA256.HashData(bytes).AsSpan().SequenceEqual(id)) throw new InvalidDataException("Damaged grid layout.");
         var data = MessagePackSetup.deserialize<GridIndexLayout>(bytes);
         var lattice = data.Lattice is null ? null : FSharpOption<sorterPoolLattice>.Some(SorterPoolLatticeDto.toDomain(data.Lattice));
-        return layout = new(id, lattice, data.Indices.ToDictionary());
+        return loadedLayout = new(directory, id, lattice, data.Indices.ToDictionary());
     }
 
-    private byte[] SaveLayout(GridIndexEntry batch, CancellationToken token)
+    private byte[] SaveLayout(string directory, GridIndexEntry batch, CancellationToken token)
     {
-        if (layout is not null && ReferenceEquals(batch.Lattice, layout.Lattice)
-            && ReferenceEquals(batch.Indices, layout.Indices)) return layout.Id;
+        if (savedLayout?.Directory == directory && ReferenceEquals(batch.Lattice, savedLayout.Lattice)
+            && ReferenceEquals(batch.Indices, savedLayout.Indices)) return savedLayout.Id;
         var bytes = MessagePackSetup.serialize(new GridIndexLayout(
             batch.Lattice is null ? null : SorterPoolLatticeDto.fromDomain(batch.Lattice.Value),
             batch.Indices.OrderBy(pair => pair.Value).ThenBy(pair => pair.Key).ToArray()));
         var id = SHA256.HashData(bytes);
-        var path = LayoutPath(id);
+        var path = LayoutPath(directory, id);
+        RejectLink(path);
         if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
             Publish(path, [], bytes, token);
-        layout = new(id, batch.Lattice, batch.Indices);
+        savedLayout = new(directory, id, batch.Lattice, batch.Indices);
         return id;
     }
 
@@ -94,9 +125,28 @@ internal sealed class GridHistoryIndex(string folder, string? measure)
     {
         try
         {
-            var entry = Entry(path, stamp);
-            if (!File.Exists(entry.Path)) return null;
-            using var file = new FileStream(entry.Path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            var entry = PortableEntry(path, stamp, token);
+            // A changed digest must never fall back to stale timestamp-only data.
+            if (File.Exists(entry.FileName)) return Read(entry, token);
+        }
+        catch (Exception error) when (Recoverable(error))
+        {
+            Debug.WriteLine($"Grid index unavailable for {path}. {error.Message}");
+        }
+        if (localFolder is null) return null;
+        var local = Read(LocalEntry(path, stamp), token);
+        // Promote a valid local entry on first open, without decoding its rows.
+        if (local is not null) TrySave(path, stamp, local, true, token);
+        return local;
+    }
+
+    private GridIndexEntry? Read(Entry entry, CancellationToken token)
+    {
+        try
+        {
+            if (!File.Exists(entry.FileName)) return null;
+            RejectLink(entry.FileName);
+            using var file = new FileStream(entry.FileName, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             Span<byte> header = stackalloc byte[2 * DigestSize];
             file.ReadExactly(header);
             if (!header[..DigestSize].SequenceEqual(entry.Tag)) return null;
@@ -105,7 +155,7 @@ internal sealed class GridHistoryIndex(string folder, string? measure)
             if (!header[DigestSize..].SequenceEqual(SHA256.HashData(bytes))) return null;
             token.ThrowIfCancellationRequested();
             var batch = MessagePackSetup.deserialize<GridIndexBatch>(bytes);
-            var shared = ReadLayout(batch.LayoutId);
+            var shared = ReadLayout(entry.Directory, batch.LayoutId);
             if (batch.Frames.Length == 0 || batch.EstimatedBytes <= 0 ||
                 batch.Frames.Any(frame => frame.Ranges.Length != LatticeMetric.All.Count))
                 throw new InvalidDataException("Invalid grid batch.");
@@ -114,31 +164,41 @@ internal sealed class GridHistoryIndex(string folder, string? measure)
         }
         catch (Exception error) when (Recoverable(error))
         {
-            Debug.WriteLine($"Rebuilding grid index for {path}. {error.Message}");
+            Debug.WriteLine($"Rebuilding grid index for {entry.FileName}. {error.Message}");
             return null;
         }
     }
 
     internal void Save(string path, SummaryStamp stamp, GridIndexEntry batch, CancellationToken token)
     {
+        if (TrySave(path, stamp, batch, true, token)) return;
+        if (localFolder is not null) TrySave(path, stamp, batch, false, token);
+    }
+
+    private bool TrySave(string path, SummaryStamp stamp, GridIndexEntry batch, bool portable, CancellationToken token)
+    {
         try
         {
             token.ThrowIfCancellationRequested();
-            Directory.CreateDirectory(directory);
-            var entry = Entry(path, stamp);
-            var data = batch.Batch with { LayoutId = SaveLayout(batch, token) };
+            var entry = portable ? PortableEntry(path, stamp, token) : LocalEntry(path, stamp);
+            if (stamp != SummaryStamp.Read(path)) return false;
+            Directory.CreateDirectory(entry.Directory);
+            RejectLink(entry.FileName);
+            var data = batch.Batch with { LayoutId = SaveLayout(entry.Directory, batch, token) };
             var bytes = MessagePackSetup.serialize(data);
-            Publish(entry.Path, [.. entry.Tag, .. SHA256.HashData(bytes)], bytes, token);
+            Publish(entry.FileName, [.. entry.Tag, .. SHA256.HashData(bytes)], bytes, token);
             Writes++;
+            return true;
         }
         catch (Exception error) when (Recoverable(error))
         {
             Debug.WriteLine($"Grid index unavailable for {path}. {error.Message}");
+            return false;
         }
     }
 
     // Called after the immutable result has been published. Never retain the
-    // summary's rows, reread the result, or influence checkpoint publication.
+    // summary's rows, decode the payload again, or influence checkpoint publication.
     internal void IndexPublished(string path, sorterPoolSummarySet summary, CancellationToken token)
     {
         try
@@ -147,8 +207,8 @@ internal sealed class GridHistoryIndex(string folder, string? measure)
             var stamp = SummaryStamp.Read(path);
             var scoring = measure is null ? null : SorterEvalMeasure.fromCompactStringOpt(measure)?.Value;
             var groups = GridIndexBatch.GroupRows(summary, token, scoring);
-            var entry = GridIndexEntry.Build(summary, groups, token, layout?.Lattice, layout?.Indices);
-            if (stamp == SummaryStamp.Read(path)) Save(path, stamp, entry, token);
+            var entry = GridIndexEntry.Build(summary, groups, token, savedLayout?.Lattice, savedLayout?.Indices);
+            Save(path, stamp, entry, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (Recoverable(error))

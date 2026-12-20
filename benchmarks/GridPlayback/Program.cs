@@ -9,7 +9,7 @@ using Sortopia.GridHistory;
 using Sortopia.WPF.ViewModels.Pages.FileInspector;
 using Sortopia.WPF.Views.Pages.FileInspector;
 
-// Run each measurement in a fresh Release process. No visible window or writes to the project.
+// A third argument isolates index writes from the project for cold/warm measurements.
 internal static class Program
 {
     [STAThread]
@@ -25,7 +25,7 @@ internal static class Program
         dispatcher.BeginInvoke(new Action(async () =>
         {
             try { await Measure(Path.GetFullPath(args[0]), args.Length > 1 ? int.Parse(args[1]) : 100,
-                args.Length > 2 ? Path.GetFullPath(args[2]) : GridHistoryIndex.DefaultFolder); }
+                args.Length > 2 ? Path.GetFullPath(args[2]) : null); }
             catch (Exception e) { Console.Error.WriteLine(e); result = 1; }
             finally { dispatcher.BeginInvokeShutdown(DispatcherPriority.Background); }
         }));
@@ -41,7 +41,7 @@ internal static class Program
         var item = RunParameterFiles.loadFile(path);
         var measure = item.Parameters.ParamMap.Select(pair => pair.Value)
             .Single(binding => binding.KeyName == "SorterEvalMeasure").FormattedValue;
-        var index = new GridHistoryIndex(indexFolder, measure);
+        var index = new GridHistoryIndex(null, measure, GridHistoryStorage.summaryChecksum, indexFolder);
         var samples = new List<double>();
         foreach (var file in RunOutputFiles.summaryFiles(project, item, CancellationToken.None))
         {
@@ -57,7 +57,11 @@ internal static class Program
     private static async Task Measure(string path, int steps, string? indexFolder)
     {
         using var process = Process.GetCurrentProcess();
-        using var viewer = new FileInspectorPageViewModel(() => { }, _ => null) { GridIndexFolder = indexFolder };
+        using var viewer = new FileInspectorPageViewModel(() => { }, _ => null)
+        {
+            GridIndexFolder = indexFolder,
+            GridLocalFolder = indexFolder is null ? GridHistoryIndex.DefaultFolder : null
+        };
         var page = new SorterPoolSetGridPage { DataContext = viewer };
         var target = new RenderTargetBitmap(1440, 900, 96, 96, PixelFormats.Pbgra32);
         void Render()

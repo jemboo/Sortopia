@@ -5,6 +5,7 @@ using Sortopia.GridHistory;
 using Sortopia.WPF.Commands;
 using Sortopia.WPF.Rendering;
 using Sortopia.WPF.Models;
+using Sortopia.WPF.ViewModels.Shared.Controls;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
@@ -40,11 +41,13 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     private string legendFormat = "0";
 
     public ToroidalLatticeViewModel(sorterPoolSummarySet summary) : this(PoolSummaryFrames.Create(summary)) { }
-    internal static ToroidalLatticeViewModel FromHistory(PoolSummaryFrames summary) => new(summary);
-    private ToroidalLatticeViewModel(PoolSummaryFrames summary)
+    internal static ToroidalLatticeViewModel FromHistory(PoolSummaryFrames summary, LegendColorScale? gridLegend = null) => new(summary, gridLegend);
+    private ToroidalLatticeViewModel(PoolSummaryFrames summary, LegendColorScale? gridLegend = null)
     {
         this.summary = summary;
-        selectedColorScale = ColorScales[0];
+        UsesGradient = gridLegend is not null;
+        LegendScale = gridLegend ?? new(false);
+        selectedColorScale = UsesGradient ? ColorScales[2] : ColorScales[0];
         PreviousCommand = new RelayCommand(() => SelectedFrameIndex--, () => !disposed && SelectedFrameIndex > 0);
         NextCommand = new RelayCommand(() => SelectedFrameIndex++, () => !disposed && SelectedFrameIndex < LastFrameIndex);
         PlayPauseCommand = new RelayCommand(TogglePlayback, () => !disposed && HasMultipleGenerations);
@@ -56,6 +59,9 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public IReadOnlyList<double> PlaybackSpeeds { get; } = [.25, .5, 1, 2, 4];
     public IReadOnlyList<string> ColorScales { get; } = ["12-step cycle", "All generations (fixed)", "Selected generation"];
     public IReadOnlyList<LatticeLegendStep> LegendSteps { get; private set; } = [];
+    public bool UsesGradient { get; }
+    public LegendColorScale LegendScale { get; }
+    public bool HasLegendValues { get; private set; }
     public bool UsesIntegerCycle { get; private set; }
     public bool UsesFractionalCycle { get; private set; }
     public IReadOnlyList<int> Generations { get; private set; } = [];
@@ -68,10 +74,10 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public double Maximum { get; private set; }
     public string MinimumLabel => Minimum.ToString(legendFormat, CultureInfo.CurrentCulture);
     public string MaximumLabel => Maximum.ToString(legendFormat, CultureInfo.CurrentCulture);
-    public string LegendMinimumLabel => UsesIntegerCycle ? FrameRange.Minimum.ToString("0", CultureInfo.CurrentCulture) : MinimumLabel;
+    public string LegendMinimumLabel => UsesIntegerCycle ? FrameRange.Minimum.ToString(legendFormat, CultureInfo.CurrentCulture) : MinimumLabel;
     public string LegendMaximumLabel => (UsesIntegerCycle ? FrameRange.Maximum : legendMaximum).ToString(legendFormat, CultureInfo.CurrentCulture);
     public string LegendRangeTitle => UsesFractionalCycle ? "Cycle range: " : "Value range: ";
-    public bool UsesCyclicColors => SelectedColorScale == ColorScales[0];
+    public bool UsesCyclicColors => !UsesGradient && SelectedColorScale == ColorScales[0];
     public bool IsPlaying => isPlaying;
     public string PlayPauseLabel => IsPlaying ? "Pause" : "Play";
     public string Status => $"Generation {SelectedGeneration:N0} · {SelectedFrameIndex + 1:N0} of {Generations.Count:N0} saved generations · {Width:N0} × {Height:N0} grid · {summary.Frames[SelectedFrameIndex].Successful.PoolCount:N0} sampled pools";
@@ -164,16 +170,22 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         UsesIntegerCycle = UsesCyclicColors && range.HasValues && range.Integer;
         UsesFractionalCycle = UsesCyclicColors && range.HasValues && !range.WholeNumbers;
         legendMaximum = UsesFractionalCycle ? range.CycleMaximum : Maximum;
-        if (UsesIntegerCycle)
+        if (UsesGradient)
         {
-            legendFormat = "0";
+            legendFormat = SelectedMetric.LegendFormat ?? (range.WholeNumbers ? "0" : "F2");
+            LegendScale.SetRange(Minimum, Maximum, integers: legendFormat == "0");
+        }
+        else if (UsesIntegerCycle)
+        {
+            legendFormat = SelectedMetric.LegendFormat ?? "0";
             LegendSteps = IntegerLegend(FrameRange);
         }
         else
         {
             UpdateBandLegend(range);
         }
-        foreach (var name in new[] { nameof(Minimum), nameof(Maximum), nameof(MinimumLabel), nameof(MaximumLabel), nameof(LegendMinimumLabel), nameof(LegendMaximumLabel),
+        HasLegendValues = UsesGradient ? range.HasValues : LegendSteps.Count > 0;
+        foreach (var name in new[] { nameof(HasLegendValues), nameof(Minimum), nameof(Maximum), nameof(MinimumLabel), nameof(MaximumLabel), nameof(LegendMinimumLabel), nameof(LegendMaximumLabel),
             nameof(LegendRangeTitle), nameof(UsesCyclicColors), nameof(UsesIntegerCycle), nameof(UsesFractionalCycle), nameof(LegendSteps) }) OnPropertyChanged(name);
     }
 
@@ -181,7 +193,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     {
         // Colors are absolute across playback. Only the labels follow the values present in the frame.
         var values = frame.DistinctValues.ToArray();
-        static string Format(double value) => value.ToString("0", CultureInfo.CurrentCulture);
+        string Format(double value) => value.ToString(legendFormat, CultureInfo.CurrentCulture);
         if (values.Length <= LatticePalette.Count)
             return values.Select(value => new LatticeLegendStep(value, Format(value), Format(value), ColorFor(value))).ToArray();
 
@@ -216,6 +228,8 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     }
     public LatticeColor ColorFor(double value)
     {
+        if (UsesGradient) return LatticePalette.GradientColor(
+            Maximum == Minimum ? 0 : Normalize(value), LegendScale.Exponent, LegendScale.Saturation);
         if (UsesIntegerCycle) return LatticePalette.Colors[LatticePalette.IntegerIndex(value)];
         if (Minimum == legendMaximum) return LatticePalette.Colors[LatticePalette.Count / 2];
         if (UsesFractionalCycle && (value < Minimum || value >= legendMaximum))

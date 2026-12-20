@@ -7,9 +7,9 @@ public sealed record LatticeMetric(string Label, Func<sgdPoolStatistics, double?
 {
     internal static IReadOnlyList<LatticeMetric> All { get; } = [
         Successful("Min CE length", row => row.MinimumCeLength, row => row.SuccessfulLengthHistogram?.Value[0].CeLength, "0"),
-        Successful("Average CE length", row => row.MeanCeLength, row => MeanLength(row, bin => bin.CeLength)),
+        Successful("Average CE length", row => row.MeanCeLength, row => MeanLength(row, bin => bin.CeLength), "F2"),
         Successful("Min stage length", row => row.MinimumStageLength, row => row.SuccessfulLengthHistogram?.Value.Min(bin => bin.StageLength), "0"),
-        Successful("Average stage length", row => row.MeanStageLength, row => MeanLength(row, bin => bin.StageLength)),
+        Successful("Average stage length", row => row.MeanStageLength, row => MeanLength(row, bin => bin.StageLength), "F2"),
         Successful("Min score", row => row.MinimumScore, row => row.SuccessfulScores?.Value.Minimum),
         Successful("Average score", row => row.MeanScore, row => row.SuccessfulScores?.Value.Mean)
     ];

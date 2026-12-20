@@ -13,6 +13,32 @@ public static class SpectralPalette
     public static IReadOnlyList<SolidColorBrush> HistogramShades { get; } = CreateShades(HistogramStops);
     public static LinearGradientBrush HistogramGradient { get; } = CreateGradient(HistogramStops);
 
+    internal static double ColorFraction(double fraction, double exponent, double saturation)
+    {
+        // A logarithmic bin exactly at the cutoff can round just below it.
+        if (fraction >= saturation || (saturation < 1 && saturation - fraction < 1e-12)) return 1;
+        var scaled = fraction / saturation;
+        return exponent == 1 || scaled == 0 ? scaled : Math.Pow(scaled, exponent);
+    }
+
+    internal static LinearGradientBrush HistogramGradientFor(double exponent, double saturation)
+    {
+        if (exponent == 1 && saturation == 1) return HistogramGradient;
+        if (saturation == 0) return CreateGradient([Colors.Red, Colors.Red]);
+        // Place palette samples at the inverse of the mapping used by the data.
+        // This keeps the legend accurate even near a steep endpoint.
+        var gradient = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0),
+            ColorInterpolationMode = ColorInterpolationMode.SRgbLinearInterpolation };
+        for (var i = 0; i < HistogramShades.Count; i += 4)
+        {
+            var offset = Math.Pow((double)i / (HistogramShades.Count - 1), 1 / exponent);
+            gradient.GradientStops.Add(new GradientStop(HistogramShades[i].Color, offset * saturation));
+        }
+        if (saturation < 1) gradient.GradientStops.Add(new GradientStop(HistogramShades[^1].Color, 1));
+        gradient.Freeze();
+        return gradient;
+    }
+
     private static IReadOnlyList<SolidColorBrush> CreateShades(Color[] stops) => Array.AsReadOnly(
         Enumerable.Range(0, (stops.Length - 1) * ShadesPerBand + 1).Select(index => CreateShade(stops, index)).ToArray());
 

@@ -93,6 +93,9 @@ public sealed partial class FileInspectorPageViewModel
     private bool isGridViewer, directlyOpenedFile;
     private GridSelectionSynchronization? gridSynchronization;
     internal GridPaneLayout? PaneLayout { get; set; }
+    // The viewer outlives individual runs and their chart models.
+    private readonly LegendColorScale heatMapLegend = new(true);
+    private readonly LegendColorScale histogramLegend = new(true);
 
     public bool IsGridViewer
     {
@@ -167,10 +170,10 @@ public sealed partial class FileInspectorPageViewModel
         {
             if (summary is null) BinMovie = null;
             else if (BinMovie is { } movie) movie.UpdateHistory(summary);
-            else BinMovie = SorterBinMovieViewModel.FromHistory(summary);
+            else BinMovie = SorterBinMovieViewModel.FromHistory(summary, IsGridViewer ? histogramLegend : null);
             if (summary?.Lattice?.Value.Lengths.Length != 2) Lattice = null;
             else if (Lattice is { } lattice) lattice.UpdateHistory(summary);
-            else Lattice = ToroidalLatticeViewModel.FromHistory(summary);
+            else Lattice = ToroidalLatticeViewModel.FromHistory(summary, IsGridViewer ? heatMapLegend : null);
             gridDisplayedHistory = summary;
         }
         finally { synchronization?.EndUpdate(); ConfigureGridPlayback(); }

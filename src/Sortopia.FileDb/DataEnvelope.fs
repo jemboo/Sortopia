@@ -114,3 +114,11 @@ module internal DataEnvelope =
         | Legacy _ -> ChunkedStorage.write stream dto token
         | Chunked chunks ->
             ChunkedStorage.wrap (MessagePackSetup.serialize dto) chunks |> fun value -> ChunkedStorage.write stream value token
+
+/// Identify a summary across machines without decoding the statistics payload.
+module GridHistoryStorage =
+    let summaryChecksum (path: string) (token: CancellationToken) =
+        let header = (DataEnvelope.readHeader path token).Envelope
+        if header.IsSetup || header.Kind <> "SorterPoolSummarySet" then
+            invalidArg "path" "Expected a SorterPoolSummarySet result."
+        header.Checksum

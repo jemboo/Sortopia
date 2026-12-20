@@ -27,9 +27,11 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     private DispatcherTimer? timer;
 
     public SorterBinMovieViewModel(sorterPoolSummarySet summary) : this(PoolSummaryFrames.Create(summary)) { }
-    internal static SorterBinMovieViewModel FromHistory(PoolSummaryFrames summary) => new(summary);
-    private SorterBinMovieViewModel(PoolSummaryFrames summary)
+    internal static SorterBinMovieViewModel FromHistory(PoolSummaryFrames summary, LegendColorScale? gridLegend = null) => new(summary, gridLegend);
+    private SorterBinMovieViewModel(PoolSummaryFrames summary, LegendColorScale? gridLegend = null)
     {
+        ScalePerGeneration = gridLegend is not null;
+        LegendScale = gridLegend ?? new(false);
         SetSummaryData(summary);
         selectedPool = PoolOptions[0];
         PreviousCommand = new RelayCommand(() => SelectedFrameIndex--, () => !disposed && SelectedFrameIndex > 0);
@@ -49,8 +51,14 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     public IReadOnlyList<string> HistogramKinds { get; } = ["Successful", "Unsuccessful"];
     public IReadOnlyList<int> Generations { get; private set; } = [];
     public IReadOnlyList<HistogramPoolOption> PoolOptions { get; private set; } = [];
-    public Rect AllBounds { get; private set; }
-    public long FrequencyMaximum { get; private set; }
+    public bool ScalePerGeneration { get; }
+    public LegendColorScale LegendScale { get; }
+    public Rect AllBounds => ScalePerGeneration ? Visits.Bounds : history.Bounds;
+    // Zero lets EvolutionPlot use the same occupied bins as the legend.
+    public long FixedFrequencyMaximum { get; private set; }
+    public long FrequencyMinimum => ScalePerGeneration ? Visits.Minimum : 1;
+    public long FrequencyMaximum => ScalePerGeneration ? Visits.Maximum : FixedFrequencyMaximum;
+    public string FrequencyMinimumLabel => FrequencyMinimum.ToString("N0");
     public string FrequencyMaximumLabel => FrequencyMaximum.ToString("N0");
     public int LastFrameIndex => Generations.Count - 1;
     public bool HasMultipleGenerations => Generations.Count > 1;
@@ -136,6 +144,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         : $"Generation {SelectedGeneration:N0} · {SelectedFrameIndex + 1:N0} of {Generations.Count:N0} saved frames · {Current.PoolCount:N0} pools · {Current.Members:N0} {SelectedHistogram.ToLowerInvariant()} sorters · {Visits.Counts.Count:N0} occupied bins";
     public string SelectionText => SelectedPosition is { } point
         ? $"Stage count {point.X:N0} · CE count {point.Y:N0} · {Visits.Counts.GetValueOrDefault(point):N0} sorters"
+        : ScalePerGeneration ? "Select a bin to see its count. Axes follow the occupied bins in this generation."
         : "Select a bin to see its count. Axes stay fixed across generations and populations.";
 
     private void SetSummaryData(PoolSummaryFrames summary)
@@ -152,7 +161,6 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         history = summary;
         Generations = summary.Generations;
         PoolOptions = options;
-        AllBounds = summary.Bounds;
     }
 
     /// Apply a validated history on the UI thread, preserving the position at the time it arrives.
@@ -170,8 +178,8 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
             // Backfilled batches can change frame indices. Preserve the generation, or the nearest earlier frame if removed.
             selectedFrameIndex = Math.Max(0, Array.FindLastIndex(history.Generations, value => value <= generation));
             RebuildFrames(notify: false);
-            foreach (var name in new[] { nameof(Generations), nameof(PoolOptions), nameof(SelectedPool), nameof(AllBounds),
-                nameof(LastFrameIndex), nameof(HasMultipleGenerations), nameof(FrequencyMaximum), nameof(FrequencyMaximumLabel) })
+            foreach (var name in new[] { nameof(Generations), nameof(PoolOptions), nameof(SelectedPool),
+                nameof(LastFrameIndex), nameof(HasMultipleGenerations), nameof(FixedFrequencyMaximum) })
                 OnPropertyChanged(name);
             NotifyFrame(clearBin: false);
             if (IsPlaying && !PlayPauseCommand.CanExecute(null)) Pause();
@@ -186,9 +194,9 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         current = history.Frames[selectedFrameIndex].Select(SelectedPool.Index, successful);
         var maximum = history.FrequencyLimit(SelectedPool.Index, successful);
         hasHistograms = maximum >= 0;
-        FrequencyMaximum = Math.Max(1, maximum);
+        FixedFrequencyMaximum = ScalePerGeneration ? 0 : Math.Max(1, maximum);
         if (!notify) return;
-        OnPropertyChanged(nameof(FrequencyMaximum)); OnPropertyChanged(nameof(FrequencyMaximumLabel));
+        OnPropertyChanged(nameof(FixedFrequencyMaximum));
         NotifyFrame();
     }
     internal void SetFrame(int index)
@@ -201,7 +209,10 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     private void NotifyFrame(bool clearBin = true)
     {
         if (clearBin) selectedPosition = null;
-        foreach (var name in new[] { nameof(SelectedFrameIndex), nameof(SelectedGeneration), nameof(Visits), nameof(Status), nameof(EmptyMessage), nameof(SelectedPosition), nameof(SelectionText) })
+        if (ScalePerGeneration) LegendScale.SetRange(FrequencyMinimum, FrequencyMaximum, integers: true, log: true);
+        foreach (var name in new[] { nameof(SelectedFrameIndex), nameof(SelectedGeneration), nameof(AllBounds), nameof(Visits),
+            nameof(FrequencyMinimum), nameof(FrequencyMaximum), nameof(FrequencyMinimumLabel), nameof(FrequencyMaximumLabel),
+            nameof(Status), nameof(EmptyMessage), nameof(SelectedPosition), nameof(SelectionText) })
             OnPropertyChanged(name);
         NotifyCommands();
     }

@@ -5,6 +5,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Input;
 using System.Windows.Media;
 using Sortopia.WPF.ViewModels.Pages.FileInspector;
+using Sortopia.WPF.ViewModels.Shared.Controls;
 
 namespace Sortopia.WPF.Views.Shared.Controls;
 
@@ -26,8 +27,16 @@ public sealed class ToroidalLatticeDiagram : FrameworkElement
     private static void ModelChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
     {
         var view = (ToroidalLatticeDiagram)sender;
-        if (args.OldValue is ToroidalLatticeViewModel old) PropertyChangedEventManager.RemoveHandler(old, view.Changed, "");
-        if (args.NewValue is ToroidalLatticeViewModel next) PropertyChangedEventManager.AddHandler(next, view.Changed, "");
+        if (args.OldValue is ToroidalLatticeViewModel old)
+        {
+            PropertyChangedEventManager.RemoveHandler(old, view.Changed, "");
+            PropertyChangedEventManager.RemoveHandler(old.LegendScale, view.Changed, nameof(LegendColorScale.Gradient));
+        }
+        if (args.NewValue is ToroidalLatticeViewModel next)
+        {
+            PropertyChangedEventManager.AddHandler(next, view.Changed, "");
+            PropertyChangedEventManager.AddHandler(next.LegendScale, view.Changed, nameof(LegendColorScale.Gradient));
+        }
     }
     private void Changed(object? sender, PropertyChangedEventArgs args) => InvalidateVisual();
     protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
