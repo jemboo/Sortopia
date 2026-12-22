@@ -48,8 +48,8 @@
         <Border Grid.Row="3" Background="{StaticResource Workspace.SurfaceRaised}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="4">
             <controls:PlotViewport x:Name="PlotViewport">
              <controls:EvolutionPlot x:Name="HistogramPlot" HorizontalAlignment="Stretch"
-                    UseLightBlueMinimum="True" FitToBins="{Binding ScalePerGeneration}" ColorExponent="{Binding LegendScale.Exponent}"
-                    ColorSaturation="{Binding LegendScale.Saturation}"
+                    UseLightBlueMinimum="True" FitToBins="{Binding ScalePerGeneration}" UseGridPalette="{Binding LegendScale.IsAdjustable}"
+                    MinimumSaturation="{Binding LegendScale.MinimumSaturation}" MaximumSaturation="{Binding LegendScale.MaximumSaturation}"
                     Visits="{Binding Visits, NotifyOnTargetUpdated=True}" AllBufferBounds="{Binding AllBounds}" FrequencyMaximum="{Binding FixedFrequencyMaximum}"
                     XAxisTitle="Stage count" YAxisTitle="CE count" EmptyMessage="{Binding EmptyMessage}"
                     ShowCurrent="False" SelectedPosition="{Binding SelectedPosition}" SelectPointCommand="{Binding SelectBinCommand}"

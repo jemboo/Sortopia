@@ -165,7 +165,10 @@ public sealed partial class ToroidalLatticeTests
                 pane.SelectedMember = pane.Members.Last(); await pane.PendingPreview;
                 Assert.Same(pane.Network, modes.Network);
                 Assert.Same(pane.Usage, modes.Usage);
-                Assert.Same(pane.SelectedMember, ((ComboBox)view.FindName("MemberSelector")).SelectedItem);
+                var memberSelector = (ComboBox)view.FindName("MemberSelector");
+                Assert.Same(pane.SelectedMember, memberSelector.SelectedItem);
+                Assert.True(memberSelector.Focus());
+                Assert.Same(page.FindResource("Workspace.Focus"), ((Border)view.Parent).BorderBrush);
             }
             Layout();
             if (Environment.GetEnvironmentVariable("SORTOPIA_GRID_NETWORK_SCREENSHOT") is { Length: > 0 } output)

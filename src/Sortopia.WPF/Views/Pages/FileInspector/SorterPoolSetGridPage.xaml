@@ -17,6 +17,14 @@
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="6" />
                 <Setter Property="ClipToBounds" Value="True" />
+                <Setter Property="Focusable" Value="True" />
+                <Setter Property="KeyboardNavigation.IsTabStop" Value="True" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Style.Triggers>
+                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                        <Setter Property="BorderBrush" Value="{StaticResource Workspace.Focus}" />
+                    </Trigger>
+                </Style.Triggers>
             </Style>
             <!-- Keep the plots at a stable size while the pointer moves. -->
             <Style x:Key="DividerGuide" TargetType="Control">
@@ -60,6 +68,10 @@
                     </FlowDocument>
                 </RichTextBox>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Button x:Name="RecordMovieButton" Content="Record…" Click="OnRecordMovie" Margin="0,0,8,0" MinWidth="86" />
+                    <Button x:Name="TakeSnapshotButton" Content="Snapshot" Click="OnTakeSnapshot" Margin="0,0,8,0"
+                            IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+                            ToolTip="Choose Record… first. Each click saves the selected pane as a PNG and adds one frame to the movie." />
                     <Button Content="_Refresh" Command="{Binding RefreshCommand}" ToolTip="Reload saved summaries for this file" Margin="0,0,8,0" />
                     <Button Content="Branch from this snapshot" Command="{Binding BranchFromSnapshotCommand}" ToolTip="{Binding BranchSnapshotHint}" Margin="0,0,8,0" />
                     <Button Content="← _Back" Command="{Binding GridReturnCommand}" Style="{StaticResource PageReturnButtonStyle}" />
@@ -78,7 +90,7 @@
                             <RowDefinition Height="11" />
                             <RowDefinition x:Name="PoolNetworksRow" Height="2*" MinHeight="48" />
                         </Grid.RowDefinitions>
-                        <Border x:Name="HeatMapPane" Style="{StaticResource GridPane}" Padding="14">
+                        <Border x:Name="HeatMapPane" Style="{StaticResource GridPane}" Padding="14" AutomationProperties.Name="Pool heat map">
                             <Grid>
                                 <TextBlock Text="{Binding GridLatticeMessage}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}">
                                     <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
@@ -90,7 +102,7 @@
                             </Grid>
                         </Border>
                         <GridSplitter Grid.Row="1" Style="{StaticResource PaneSplitter}" ResizeDirection="Rows" AutomationProperties.Name="Resize heat map upper and lower sections" />
-                        <Border x:Name="HeatMapLowerPane" Grid.Row="2" Style="{StaticResource GridPane}" Padding="10">
+                        <Border x:Name="HeatMapLowerPane" Grid.Row="2" Style="{StaticResource GridPane}" Padding="10" AutomationProperties.Name="Selected pool networks">
                             <local:GridNetworkPane x:Name="PoolNetworks" DataContext="{Binding GridPoolNetworks}" ShowEmptyStatus="True" />
                         </Border>
                     </Grid>
@@ -101,7 +113,7 @@
                             <RowDefinition Height="11" />
                             <RowDefinition x:Name="BinNetworksRow" Height="2*" MinHeight="48" />
                         </Grid.RowDefinitions>
-                        <Border x:Name="HistogramPane" Style="{StaticResource GridPane}" Padding="14">
+                        <Border x:Name="HistogramPane" Style="{StaticResource GridPane}" Padding="14" AutomationProperties.Name="Sorter histogram">
                             <Grid>
                                 <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                                 <TextBlock Text="{Binding GridHistoryStatus}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}">
@@ -118,7 +130,7 @@
                             </Grid>
                         </Border>
                         <GridSplitter Grid.Row="1" Style="{StaticResource PaneSplitter}" ResizeDirection="Rows" AutomationProperties.Name="Resize histogram upper and lower sections" />
-                        <Border x:Name="HistogramLowerPane" Grid.Row="2" Style="{StaticResource GridPane}" Padding="10">
+                        <Border x:Name="HistogramLowerPane" Grid.Row="2" Style="{StaticResource GridPane}" Padding="10" AutomationProperties.Name="Selected bin networks">
                             <local:GridNetworkPane x:Name="BinNetworks" DataContext="{Binding GridBinNetworks}" />
                         </Border>
                     </Grid>
@@ -170,7 +182,13 @@
                 </Grid>
             </Border>
             <StackPanel Grid.Row="3" Margin="0,10,0,0">
-                <TextBlock Text="{Binding GridHistoryStatus}" Foreground="{StaticResource Workspace.TextSecondary}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" x:Name="MovieStatus" MaxWidth="460" TextTrimming="CharacterEllipsis"
+                               Foreground="{StaticResource Workspace.TextPrimary}" AutomationProperties.LiveSetting="Polite">
+                        <Run x:Name="MovieMessage" /><Hyperlink x:Name="MovieFolder" Click="OnOpenMovieFolder" Foreground="{StaticResource Workspace.Focus}" />
+                    </TextBlock>
+                    <TextBlock Text="{Binding GridHistoryStatus}" Foreground="{StaticResource Workspace.TextSecondary}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                </DockPanel>
                 <TextBlock Text="{Binding Error}" Foreground="{StaticResource Workspace.Warning}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
             </StackPanel>
         </Grid>

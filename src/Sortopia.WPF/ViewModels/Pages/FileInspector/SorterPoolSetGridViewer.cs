@@ -18,6 +18,15 @@ public sealed record GridFileInfo(string FullPath, string ProjectName, string Fu
     public string FileName => Path.GetFileName(FullPath);
     internal SetupQueryData Setup { get; init; } = new();
 
+    internal string MovieFolderName()
+    {
+        // Only a directly opened summary needs a lookup, and only when starting a movie.
+        if (string.Equals(Path.GetFileName(Path.GetDirectoryName(FullPath)), "SorterPoolSummarySet", StringComparison.OrdinalIgnoreCase)
+            && FileInspection.producingParameters(FullPath, CancellationToken.None) is [var producer])
+            return producer.Id.ToString("D");
+        return Path.GetFileNameWithoutExtension(FileName);
+    }
+
     internal static GridFileInfo? Read(string path, dataFileInspection inspection, CancellationToken token = default)
     {
         if (inspection.Json.Length == 0) return null;

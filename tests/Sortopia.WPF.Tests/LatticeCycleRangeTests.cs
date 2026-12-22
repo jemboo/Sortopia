@@ -121,26 +121,27 @@ public sealed partial class ToroidalLatticeTests
         var plot = (EvolutionPlot)view.FindName("HistogramPlot");
         var legend = (GradientLegend)view.FindName("ColorLegend");
         var visits = movie.Visits;
-        int RedBins() => HistogramShapes(VisualTreeHelper.GetDrawing(plot)).Count(shape =>
-            shape.Geometry is RectangleGeometry && shape.Brush is SolidColorBrush brush && brush.Color == Colors.Red);
+        int Bins(Color color) => HistogramShapes(VisualTreeHelper.GetDrawing(plot)).Count(shape =>
+            shape.Geometry is RectangleGeometry && shape.Brush is SolidColorBrush brush && brush.Color == color);
 
-        Assert.Equal(1, RedBins());
-        var cutoff = DragLegendThumb(legend, "SaturationSlider", .5);
-        Assert.Equal(.5, plot.ColorSaturation, 6);
+        Assert.Equal(1, Bins(Colors.Red));
+        var cutoff = DragLegendThumb(legend, "MaximumSaturationSlider", .5);
+        Assert.Equal(.5, plot.MaximumSaturation, 6);
         Assert.Contains("24", Assert.IsType<string>(cutoff.Tag));
-        Assert.Equal(2, RedBins());
+        Assert.Equal(2, Bins(Colors.Red));
         Assert.Same(visits, movie.Visits);
         Assert.Equal(("12", "48"), (legend.MinimumLabel, legend.MaximumLabel));
         var counts = VisibleTickLabels(legend).Select(label => int.Parse(label.Text)).ToArray();
         Assert.True(counts.Length > 3);
         Assert.Equal(counts.Distinct().Order(), counts);
         AssertLegendTicks(legend, counts.Select(count => (count.ToString(), Math.Log(count / 12d) / Math.Log(4))).ToArray());
-        DragColorExponent(legend, .75);
-        Assert.Equal(2, RedBins());
-        DragLegendThumb(legend, "SaturationSlider", 0);
-        Assert.Equal(3, RedBins());
-        DragLegendThumb(legend, "SaturationSlider", 1);
-        Assert.Equal(1, RedBins());
+        DragLegendThumb(legend, "MaximumSaturationSlider", .75);
+        DragMinimumCutoff(legend, .25);
+        Assert.Equal(1, Bins(Colors.Lime));
+        var lower = DragMinimumCutoff(legend, .5);
+        Assert.Contains("24", Assert.IsType<string>(lower.Tag));
+        Assert.Equal(2, Bins(Colors.Blue));
+        Assert.Equal(1, Bins(Colors.Red));
     });
 
     [Fact]
@@ -243,24 +244,25 @@ public sealed partial class ToroidalLatticeTests
                 Assert.NotNull(view.BinToolTipAt(center));
             }
             var colors = squares.Select(shape => Assert.IsType<SolidColorBrush>(shape.Brush).Color).ToArray();
-            Assert.Contains(SpectralPalette.HistogramShades[0].Color, colors);
-            if (minimum != maximum) Assert.Contains(SpectralPalette.HistogramShades[^1].Color, colors);
+            Assert.Contains(Colors.Blue, colors);
+            if (minimum != maximum) Assert.Contains(Colors.Red, colors);
         }
         CheckRange("12", "36", new Rect(7, 40, 2, 10));
         var visits = movie.Visits;
-        DragColorExponent(legend, .75);
+        DragMinimumCutoff(legend, .25);
         Assert.Same(visits, movie.Visits);
-        Assert.Equal(10, plot.ColorExponent, 6);
-        var shade = (int)Math.Round(256 * Math.Pow(Math.Log(2) / Math.Log(3), plot.ColorExponent));
+        Assert.Equal(.25, plot.MinimumSaturation, 6);
+        var shade = (int)Math.Round(256 * (Math.Log(2) / Math.Log(3) - .25) / .75);
         Assert.Contains(HistogramShapes(VisualTreeHelper.GetDrawing(plot)), shape =>
-            shape.Brush is SolidColorBrush fill && fill.Color == SpectralPalette.HistogramShades[shade].Color);
+            shape.Brush is SolidColorBrush fill && fill.Color == SpectralPalette.Shades[shade].Color);
         movie.KeepBinOnGenerationChange = true;
         var tracked = new Point(7, 40);
         movie.SelectBinCommand.Execute(tracked);
         movie.PlayPauseCommand.Execute(null);
         movie.AdvanceFrame();
         CheckRange("24", "48", new Rect(12, 60, 4, 5));
-        Assert.Equal(.75, movie.LegendScale.SliderPosition, 6);
+        Assert.Equal(0, movie.LegendScale.MinimumSaturation);
+        Assert.Equal(0, plot.MinimumSaturation);
         Assert.Equal(tracked, plot.SelectedPosition);
         Assert.Equal(0, movie.SelectedBinCount);
         Assert.DoesNotContain(HistogramShapes(VisualTreeHelper.GetDrawing(plot)),

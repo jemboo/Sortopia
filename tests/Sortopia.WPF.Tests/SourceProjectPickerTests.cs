@@ -17,6 +17,7 @@ using Xunit;
 
 namespace Sortopia.WPF.Tests;
 
+[Collection("Workspace editor rendering")]
 public sealed class SourceProjectPickerTests
 {
     [Fact]

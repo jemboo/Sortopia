@@ -1,62 +1,49 @@
 using System.Windows.Media;
+using Sortopia.WPF.Models;
 using Sortopia.WPF.Rendering;
 
 namespace Sortopia.WPF.ViewModels.Shared.Controls;
 
 public sealed record LegendTick(double Position, string Label);
 
-/// <summary>Each quarter of the slider spans one decade, with exponent 1 at the center.</summary>
+/// <summary>Two normalized cutoffs on the displayed legend. The full range keeps its labels.</summary>
 public sealed class LegendColorScale(bool isAdjustable) : ViewModelBase
 {
-    private double sliderPosition = .5;
-    private double saturation = 1;
+    public const double SliderStep = .0025;
+    private double minimumSaturation;
+    private double maximumSaturation = 1;
+    private int? fittedGeneration;
     public bool IsAdjustable { get; } = isAdjustable;
-    public double Exponent { get; private set; } = 1;
-    public LinearGradientBrush Gradient { get; private set; } = SpectralPalette.HistogramGradient;
+    public LinearGradientBrush Gradient { get; private set; } =
+        isAdjustable ? SpectralPalette.Gradient : SpectralPalette.HistogramGradient;
     public LegendRange Range { get; private set; }
 
-    public double SliderPosition
+    public double MinimumSaturation
     {
-        get => sliderPosition;
+        get => minimumSaturation;
         set
         {
             if (!IsAdjustable || !double.IsFinite(value)) return;
-            var next = Math.Clamp(value, 0, 1);
-            if (Math.Abs(next - .5) < 1e-10) next = .5;
-            if (next == sliderPosition) return;
-            sliderPosition = next;
-            Exponent = Math.Pow(10, 4 * sliderPosition - 2);
-            UpdateGradient();
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(Exponent));
-            OnPropertyChanged(nameof(ExponentLabel));
+            Apply(Math.Clamp(value, 0, Math.Max(0, maximumSaturation - SliderStep)), maximumSaturation);
         }
     }
 
-    public double Saturation
+    public double MaximumSaturation
     {
-        get => saturation;
+        get => maximumSaturation;
         set
         {
             if (!IsAdjustable || !double.IsFinite(value)) return;
-            var next = Math.Clamp(value, 0, 1);
-            if (next == saturation) return;
-            saturation = next;
-            UpdateGradient();
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(SaturationLabel));
+            Apply(minimumSaturation, Math.Clamp(value, Math.Min(1, minimumSaturation + SliderStep), 1));
         }
     }
 
-    public string ExponentLabel => $"Color exponent {Exponent:G4}";
-    public string SaturationLabel
-    {
-        get
-        {
-            if (Range.Maximum <= Range.Minimum) return $"Saturation {Saturation:0.##%}";
-            return $"Saturation {Range.ValueAt(Saturation):G6} · {Saturation:0.##%}";
-        }
-    }
+    public string MinimumSaturationLabel => CutoffLabel("Blue", MinimumSaturation);
+    public string MaximumSaturationLabel => CutoffLabel("Red", MaximumSaturation);
+
+    private string CutoffLabel(string color, double position) =>
+        Range.Maximum <= Range.Minimum ? $"{color} cutoff {Range.Minimum:G6}" :
+            $"{color} cutoff {Range.ValueAt(position):G6} · {position:0.##%}";
 
     internal void SetRange(double min, double max, bool integers, bool log = false)
     {
@@ -64,18 +51,56 @@ public sealed class LegendColorScale(bool isAdjustable) : ViewModelBase
         if (Range == range) return;
         Range = range;
         OnPropertyChanged(nameof(Range));
-        OnPropertyChanged(nameof(SaturationLabel));
+        OnPropertyChanged(nameof(MinimumSaturationLabel));
+        OnPropertyChanged(nameof(MaximumSaturationLabel));
     }
 
-    private void UpdateGradient()
+    // Refreshes and history backfills can publish the same generation repeatedly.
+    // Preserve any manual changes until the displayed generation actually changes.
+    internal void AdjustForGeneration(int generation, PoolMetricRange distribution)
     {
-        Gradient = SpectralPalette.HistogramGradientFor(Exponent, Saturation);
+        if (!IsAdjustable || fittedGeneration == generation) return;
+        fittedGeneration = generation;
+        var fit = LegendColorFit.Fit(Range, distribution);
+        Apply(fit.Minimum, fit.Maximum);
+    }
+
+    internal void AdjustForGeneration(int generation, EvolutionVisits visits)
+    {
+        if (!IsAdjustable || fittedGeneration == generation) return;
+        // Each visible square is one observation, regardless of how many sorters are in it.
+        AdjustForGeneration(generation, PoolMetricRange.Read(visits.Counts.Values.Select(count => (double?)count)));
+    }
+
+    private void Apply(double minimum, double maximum)
+    {
+        var lowChanged = minimum != minimumSaturation;
+        var highChanged = maximum != maximumSaturation;
+        if (!lowChanged && !highChanged) return;
+        minimumSaturation = minimum;
+        maximumSaturation = maximum;
+        Gradient = SpectralPalette.GridGradientFor(minimum, maximum);
         OnPropertyChanged(nameof(Gradient));
+        if (lowChanged)
+        {
+            OnPropertyChanged(nameof(MinimumSaturation));
+            OnPropertyChanged(nameof(MinimumSaturationLabel));
+        }
+        if (highChanged)
+        {
+            OnPropertyChanged(nameof(MaximumSaturation));
+            OnPropertyChanged(nameof(MaximumSaturationLabel));
+        }
     }
 }
 
 public readonly record struct LegendRange(double Minimum, double Maximum, bool WholeNumbers, bool Logarithmic)
 {
+    internal double PositionOf(double value) => Logarithmic
+        ? (Math.Log(value) - Math.Log(Minimum)) / (Math.Log(Maximum) - Math.Log(Minimum))
+        : double.IsFinite(Maximum - Minimum) ? (value - Minimum) / (Maximum - Minimum)
+        : (value * .5 - Minimum * .5) / (Maximum * .5 - Minimum * .5);
+
     internal double ValueAt(double position) => position == 0 ? Minimum : position == 1 ? Maximum
         : Logarithmic ? Minimum * Math.Pow(Maximum / Minimum, position)
         : Minimum * (1 - position) + Maximum * position;
@@ -101,9 +126,7 @@ public readonly record struct LegendRange(double Minimum, double Maximum, bool W
             var sample = regular ? (first + i) * step : ValueAt((i + 1d) / intervals);
             var value = Math.Round(sample, digits, MidpointRounding.AwayFromZero);
             if (value <= previous || value >= end) continue;
-            var position = Logarithmic ? Math.Log(value / Minimum) / Math.Log(Maximum / Minimum)
-                : double.IsFinite(span) ? (value - Minimum) / span
-                : (value * .5 - Minimum * .5) / (Maximum * .5 - Minimum * .5);
+            var position = PositionOf(value);
             ticks.Add(new(position, value.ToString(format)));
             previous = value;
         }

@@ -5,6 +5,17 @@ namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 public sealed partial class FileInspectorPageViewModel : IPoolFrameNavigation
 {
     bool IPoolFrameNavigation.IsSeeking => gridSeek is not null;
+    bool IPoolFrameNavigation.CanAdvance => gridSeek is null && PendingGridCapture.IsCompleted;
+    internal event Action? GridPlaybackFrameReady;
+    void IPoolFrameNavigation.PlaybackFrameReady()
+    {
+        // Starting from the end can require an asynchronous rewind. SetFrame
+        // will signal again when the first generation has actually loaded.
+        if (gridSeek is null) GridPlaybackFrameReady?.Invoke();
+    }
+
+    internal Task PendingGridCapture { get; set; } = Task.CompletedTask;
+    internal int? GridGeneration => Lattice?.SelectedGeneration ?? BinMovie?.SelectedGeneration;
     private bool gridSuspended;
     private CancellationTokenSource? gridSeek, gridPrefetch;
     private int? requestedGeneration;

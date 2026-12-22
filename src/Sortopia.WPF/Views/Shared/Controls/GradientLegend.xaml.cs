@@ -22,8 +22,8 @@ public partial class GradientLegend : UserControl
     private void ResetThumb(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton != MouseButton.Left || sender is not Slider { DataContext: LegendColorScale scale }) return;
-        if (sender == SaturationSlider) scale.Saturation = 1;
-        else scale.SliderPosition = .5;
+        if (sender == MinimumSaturationSlider) scale.MinimumSaturation = 0;
+        else scale.MaximumSaturation = 1;
         e.Handled = true;
     }
 }

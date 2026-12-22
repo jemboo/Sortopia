@@ -13,6 +13,9 @@ public sealed class EvolutionPlot : FrameworkElement
     public static readonly DependencyProperty UseLightBlueMinimumProperty = DependencyProperty.Register(
         nameof(UseLightBlueMinimum), typeof(bool), typeof(EvolutionPlot), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
     public bool UseLightBlueMinimum { get => (bool)GetValue(UseLightBlueMinimumProperty); set => SetValue(UseLightBlueMinimumProperty, value); }
+    public static readonly DependencyProperty UseGridPaletteProperty = DependencyProperty.Register(
+        nameof(UseGridPalette), typeof(bool), typeof(EvolutionPlot), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+    public bool UseGridPalette { get => (bool)GetValue(UseGridPaletteProperty); set => SetValue(UseGridPaletteProperty, value); }
     public static readonly DependencyProperty XAxisTitleProperty = DependencyProperty.Register(
         nameof(XAxisTitle), typeof(string), typeof(EvolutionPlot), new FrameworkPropertyMetadata("CE count", FrameworkPropertyMetadataOptions.AffectsRender));
     public string XAxisTitle { get => (string)GetValue(XAxisTitleProperty); set => SetValue(XAxisTitleProperty, value); }
@@ -26,14 +29,14 @@ public sealed class EvolutionPlot : FrameworkElement
     public static readonly DependencyProperty FrequencyMaximumProperty = DependencyProperty.Register(
         nameof(FrequencyMaximum), typeof(long), typeof(EvolutionPlot), new FrameworkPropertyMetadata(0L, FrameworkPropertyMetadataOptions.AffectsRender));
     public long FrequencyMaximum { get => (long)GetValue(FrequencyMaximumProperty); set => SetValue(FrequencyMaximumProperty, value); }
-    public static readonly DependencyProperty ColorExponentProperty = DependencyProperty.Register(
-        nameof(ColorExponent), typeof(double), typeof(EvolutionPlot),
+    public static readonly DependencyProperty MinimumSaturationProperty = DependencyProperty.Register(
+        nameof(MinimumSaturation), typeof(double), typeof(EvolutionPlot),
+        new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsRender));
+    public double MinimumSaturation { get => (double)GetValue(MinimumSaturationProperty); set => SetValue(MinimumSaturationProperty, value); }
+    public static readonly DependencyProperty MaximumSaturationProperty = DependencyProperty.Register(
+        nameof(MaximumSaturation), typeof(double), typeof(EvolutionPlot),
         new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.AffectsRender));
-    public double ColorExponent { get => (double)GetValue(ColorExponentProperty); set => SetValue(ColorExponentProperty, value); }
-    public static readonly DependencyProperty ColorSaturationProperty = DependencyProperty.Register(
-        nameof(ColorSaturation), typeof(double), typeof(EvolutionPlot),
-        new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.AffectsRender));
-    public double ColorSaturation { get => (double)GetValue(ColorSaturationProperty); set => SetValue(ColorSaturationProperty, value); }
+    public double MaximumSaturation { get => (double)GetValue(MaximumSaturationProperty); set => SetValue(MaximumSaturationProperty, value); }
     public static readonly DependencyProperty VisitsProperty = DependencyProperty.Register(
         nameof(Visits), typeof(EvolutionVisits), typeof(EvolutionPlot),
         new FrameworkPropertyMetadata(EvolutionVisits.Empty, FrameworkPropertyMetadataOptions.AffectsRender, UpdateDomain));
@@ -242,19 +245,16 @@ public sealed class EvolutionPlot : FrameworkElement
         var maximum = FrequencyMaximum > 0 ? FrequencyMaximum : Math.Max(1, visits.Maximum);
         var logMinimum = Math.Log(minimum);
         var logRange = Math.Log(maximum) - logMinimum;
-        var palette = UseLightBlueMinimum ? SpectralPalette.HistogramShades : SpectralPalette.Shades;
+        var palette = UseLightBlueMinimum && !UseGridPalette ? SpectralPalette.HistogramShades : SpectralPalette.Shades;
         var lastShade = palette.Count - 1;
-        var exponent = ColorExponent;
-        var saturation = ColorSaturation;
-        var minimumShade = saturation == 0 || (maximum == 1 && !UseLightBlueMinimum) ? lastShade : 0;
+        var low = MinimumSaturation;
+        var high = MaximumSaturation;
+        var minimumShade = maximum == 1 && !UseLightBlueMinimum && !UseGridPalette ? lastShade : 0;
         foreach (var (position, count) in visits.Counts)
         {
             var shade = count == minimum ? minimumShade : lastShade;
             if (count > minimum && count < maximum)
-            {
-                var fraction = SpectralPalette.ColorFraction((Math.Log(count) - logMinimum) / logRange, exponent, saturation);
-                if (fraction < 1) shade = Math.Clamp((int)Math.Round(lastShade * fraction), 1, lastShade - 1);
-            }
+                shade = SpectralPalette.ShadeIndex((Math.Log(count) - logMinimum) / logRange, low, high);
             dc.DrawRectangle(palette[shade], null, new Rect(X(position.X - 0.5), Y(position.Y + 0.5), unit, unit));
         }
         if (best is { } bestCell && FillHighlightMarkers && bestCell != current) DrawMarker(bestCell, Brushes.LimeGreen);

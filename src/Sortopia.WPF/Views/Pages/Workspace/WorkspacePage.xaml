@@ -146,7 +146,8 @@
                             ToolTip="Choose a module folder anywhere on disk. Saving copies it and all contents into the selected parent's modules container." />
                     <Button x:Name="AddExistingProjectButton" Content="Add project…" Command="{Binding AddExistingProjectCommand}"
                             ToolTip="Choose a project folder anywhere on disk. Saving copies it and all contents into the selected parent's projects container." />
-                    <Button x:Name="CutEntityButton" Content="Cut" Command="{Binding CutCommand}" ToolTip="Cut the selected entity (Ctrl+X in the tree). Files move when saved." />
+                    <Button x:Name="ExecutePageButton" Content="Execution" Command="{Binding ExecutePageCommand}"
+                            ToolTip="Select a saved run to open its Results execution page." ToolTipService.ShowOnDisabled="True" />
                     <Button x:Name="CopyEntityButton" Content="Copy" Command="{Binding CopyCommand}" ToolTip="{Binding CopyHint}" />
                     <Button x:Name="PasteEntityButton" Content="Paste" Command="{Binding PasteCommand}" ToolTip="{Binding PasteHint}" ToolTipService.ShowOnDisabled="True" />
                     <Button Content="Cancel cut" Command="{Binding CancelCutCommand}"
@@ -322,11 +323,7 @@
                             <WrapPanel>
                                 <Button x:Name="GenerateRunParametersButton" Content="Generate files" Command="{Binding GenerateRunParametersCommand}" Margin="0,0,8,6"
                                         AutomationProperties.Name="Generate run parameter files" ToolTip="Run setup locally and save immutable results parameter files." />
-                                <Button x:Name="RefreshRunParameterFilesButton" Content="Refresh" Command="{Binding RefreshRunParameterFilesCommand}" Margin="0,0,8,6" />
-                                <Button x:Name="RemoveRunParameterFilesButton" Content="Remove files" Command="{Binding RemoveRunParameterFilesCommand}" Margin="0,0,8,6"
-                                        ToolTip="Remove this run's parameter files and generated data no longer used by remaining files. Ancestors unlock after the last descendant files are removed." />
-                                <Button x:Name="ExecutePageButton" Content="Open execution page" Command="{Binding ExecutePageCommand}" Margin="0,0,0,6"
-                                        AutomationProperties.Name="Open Results execution page" ToolTip="Open this run's saved parameter files on the Results execution page. Workspace drafts are retained." />
+                                <Button x:Name="RefreshRunParameterFilesButton" Content="Refresh" Command="{Binding RefreshRunParameterFilesCommand}" Margin="0,0,0,6" />
                             </WrapPanel>
                             <TextBlock Text="{Binding GenerationHint}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.TextSecondary}" Margin="0,6,0,0">
                                 <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>

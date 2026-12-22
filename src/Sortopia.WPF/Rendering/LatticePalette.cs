@@ -15,17 +15,10 @@ public static class LatticePalette
         (50, 136, 189), (75, 83, 183), (142, 68, 173), (216, 90, 165)
     }.Select(rgb => WithContrast(new SolidColorBrush(Color.FromRgb((byte)rgb.Item1, (byte)rgb.Item2, (byte)rgb.Item3)))).ToArray());
 
-    private static readonly LatticeColor[] Gradient = SpectralPalette.HistogramShades.Select(WithContrast).ToArray();
+    private static readonly LatticeColor[] Gradient = SpectralPalette.Shades.Select(WithContrast).ToArray();
 
-    public static LatticeColor GradientColor(double fraction, double exponent = 1, double saturation = 1)
-    {
-        var mapped = SpectralPalette.ColorFraction(fraction, exponent, saturation);
-        var last = Gradient.Length - 1;
-        var shade = (int)Math.Round(mapped * last);
-        // With a custom cutoff, reserve pure red for values that reach it even at very low exponents.
-        if (saturation < 1 && mapped < 1 && shade == last) shade--;
-        return Gradient[shade];
-    }
+    public static LatticeColor GradientColor(double fraction, double minimum = 0, double maximum = 1) =>
+        Gradient[SpectralPalette.ShadeIndex(fraction, minimum, maximum)];
 
     private static LatticeColor WithContrast(SolidColorBrush fill)
     {

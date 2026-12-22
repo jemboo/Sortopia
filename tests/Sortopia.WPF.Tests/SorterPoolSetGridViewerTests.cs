@@ -193,6 +193,64 @@ public sealed partial class ToroidalLatticeTests
     }
 
     [Fact]
+    public void Grid_panes_highlight_only_the_pane_with_mouse_or_keyboard_focus() => GridDispatcher(async () =>
+    {
+        using var model = new FileInspectorPageViewModel(() => { }, _ => null);
+        await model.OpenFileAsync(temporary.FullName, Save(Store(), Summary(0, 5)));
+        var page = new SorterPoolSetGridPage { DataContext = model };
+        var window = new Window { Content = page, Width = 1100, Height = 780, Left = -10000, Top = -10000,
+            ShowActivated = false, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            model.StopHistoryMonitoring(stopGridLoading: false);
+            window.UpdateLayout();
+            var panes = new[] { "HeatMapPane", "HistogramPane", "HeatMapLowerPane", "HistogramLowerPane" }
+                .Select(name => (Border)page.FindName(name)).ToArray();
+            void AssertSelected(Border? active)
+            {
+                foreach (var pane in panes)
+                    Assert.Same(page.FindResource(pane == active ? "Workspace.Focus" : "Workspace.StrokeSubtle"), pane.BorderBrush);
+            }
+            void Click(UIElement element, bool handled = false) =>
+                element.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                    { RoutedEvent = Mouse.MouseDownEvent, Handled = handled });
+
+            foreach (var pane in panes)
+            {
+                Assert.True(KeyboardNavigation.GetIsTabStop(pane));
+                Click(pane);
+                Assert.Same(pane, Keyboard.FocusedElement);
+                AssertSelected(pane);
+            }
+
+            var histogram = (SorterBinMovie)page.FindName("sorterBinMovie");
+            Click((EvolutionPlot)histogram.FindName("HistogramPlot"), handled: true);
+            AssertSelected(panes[1]);
+            var selector = (ComboBox)((ToroidalLatticeView)page.FindName("PoolLatticeView")).FindName("MetricSelector");
+            Assert.True(panes[0].Focus());
+            Assert.True(panes[0].MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
+            Assert.Same(selector, Keyboard.FocusedElement);
+            Click(selector, handled: true);
+            Assert.True(selector.IsKeyboardFocused);
+            AssertSelected(panes[0]);
+
+            foreach (var pane in panes.Skip(1).Append(panes[0]))
+            {
+                var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(page)!, 0, Key.F6)
+                    { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+                Keyboard.FocusedElement.RaiseEvent(key);
+                Assert.True(key.Handled);
+                Assert.Same(pane, Keyboard.FocusedElement);
+                AssertSelected(pane);
+            }
+            Assert.True(((RichTextBox)page.FindName("HeaderText")).Focus());
+            AssertSelected(null);
+        }
+        finally { page.DataContext = null; window.Close(); }
+    });
+
+    [Fact]
     public async Task Grid_page_places_heat_map_left_and_histogram_right_without_browser_or_provenance()
     {
         var lattice = SorterPoolLattice.create([16, 16], MapModule.OfSeq(Enumerable.Range(0, 256)
@@ -240,9 +298,9 @@ public sealed partial class ToroidalLatticeTests
                 }
                 // Offscreen controls have IsVisible == false; collapsed timelines receive no layout space.
                 var sliders = Descendants(page).OfType<Slider>().Where(control => control.ActualWidth > 0).ToArray();
-                Assert.Same(slider, Assert.Single(sliders, control => control.Name is not ("ExponentSlider" or "SaturationSlider")));
-                Assert.Equal(2, sliders.Count(control => control.Name == "ExponentSlider"));
-                Assert.Equal(2, sliders.Count(control => control.Name == "SaturationSlider"));
+                Assert.Same(slider, Assert.Single(sliders, control => control.Name is not ("MinimumSaturationSlider" or "MaximumSaturationSlider")));
+                Assert.Equal(2, sliders.Count(control => control.Name == "MinimumSaturationSlider"));
+                Assert.Equal(2, sliders.Count(control => control.Name == "MaximumSaturationSlider"));
                 var mapModel = model.Lattice!;
                 var movie = model.BinMovie!;
                 var gridLegend = (GradientLegend)map.FindName("ColorLegend");
@@ -253,7 +311,7 @@ public sealed partial class ToroidalLatticeTests
                 {
                     Assert.True(legend.ActualWidth > 0);
                     var bar = Assert.Single(Descendants(legend).OfType<Border>(), border => border.Height == 10);
-                    Assert.Same(SpectralPalette.HistogramGradient, bar.Background);
+                    Assert.Same(SpectralPalette.Gradient, bar.Background);
                 }
                 var scalePanel = (StackPanel)((ComboBox)map.FindName("ColorScaleSelector")).Parent;
                 Assert.Equal(Visibility.Collapsed, scalePanel.Visibility);
@@ -261,20 +319,20 @@ public sealed partial class ToroidalLatticeTests
                 Assert.Equal(Visibility.Collapsed, ((ItemsControl)map.FindName("ColorLegendSteps")).Visibility);
                 Assert.Equal(("42", "53"), (gridLegend.MinimumLabel, gridLegend.MaximumLabel));
                 Assert.Equal(("8", "12"), (histogramLegend.MinimumLabel, histogramLegend.MaximumLabel));
-                DragColorExponent(gridLegend, .25);
-                Assert.Equal(1, plot.ColorExponent);
-                DragColorExponent(histogramLegend, .75);
-                Assert.Equal(.1, mapModel.LegendScale.Exponent, 6);
-                Assert.Equal(10, plot.ColorExponent, 6);
-                DragColorExponent(gridLegend, .5);
-                DragColorExponent(histogramLegend, .5);
-                Assert.Same(SpectralPalette.HistogramShades[0], mapModel.ColorFor(42).Fill);
-                Assert.Same(SpectralPalette.HistogramShades[^1], mapModel.ColorFor(53).Fill);
-                DragLegendThumb(gridLegend, "SaturationSlider", .65);
-                Assert.Equal(1, plot.ColorSaturation);
-                DragLegendThumb(histogramLegend, "SaturationSlider", .8);
-                Assert.Equal(.65, mapModel.LegendScale.Saturation, 6);
-                Assert.Equal(.8, plot.ColorSaturation, 6);
+                DragMinimumCutoff(gridLegend, .25);
+                Assert.Equal(0, plot.MinimumSaturation);
+                DragMinimumCutoff(histogramLegend, .75);
+                Assert.Equal(.25, mapModel.LegendScale.MinimumSaturation, 6);
+                Assert.Equal(.75, plot.MinimumSaturation, 6);
+                DragMinimumCutoff(gridLegend, 0);
+                DragMinimumCutoff(histogramLegend, 0);
+                Assert.Same(SpectralPalette.Shades[0], mapModel.ColorFor(42).Fill);
+                Assert.Same(SpectralPalette.Shades[^1], mapModel.ColorFor(53).Fill);
+                DragLegendThumb(gridLegend, "MaximumSaturationSlider", .65);
+                Assert.Equal(1, plot.MaximumSaturation);
+                DragLegendThumb(histogramLegend, "MaximumSaturationSlider", .8);
+                Assert.Equal(.65, mapModel.LegendScale.MaximumSaturation, 6);
+                Assert.Equal(.8, plot.MaximumSaturation, 6);
                 Assert.NotEqual(Colors.Red, mapModel.ColorFor(49).Fill.Color);
                 Assert.Equal(Colors.Red, mapModel.ColorFor(50).Fill.Color);
                 AssertLegendTicks(gridLegend, Enumerable.Range(43, 10).Select(value =>
@@ -371,8 +429,8 @@ public sealed partial class ToroidalLatticeTests
                 Assert.DoesNotContain(descendants, item => item is DataGrid or TreeView or Expander);
                 Assert.DoesNotContain(descendants.OfType<TextBlock>(), text => text.Text == "Producing run");
                 Assert.DoesNotContain(descendants.OfType<Button>(), button => button.Command == model.BrowseCommand);
-                Assert.Equal(.65, mapModel.LegendScale.Saturation, 6);
-                Assert.Equal(.8, plot.ColorSaturation, 6);
+                Assert.Equal(1, mapModel.LegendScale.MaximumSaturation);
+                Assert.Equal(1, plot.MaximumSaturation);
                 AssertGridResizingAndZoom(page, model);
                 Assert.Empty(errors.Messages);
             }
@@ -490,27 +548,27 @@ public sealed partial class ToroidalLatticeTests
             var movie = (SorterBinMovie)page.FindName("sorterBinMovie");
             var gridLegend = (GradientLegend)map.FindName("ColorLegend");
             var histogramLegend = (GradientLegend)movie.FindName("ColorLegend");
-            Assert.Equal(gridPosition, ((Slider)gridLegend.FindName("ExponentSlider")).Value, 6);
-            Assert.Equal(histogramPosition, ((Slider)histogramLegend.FindName("ExponentSlider")).Value, 6);
-            Assert.Equal(adjust ? 1 : .65, ((Slider)gridLegend.FindName("SaturationSlider")).Value, 6);
-            Assert.Equal(adjust ? 1 : .30, ((Slider)histogramLegend.FindName("SaturationSlider")).Value, 6);
-            Assert.Equal(Math.Pow(10, 4 * gridPosition - 2), model.Lattice!.LegendScale.Exponent, 6);
-            Assert.Equal(Math.Pow(10, 4 * histogramPosition - 2), ((EvolutionPlot)movie.FindName("HistogramPlot")).ColorExponent, 6);
+            Assert.Equal(gridPosition, ((Slider)gridLegend.FindName("MinimumSaturationSlider")).Value, 6);
+            Assert.Equal(histogramPosition, ((Slider)histogramLegend.FindName("MinimumSaturationSlider")).Value, 6);
+            Assert.Equal(adjust ? 1 : .65, ((Slider)gridLegend.FindName("MaximumSaturationSlider")).Value, 6);
+            Assert.Equal(adjust ? 1 : .30, ((Slider)histogramLegend.FindName("MaximumSaturationSlider")).Value, 6);
+            Assert.Equal(gridPosition, model.Lattice!.LegendScale.MinimumSaturation, 6);
+            Assert.Equal(histogramPosition, ((EvolutionPlot)movie.FindName("HistogramPlot")).MinimumSaturation, 6);
             if (adjust)
             {
-                DragColorExponent(gridLegend, .25);
-                DragColorExponent(histogramLegend, .72);
-                DragLegendThumb(gridLegend, "SaturationSlider", .65);
-                DragLegendThumb(histogramLegend, "SaturationSlider", .30);
+                DragMinimumCutoff(gridLegend, .25);
+                DragMinimumCutoff(histogramLegend, .12);
+                DragLegendThumb(gridLegend, "MaximumSaturationSlider", .65);
+                DragLegendThumb(histogramLegend, "MaximumSaturationSlider", .30);
             }
             model.GridReturnCommand.Execute(null);
             page.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
             page.DataContext = null;
         }
-        await Visit(first, .5, .5, adjust: true);
-        await Visit(first, .25, .72);
-        await Visit(second, .25, .72);
-        await Visit(first, .25, .72);
+        await Visit(first, 0, 0, adjust: true);
+        await Visit(first, .25, .12);
+        await Visit(second, .25, .12);
+        await Visit(first, .25, .12);
     });
 
     [Fact]
@@ -628,14 +686,14 @@ public sealed partial class ToroidalLatticeTests
         return slider;
     }
 
-    private static Slider DragColorExponent(GradientLegend legend, double target)
+    private static Slider DragMinimumCutoff(GradientLegend legend, double target)
     {
-        var slider = DragLegendThumb(legend, "ExponentSlider", target);
+        var slider = DragLegendThumb(legend, "MinimumSaturationSlider", target);
         var bar = Assert.Single(Descendants(legend).OfType<Border>(), b => b.Height == 10);
         var gradient = Assert.IsType<LinearGradientBrush>(bar.Background);
         var green = Assert.Single(gradient.GradientStops, stop => stop.Color == Colors.Lime);
-        var saturation = ((Slider)legend.FindName("SaturationSlider")).Value;
-        Assert.Equal(.5, Math.Pow(green.Offset / saturation, Math.Pow(10, 4 * target - 2)), 6);
+        var maximum = ((Slider)legend.FindName("MaximumSaturationSlider")).Value;
+        Assert.Equal((target + maximum) / 2, green.Offset, 6);
         return slider;
     }
 
@@ -786,7 +844,7 @@ public sealed partial class ToroidalLatticeTests
     });
 
     [Fact]
-    public void Saturation_uses_the_whole_palette_below_the_cutoff_and_red_from_the_cutoff_onward() => Sta(() =>
+    public void Saturation_cutoffs_reserve_pure_blue_and_red_and_stretch_the_palette_between_them() => Sta(() =>
     {
         using var model = ToroidalLatticeViewModel.FromHistory(PoolSummaryFrames.Create(Summary(0, 20)), gridLegend: new(true));
         var view = new ToroidalLatticeView { DataContext = model, ShowDetails = false, ShowPlaybackControls = false };
@@ -795,45 +853,38 @@ public sealed partial class ToroidalLatticeTests
         view.UpdateLayout();
         var legend = (GradientLegend)view.FindName("ColorLegend");
         var original = model.Cells;
-        var cutoff = DragLegendThumb(legend, "SaturationSlider", .5);
+        var high = DragLegendThumb(legend, "MaximumSaturationSlider", .75);
+        var low = DragMinimumCutoff(legend, .25);
         Assert.Same(original, model.Cells);
-        Assert.Contains("20", Assert.IsType<string>(cutoff.Tag));
-        Assert.Same(SpectralPalette.HistogramShades[0], model.ColorFor(10).Fill);
-        Assert.Same(SpectralPalette.HistogramShades[128], model.ColorFor(15).Fill);
-        Assert.Equal(Colors.Red, model.ColorFor(20).Fill.Color);
+        Assert.Contains("15", Assert.IsType<string>(low.Tag));
+        Assert.Contains("25", Assert.IsType<string>(high.Tag));
+        Assert.Equal(Colors.Blue, model.ColorFor(10).Fill.Color);
+        Assert.Equal(Colors.Blue, model.ColorFor(15).Fill.Color);
+        Assert.NotEqual(Colors.Blue, model.ColorFor(15.001).Fill.Color);
+        Assert.Equal(Colors.Cyan, model.ColorFor(17.5).Fill.Color);
+        Assert.Equal(Colors.Lime, model.ColorFor(20).Fill.Color);
+        Assert.Equal(Colors.Yellow, model.ColorFor(22.5).Fill.Color);
+        Assert.NotEqual(Colors.Red, model.ColorFor(24.999).Fill.Color);
+        Assert.Equal(Colors.Red, model.ColorFor(25).Fill.Color);
         Assert.Equal(Colors.Red, model.ColorFor(30).Fill.Color);
         var stops = model.LegendScale.Gradient.GradientStops;
-        Assert.Equal(.5, stops[^2].Offset, 6);
-        Assert.Equal(Colors.Red, stops[^2].Color);
+        Assert.Equal((0d, Colors.Blue), (stops[0].Offset, stops[0].Color));
+        Assert.Equal((.25, Colors.Blue), (stops[1].Offset, stops[1].Color));
+        Assert.Equal((.75, Colors.Red), (stops[^2].Offset, stops[^2].Color));
         Assert.Equal((1d, Colors.Red), (stops[^1].Offset, stops[^1].Color));
-
-        // The handles can share the same horizontal position without sharing a hit area.
-        var exponent = (Slider)legend.FindName("ExponentSlider");
-        Assert.True(exponent.TranslatePoint(new Point(0, exponent.ActualHeight), legend).Y <=
-                    cutoff.TranslatePoint(new Point(), legend).Y);
-        DragColorExponent(legend, 0);
-        Assert.NotEqual(Colors.Red, model.ColorFor(19).Fill.Color);
-        Assert.Equal(Colors.Red, model.ColorFor(20).Fill.Color);
-        DragColorExponent(legend, .75);
-        Assert.Equal(.5, model.LegendScale.Saturation, 6);
-        Assert.Equal(Colors.Red, model.ColorFor(20).Fill.Color);
-        model.SelectedGeneration = 20;
-        view.UpdateLayout();
-        Assert.Contains("40", Assert.IsType<string>(cutoff.Tag));
-        Assert.Equal(Colors.Red, model.ColorFor(40).Fill.Color);
-        DragLegendThumb(legend, "SaturationSlider", 0);
-        Assert.All(model.Cells, cell => Assert.Equal(Colors.Red, model.ColorFor(cell.Value!.Value).Fill.Color));
-        Assert.All(model.LegendScale.Gradient.GradientStops, stop => Assert.Equal(Colors.Red, stop.Color));
-        cutoff.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+        high.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
             { RoutedEvent = Control.PreviewMouseDoubleClickEvent });
         view.UpdateLayout();
-        Assert.Equal(1, cutoff.Value);
-        Assert.Equal(10, model.LegendScale.Exponent, 6);
-        Assert.NotEqual(Colors.Red, model.ColorFor(40).Fill.Color);
+        Assert.Equal(.25, low.Value, 6);
+        Assert.Equal(1, high.Value);
+        model.SelectedGeneration = 20;
+        view.UpdateLayout();
+        Assert.Contains("30", Assert.IsType<string>(low.Tag));
+        Assert.Contains("50", Assert.IsType<string>(high.Tag));
     });
 
     [Fact]
-    public void Legend_slider_spans_four_decades_and_resolves_small_exponents() => Sta(() =>
+    public void Saturation_handles_allow_fine_keyboard_adjustments_and_cannot_cross() => Sta(() =>
     {
         using var model = ToroidalLatticeViewModel.FromHistory(PoolSummaryFrames.Create(Summary(0)), gridLegend: new(true));
         var view = new ToroidalLatticeView { DataContext = model, ShowDetails = false, ShowPlaybackControls = false };
@@ -841,21 +892,24 @@ public sealed partial class ToroidalLatticeTests
         view.Arrange(new Rect(0, 0, 600, 400));
         view.UpdateLayout();
         var legend = (GradientLegend)view.FindName("ColorLegend");
-        foreach (var (position, exponent) in new[] { (0d, .01), (.25, .1), (.5, 1d), (.75, 10d), (1d, 100d) })
-        {
-            DragColorExponent(legend, position);
-            Assert.Equal(exponent, model.LegendScale.Exponent, 8);
-            Assert.Same(SpectralPalette.HistogramShades[0], model.ColorFor(10).Fill);
-            Assert.Same(SpectralPalette.HistogramShades[^1], model.ColorFor(30).Fill);
-            Assert.All(model.LegendScale.Gradient.GradientStops, stop => Assert.InRange(stop.Offset, 0d, 1d));
-        }
-        var slider = DragColorExponent(legend, 0);
-        Slider.IncreaseSmall.Execute(null, slider);
-        Assert.InRange(model.LegendScale.Exponent, .0102, .0103);
+        var high = DragLegendThumb(legend, "MaximumSaturationSlider", .5);
+        var low = DragMinimumCutoff(legend, .495);
+        Assert.True(low.TranslatePoint(new Point(0, low.ActualHeight), legend).Y <=
+                    high.TranslatePoint(new Point(), legend).Y);
+        Slider.IncreaseSmall.Execute(null, low);
+        Assert.Equal(.4975, low.Value, 6);
+        Slider.IncreaseSmall.Execute(null, low);
+        Slider.DecreaseSmall.Execute(null, high);
+        view.UpdateLayout();
+        Assert.True(low.Value < high.Value);
+        Assert.Equal(low.Value, model.LegendScale.MinimumSaturation, 6);
+        Assert.Equal(high.Value, model.LegendScale.MaximumSaturation, 6);
+        Assert.Equal(Colors.Blue, model.ColorFor(10).Fill.Color);
+        Assert.Equal(Colors.Red, model.ColorFor(30).Fill.Color);
     });
 
     [Fact]
-    public void Grid_legend_drag_changes_the_rendered_color_curve_and_double_click_restores_it() => Sta(() =>
+    public void Grid_legend_drag_changes_the_rendered_colors_and_double_click_restores_it() => Sta(() =>
     {
         using var model = ToroidalLatticeViewModel.FromHistory(PoolSummaryFrames.Create(Summary(0, 20)), gridLegend: new(true));
         var view = new ToroidalLatticeView { DataContext = model, ShowDetails = false, ShowPlaybackControls = false };
@@ -866,24 +920,27 @@ public sealed partial class ToroidalLatticeTests
         var diagram = (ToroidalLatticeDiagram)view.FindName("LatticeDiagram");
         var cells = model.Cells;
         model.PlayPauseCommand.Execute(null);
-        var slider = DragColorExponent(legend, .25);
+        var slider = DragMinimumCutoff(legend, .25);
         Assert.True(model.IsPlaying);
         Assert.Same(cells, model.Cells);
-        Assert.Equal(.1, model.LegendScale.Exponent, 6);
-        Assert.Same(SpectralPalette.HistogramShades[0], model.ColorFor(10).Fill);
-        Assert.Same(SpectralPalette.HistogramShades[239], model.ColorFor(20).Fill);
-        Assert.Same(SpectralPalette.HistogramShades[^1], model.ColorFor(30).Fill);
+        Assert.Equal(.25, model.LegendScale.MinimumSaturation, 6);
+        Assert.Same(SpectralPalette.Shades[0], model.ColorFor(10).Fill);
+        Assert.Same(SpectralPalette.Shades[85], model.ColorFor(20).Fill);
+        Assert.Same(SpectralPalette.Shades[^1], model.ColorFor(30).Fill);
         Assert.Contains(HistogramShapes(VisualTreeHelper.GetDrawing(diagram)), shape =>
             shape.Brush is SolidColorBrush fill && fill.Color == model.ColorFor(20).Fill.Color);
         model.AdvanceFrame();
-        Assert.Same(SpectralPalette.HistogramShades[239], model.ColorFor(40).Fill);
+        Assert.Same(SpectralPalette.Shades[128], model.ColorFor(40).Fill);
+        Assert.Equal(0, slider.Value, 6);
+        DragMinimumCutoff(legend, .25);
+        Assert.Same(SpectralPalette.Shades[85], model.ColorFor(40).Fill);
         slider.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
             { RoutedEvent = Control.PreviewMouseDoubleClickEvent });
         view.UpdateLayout();
-        Assert.Equal(.5, slider.Value, 6);
-        Assert.Equal(1, model.LegendScale.Exponent);
-        Assert.Same(SpectralPalette.HistogramGradient, model.LegendScale.Gradient);
-        Assert.Same(SpectralPalette.HistogramShades[128], model.ColorFor(40).Fill);
+        Assert.Equal(0, slider.Value, 6);
+        Assert.Equal(0, model.LegendScale.MinimumSaturation);
+        Assert.Same(SpectralPalette.Gradient, model.LegendScale.Gradient);
+        Assert.Same(SpectralPalette.Shades[128], model.ColorFor(40).Fill);
     });
 
     [Fact]
@@ -902,21 +959,21 @@ public sealed partial class ToroidalLatticeTests
         Layout();
         Assert.Equal(("10", "30"), (legend.MinimumLabel, legend.MaximumLabel));
         AssertLegendTicks(legend, Enumerable.Range(1, 9).Select(i => ((10 + 2 * i).ToString(), i / 10d)).ToArray());
-        Assert.Same(SpectralPalette.HistogramShades[^1], model.ColorFor(30).Fill);
+        Assert.Same(SpectralPalette.Shades[^1], model.ColorFor(30).Fill);
         model.PlayPauseCommand.Execute(null);
         model.AdvanceFrame();
         Layout();
         Assert.Equal(20, model.SelectedGeneration);
         Assert.Equal(("30", "50"), (legend.MinimumLabel, legend.MaximumLabel));
         AssertLegendTicks(legend, Enumerable.Range(1, 9).Select(i => ((30 + 2 * i).ToString(), i / 10d)).ToArray());
-        Assert.Same(SpectralPalette.HistogramShades[0], model.ColorFor(30).Fill);
-        Assert.Same(SpectralPalette.HistogramShades[128], model.ColorFor(40).Fill);
+        Assert.Same(SpectralPalette.Shades[0], model.ColorFor(30).Fill);
+        Assert.Same(SpectralPalette.Shades[128], model.ColorFor(40).Fill);
         foreach (var row in summary.Rows.Where(row => row.Generation == 20)) row.MinimumCeLength = 17;
         model.UpdateSummary(summary);
         Layout();
         Assert.Equal(("17", "17"), (legend.MinimumLabel, legend.MaximumLabel));
         AssertLegendTicks(legend);
-        Assert.Same(SpectralPalette.HistogramShades[0], model.ColorFor(17).Fill);
+        Assert.Same(SpectralPalette.Shades[0], model.ColorFor(17).Fill);
         foreach (var row in summary.Rows.Where(row => row.Generation == 20)) { row.SuccessfulCount = 0; row.SuccessFraction = 0; }
         model.UpdateSummary(summary);
         Layout();

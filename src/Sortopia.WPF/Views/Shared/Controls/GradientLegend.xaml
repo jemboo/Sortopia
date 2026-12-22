@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:Sortopia.WPF.Views.Shared.Controls"
+             xmlns:vm="clr-namespace:Sortopia.WPF.ViewModels.Shared.Controls"
              Foreground="{DynamicResource Workspace.TextSecondary}" FontSize="11">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolVisibility" />
@@ -10,8 +11,8 @@
             <Setter Property="Visibility" Value="{Binding IsAdjustable, Converter={StaticResource BoolVisibility}}" />
             <Setter Property="Minimum" Value="0" />
             <Setter Property="Maximum" Value="1" />
-            <Setter Property="TickFrequency" Value="0.0025" />
-            <Setter Property="SmallChange" Value="0.0025" />
+            <Setter Property="TickFrequency" Value="{x:Static vm:LegendColorScale.SliderStep}" />
+            <Setter Property="SmallChange" Value="{x:Static vm:LegendColorScale.SliderStep}" />
             <Setter Property="LargeChange" Value="0.025" />
             <Setter Property="IsSnapToTickEnabled" Value="True" />
             <Setter Property="IsMoveToPointEnabled" Value="True" />
@@ -76,32 +77,32 @@
         </Grid.ColumnDefinitions>
         <TextBlock Text="{Binding MinimumLabel, ElementName=Root}" VerticalAlignment="Center" />
         <Grid Grid.Column="1" Margin="10,0" DataContext="{Binding LegendScale}">
-            <!-- Separate hit areas keep both handles usable even at the same position. -->
+            <!-- Separate hit areas keep both handles usable even for a narrow range. -->
             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
             <Border x:Name="ColorBar" Grid.RowSpan="2" Height="10" Background="{Binding Gradient}" />
-            <Slider x:Name="ExponentSlider" Style="{StaticResource LegendSlider}" VerticalAlignment="Top" Foreground="White"
-                    Value="{Binding SliderPosition, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Tag="{Binding ExponentLabel}"
+            <Slider x:Name="MinimumSaturationSlider" Style="{StaticResource LegendSlider}" VerticalAlignment="Top" Foreground="#80C4FF"
+                    Value="{Binding MinimumSaturation, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Tag="{Binding MinimumSaturationLabel}"
                     PreviewMouseDoubleClick="ResetThumb"
-                    AutomationProperties.Name="{Binding Path=(AutomationProperties.Name), ElementName=Root, StringFormat={}{0} exponent}"
-                    AutomationProperties.HelpText="Adjust the exponent from 0.01 to 100. Double-click to reset to 1.">
+                    AutomationProperties.Name="{Binding Path=(AutomationProperties.Name), ElementName=Root, StringFormat={}{0} minimum saturation}"
+                    AutomationProperties.HelpText="Values at or below the cutoff are blue. Double-click to reset to the minimum.">
                 <Slider.ToolTip>
                     <ToolTip>
                         <StackPanel>
-                            <TextBlock Text="{Binding ExponentLabel}" FontWeight="SemiBold" />
-                            <TextBlock Text="Drag from 0.01 to 100. Double-click to reset to 1." />
+                            <TextBlock Text="{Binding MinimumSaturationLabel}" FontWeight="SemiBold" />
+                            <TextBlock Text="Values at or below this cutoff are blue. Double-click to reset." />
                         </StackPanel>
                     </ToolTip>
                 </Slider.ToolTip>
             </Slider>
-            <Slider x:Name="SaturationSlider" Grid.Row="1" Style="{StaticResource LegendSlider}" VerticalAlignment="Bottom" Foreground="#FF766B"
-                    Value="{Binding Saturation, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Tag="{Binding SaturationLabel}"
+            <Slider x:Name="MaximumSaturationSlider" Grid.Row="1" Style="{StaticResource LegendSlider}" VerticalAlignment="Bottom" Foreground="#FF766B"
+                    Value="{Binding MaximumSaturation, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Tag="{Binding MaximumSaturationLabel}"
                     PreviewMouseDoubleClick="ResetThumb"
-                    AutomationProperties.Name="{Binding Path=(AutomationProperties.Name), ElementName=Root, StringFormat={}{0} saturation}"
+                    AutomationProperties.Name="{Binding Path=(AutomationProperties.Name), ElementName=Root, StringFormat={}{0} maximum saturation}"
                     AutomationProperties.HelpText="Values at or above the cutoff are red. Double-click to reset to the maximum.">
                 <Slider.ToolTip>
                     <ToolTip>
                         <StackPanel>
-                            <TextBlock Text="{Binding SaturationLabel}" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding MaximumSaturationLabel}" FontWeight="SemiBold" />
                             <TextBlock Text="Values at or above this cutoff are red. Double-click to reset." />
                         </StackPanel>
                     </ToolTip>

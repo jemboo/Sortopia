@@ -12,12 +12,16 @@ internal sealed record PoolHistogramFrame(EvolutionVisits Visits, int PoolCount,
 internal interface IPoolFrameNavigation
 {
     bool IsSeeking { get; }
+    bool CanAdvance { get; }
     bool RequestFrame(int index);
+    void PlaybackFrameReady();
 }
 
 internal sealed class PoolMetricRange
 {
     private readonly ImmutableSortedDictionary<double, long> counts;
+    internal ImmutableSortedDictionary<double, long> Counts => counts;
+    internal long SampleCount { get; }
     internal KeyValuePair<double, long>[] ToCounts() => counts.ToArray();
     internal static PoolMetricRange FromCounts(KeyValuePair<double, long>[] values) => new(values.ToImmutableSortedDictionary());
     private PoolMetricRange(ImmutableSortedDictionary<double, long> counts)
@@ -26,7 +30,8 @@ internal sealed class PoolMetricRange
         HasValues = counts.Count > 0;
         if (!HasValues) return;
         Minimum = counts.First().Key; Maximum = counts.Last().Key;
-        var rank = (counts.Values.Sum() + 1) / 2;
+        SampleCount = counts.Values.Sum();
+        var rank = (SampleCount + 1) / 2;
         long cumulative = 0;
         foreach (var (value, count) in counts)
         {

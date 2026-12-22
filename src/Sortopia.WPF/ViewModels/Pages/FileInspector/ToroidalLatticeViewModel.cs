@@ -130,7 +130,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         get => playbackSpeed;
         set { if (!disposed && PlaybackSpeeds.Contains(value) && SetProperty(ref playbackSpeed, value) && timer is not null) timer.Interval = PlaybackInterval; }
     }
-    private TimeSpan PlaybackInterval => TimeSpan.FromMilliseconds(750 / PlaybackSpeed);
+    internal TimeSpan PlaybackInterval => TimeSpan.FromMilliseconds(750 / PlaybackSpeed);
 
     private void SetSummary(PoolSummaryFrames value, int? selectedGeneration = null)
     {
@@ -174,6 +174,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         {
             legendFormat = SelectedMetric.LegendFormat ?? (range.WholeNumbers ? "0" : "F2");
             LegendScale.SetRange(Minimum, Maximum, integers: legendFormat == "0");
+            LegendScale.AdjustForGeneration(SelectedGeneration, range);
         }
         else if (UsesIntegerCycle)
         {
@@ -229,7 +230,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public LatticeColor ColorFor(double value)
     {
         if (UsesGradient) return LatticePalette.GradientColor(
-            Maximum == Minimum ? 0 : Normalize(value), LegendScale.Exponent, LegendScale.Saturation);
+            Maximum == Minimum ? 0 : Normalize(value), LegendScale.MinimumSaturation, LegendScale.MaximumSaturation);
         if (UsesIntegerCycle) return LatticePalette.Colors[LatticePalette.IntegerIndex(value)];
         if (Minimum == legendMaximum) return LatticePalette.Colors[LatticePalette.Count / 2];
         if (UsesFractionalCycle && (value < Minimum || value >= legendMaximum))
@@ -285,6 +286,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         selectedFrameIndex = index;
         if (ScalePerGeneration || UsesIntegerCycle) UpdateScale();
         RebuildCells(); NotifyFrame();
+        if (IsPlaying) Navigation?.PlaybackFrameReady();
     }
     internal void SelectPool(Guid? id)
     {
@@ -306,11 +308,12 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         if (timer is null) { timer = new DispatcherTimer(DispatcherPriority.Background); timer.Tick += OnTick; }
         timer.Interval = PlaybackInterval;
         isPlaying = true; NotifyFrame(); timer.Start();
+        Navigation?.PlaybackFrameReady();
     }
     private void OnTick(object? sender, EventArgs args) => AdvanceFrame();
     internal void AdvanceFrame()
     {
-        if (!IsPlaying || disposed || Navigation?.IsSeeking == true) return;
+        if (!IsPlaying || disposed || Navigation?.CanAdvance == false) return;
         if (SelectedFrameIndex < LastFrameIndex) SetFrame(SelectedFrameIndex + 1);
         if (SelectedFrameIndex == LastFrameIndex) Pause();
     }

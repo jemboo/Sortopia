@@ -25,6 +25,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     private Point? selectedPosition;
     private bool isPlaying, disposed, updatingSummary;
     private DispatcherTimer? timer;
+    internal static TimeSpan PlaybackInterval => TimeSpan.FromMilliseconds(400);
 
     public SorterBinMovieViewModel(sorterPoolSummarySet summary) : this(PoolSummaryFrames.Create(summary)) { }
     internal static SorterBinMovieViewModel FromHistory(PoolSummaryFrames summary, LegendColorScale? gridLegend = null) => new(summary, gridLegend);
@@ -215,11 +216,16 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         selectedFrameIndex = index;
         current = history.Frames[index].Select(frameSelection.Pool, frameSelection.Successful);
         NotifyFrame(clearBin: !KeepBinOnGenerationChange);
+        if (IsPlaying) Navigation?.PlaybackFrameReady();
     }
     private void NotifyFrame(bool clearBin = true)
     {
         if (clearBin) selectedPosition = null;
-        if (ScalePerGeneration) LegendScale.SetRange(FrequencyMinimum, FrequencyMaximum, integers: true, log: true);
+        if (ScalePerGeneration)
+        {
+            LegendScale.SetRange(FrequencyMinimum, FrequencyMaximum, integers: true, log: true);
+            LegendScale.AdjustForGeneration(SelectedGeneration, Visits);
+        }
         foreach (var name in new[] { nameof(SelectedFrameIndex), nameof(SelectedGeneration), nameof(AllBounds), nameof(Visits),
             nameof(FrequencyMinimum), nameof(FrequencyMaximum), nameof(FrequencyMinimumLabel), nameof(FrequencyMaximumLabel),
             nameof(Status), nameof(EmptyMessage), nameof(SelectedPosition), nameof(SelectionText) })
@@ -237,17 +243,18 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         if (SelectedFrameIndex == LastFrameIndex) SetFrame(0);
         if (timer is null)
         {
-            timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(400) };
+            timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = PlaybackInterval };
             timer.Tick += OnTick;
         }
         isPlaying = true;
         OnPropertyChanged(nameof(IsPlaying)); OnPropertyChanged(nameof(PlayPauseLabel));
         timer.Start();
+        Navigation?.PlaybackFrameReady();
     }
     private void OnTick(object? sender, EventArgs e) => AdvanceFrame();
     internal void AdvanceFrame()
     {
-        if (!IsPlaying || disposed || Navigation?.IsSeeking == true) return;
+        if (!IsPlaying || disposed || Navigation?.CanAdvance == false) return;
         if (SelectedFrameIndex < LastFrameIndex) SetFrame(SelectedFrameIndex + 1);
         if (SelectedFrameIndex == LastFrameIndex) Pause();
     }

@@ -2365,8 +2365,24 @@ public sealed class RandomNetworkTests
             Assert.Null(page.FindName("ExecuteRunButton")); Assert.Null(page.FindName("RunParameterExecutionPanel"));
             var button = (Button)page.FindName("GenerateRunParametersButton");
             var navigate = (Button)page.FindName("ExecutePageButton");
+            Assert.Equal("Execution", navigate.Content);
+            Assert.Same(page.FindName("WorkspaceNodeToolbar"), navigate.Parent);
+            Assert.Null(page.FindName("CutEntityButton"));
+            Assert.Null(page.FindName("RemoveRunParameterFilesButton"));
+            Assert.Equal(new[] { "Generate files", "Refresh" },
+                Assert.IsType<WrapPanel>(button.Parent).Children.OfType<Button>().Select(item => item.Content.ToString()));
             Assert.False(button.IsEnabled); Assert.False(navigate.IsEnabled);
             CompleteRun(vm.SaveWorkspaceAsync); WorkspaceRunExecutionTests.SelectRun(vm);
+            var savedRun = vm.Selected!;
+            vm.Selected = savedRun.Parent; Layout();
+            Assert.False(navigate.IsEnabled);
+            vm.Selected = savedRun; vm.SelectConfigurationItem("name"); Layout();
+            Assert.False(vm.ShowExecutionEditor);
+            Assert.True(navigate.IsEnabled);
+            navigate.Command.Execute(null);
+            Assert.Equal(vm.RunParametersFolder, openedFolder); Assert.Equal(savedRun.Id, openedRun);
+            openedFolder = null; openedRun = null;
+            vm.SelectConfigurationItem("execution");
             CompleteRun(() => WorkspaceRunExecutionTests.ExecuteSourceAsync(vm)); Layout();
             Assert.True(button.IsEnabled); Assert.True(navigate.IsEnabled);
             Assert.Same(vm.GenerateRunParametersCommand, button.Command); Assert.Same(vm.ExecutePageCommand, navigate.Command);
@@ -3395,7 +3411,11 @@ public sealed class RandomNetworkTests
             var newParent = vm.Selected;
             vm.Selected = vm.Roots.Single().Children.Single(node => node.Name == "Sorting");
             LayoutWorkspace();
-            var cut = (Button)page.FindName("CutEntityButton");
+            var workspaceTree = (TreeView)page.FindName("WorkspaceTree");
+            workspaceTree.ContextMenu.PlacementTarget = workspaceTree;
+            var cut = Assert.Single(workspaceTree.ContextMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "Cut"));
+            Assert.Same(vm.CutCommand, cut.Command);
+            Assert.False(((Button)page.FindName("ExecutePageButton")).IsEnabled);
             var copy = (Button)page.FindName("CopyEntityButton");
             Assert.True(copy.IsEnabled);
             Assert.Same(vm.CopyCommand, copy.Command);
@@ -3407,10 +3427,8 @@ public sealed class RandomNetworkTests
             vm.Selected = newParent;
             LayoutWorkspace();
             Assert.True(paste.IsEnabled);
-            var workspaceTree = (TreeView)page.FindName("WorkspaceTree");
             Assert.Contains(workspaceTree.InputBindings.OfType<KeyBinding>(), binding => binding.Key == Key.X && binding.Modifiers == ModifierKeys.Control && binding.Command == vm.CutCommand);
             Assert.Contains(workspaceTree.InputBindings.OfType<KeyBinding>(), binding => binding.Key == Key.C && binding.Modifiers == ModifierKeys.Control && binding.Command == vm.CopyCommand);
-            workspaceTree.ContextMenu.PlacementTarget = workspaceTree;
             Assert.Contains(workspaceTree.ContextMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "Copy") && item.Command == vm.CopyCommand);
             Assert.Contains(workspaceTree.InputBindings.OfType<KeyBinding>(), binding => binding.Key == Key.V && binding.Modifiers == ModifierKeys.Control && binding.Command == vm.PasteCommand);
             Assert.Empty(newName.InputBindings);
