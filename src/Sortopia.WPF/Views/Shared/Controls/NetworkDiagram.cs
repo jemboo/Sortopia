@@ -247,9 +247,10 @@ public sealed class NetworkDiagram : FrameworkElement
             Text(dc, channel.ToString(CultureInfo.InvariantCulture), 10, y - 8, MutedBrush, 11);
         }
 
-        foreach (var ce in geometry.Comparators)
+        for (var step = 0; step < geometry.Comparators.Count; step++)
         {
-            var pen = ce.Index >= from && ce.Index < to ? ActivePen : trace is not null && ce.Index < from ? trace.SwapCounts[ce.Index] > 0 ? UsedPen : IdlePen : FuturePen;
+            var ce = geometry.Comparators[step];
+            var pen = step >= from && step < to ? ActivePen : trace is not null && step < from ? trace.SwapCounts[ce.Index] > 0 ? UsedPen : IdlePen : FuturePen;
             if (trace is not null && ComparatorStates is { } states && states.Count == trace.Comparators.Count)
                 pen = states[ce.Index] switch
                 {

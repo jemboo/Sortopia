@@ -12,7 +12,7 @@ public abstract class CeAnimationScheme
 
     internal double PlayheadX(NetworkLayout geometry, NetworkTrace trace, int from, int to, double fraction)
     {
-        if (from == to || trace.SwapCounts[from] == 0)
+        if (from == to || trace.SwapCounts[geometry.Comparators[from].Index] == 0)
             return Interpolate(geometry.FrameX[from], geometry.FrameX[to], Ease(fraction));
 
         var ceX = geometry.Comparators[from].X;

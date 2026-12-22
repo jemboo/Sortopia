@@ -170,6 +170,10 @@ public sealed class SorterBinMovieTests : IDisposable
         Assert.DoesNotContain("not recorded", movie.Status);
         using var unavailable = new SorterBinMovieViewModel(new(TestsId, [summary.Rows[0]], null));
         Assert.False(unavailable.PlayPauseCommand.CanExecute(null));
+        using var grid = SorterBinMovieViewModel.FromHistory(PoolSummaryFrames.Create(summary, Token), gridLegend: new(true));
+        Assert.Equal(Rect.Empty, grid.AllBounds);
+        grid.SelectedPool = grid.PoolOptions.Single(pool => pool.Index == 1);
+        Assert.Equal(new Rect(8, 45, 0, 0), grid.AllBounds);
     }
 
     [Fact]

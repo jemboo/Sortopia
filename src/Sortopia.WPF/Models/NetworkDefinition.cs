@@ -1,5 +1,8 @@
 using Sortopia.Sorting.Networks;
 namespace Sortopia.WPF.Models;
+
+internal readonly record struct DisplayCe(int Index, int Lane);
+
 /// <summary>Shared immutable network geometry for catalog and generated networks.</summary>
 public class NetworkDefinition
 {
@@ -45,4 +48,82 @@ public class NetworkDefinition
     public sorter ToSorter() => network;
     internal stageSequence Sequence { get; }
     internal ce[] Comparators => network.Ces;
+
+    // Comparisons within a stage are independent. Keep original CE indices for
+    // usage and hit testing while packing the displayed lanes from left to right.
+    internal DisplayCe[] DisplayOrder(int stageCount)
+    {
+        var order = new DisplayCe[StageLengths.Take(stageCount).Sum()];
+        var pending = new Dictionary<ce, int>();
+        var occupied = new List<ce>();
+        var crossingPairs = new List<(int First, int Second)>();
+        bool Fits(ce candidate)
+        {
+            foreach (var other in occupied)
+                if (candidate.LowChannel <= other.HighChannel && other.LowChannel <= candidate.HighChannel)
+                    return false;
+            return true;
+        }
+
+        var next = 0;
+        void Place(int index, int lane)
+        {
+            var current = network.Ce(index);
+            pending.Remove(current);
+            occupied.Add(current);
+            order[next++] = new(index, lane);
+        }
+
+        for (int stage = 0; stage < stageCount; stage++)
+        {
+            var start = next;
+            var end = start + StageLengths[stage];
+            pending.Clear();
+            for (int i = start; i < end; i++) pending.Add(network.Ce(i), i);
+
+            // Reserve each distinct crossing pair independently of the other CEs.
+            crossingPairs.Clear();
+            for (var i = start; i < end; i++)
+            {
+                var current = network.Ce(i);
+                var mirror = Ce.reflect(Width, current);
+                if (current.HighChannel < mirror.LowChannel ||
+                    !pending.TryGetValue(mirror, out var partner) || i >= partner) continue;
+                crossingPairs.Add((i, partner));
+                pending.Remove(current);
+                pending.Remove(mirror);
+            }
+
+            var lane = 0;
+            for (; pending.Count > 0; lane++)
+            {
+                occupied.Clear();
+                // Try each disjoint pair once, from its lower-numbered half.
+                for (int i = start; i < end; i++)
+                {
+                    var current = network.Ce(i);
+                    if (current.HighChannel >= Width / 2 || !pending.ContainsKey(current)) continue;
+                    var mirror = Ce.reflect(Width, current);
+                    if (!pending.TryGetValue(mirror, out var partner) || !Fits(current) || !Fits(mirror)) continue;
+                    Place(i, lane);
+                    Place(partner, lane);
+                }
+
+                // A blocked CE need not close the lane. Later spans can still fit.
+                for (int i = start; i < end; i++)
+                {
+                    var current = network.Ce(i);
+                    if (pending.ContainsKey(current) && Fits(current)) Place(i, lane);
+                }
+            }
+
+            // These lanes are exclusive even when another span would fit.
+            foreach (var (first, second) in crossingPairs)
+            {
+                order[next++] = new(first, lane++);
+                order[next++] = new(second, lane++);
+            }
+        }
+        return order;
+    }
 }

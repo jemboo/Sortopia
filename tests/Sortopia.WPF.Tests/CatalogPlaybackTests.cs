@@ -101,8 +101,10 @@ public sealed class CatalogPlaybackTests
         Assert.True(vm.IsPlaying);
         Assert.All(vm.ComparatorStates, state => Assert.Equal(ComparatorState.Unseen, state));
         vm.Advance(TimeSpan.FromSeconds(0.65));
-        Assert.All(vm.ComparatorStates.Take(2), state => Assert.Equal(ComparatorState.Unseen, state));
-        Assert.NotEqual(ComparatorState.Unseen, vm.ComparatorStates[2]);
+        // After reset only the next CE in lane order should have been observed.
+        var observed = Assert.Single(Enumerable.Range(0, vm.ComparatorStates.Count),
+            index => vm.ComparatorStates[index] != ComparatorState.Unseen);
+        Assert.Equal(trace.DisplayOrder[2].Index, observed);
         vm.NewInputCommand.Execute(null);
         vm.PlayPauseCommand.Execute(null);
         vm.Advance(TimeSpan.FromSeconds(0.65));

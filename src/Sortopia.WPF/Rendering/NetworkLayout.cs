@@ -15,7 +15,8 @@ public sealed class NetworkLayout
     public static double ChannelY(double channel) => TopMargin + channel * ChannelSpacing;
 
     public NetworkLayout(NetworkTrace trace, CeAnimationScheme? animationScheme = null)
-        : this(trace.Network, trace.DisplayStageCount, animationScheme: animationScheme ?? CeSliderScheme.Instance) { }
+        : this(trace.Network, trace.DisplayStageCount, animationScheme: animationScheme ?? CeSliderScheme.Instance,
+            displayOrder: trace.DisplayOrder) { }
     public NetworkLayout(NetworkDefinition network) : this(network, NetworkTrace.PreviewStages(network)) { }
 
     public NetworkLayout(NetworkDefinition network, NetworkCheckResult? usage, int mode) : this(Filter(network, usage, mode)) { }
@@ -23,34 +24,30 @@ public sealed class NetworkLayout
     private NetworkLayout((NetworkDefinition Network, IReadOnlyList<int>? Indices) display)
         : this(display.Network, NetworkTrace.PreviewStages(display.Network), display.Indices) { }
 
-    private NetworkLayout(NetworkDefinition network, int stageCount, IReadOnlyList<int>? originalIndices = null, CeAnimationScheme? animationScheme = null)
+    private NetworkLayout(NetworkDefinition network, int stageCount, IReadOnlyList<int>? originalIndices = null,
+        CeAnimationScheme? animationScheme = null, IReadOnlyList<DisplayCe>? displayOrder = null)
     {
         TotalStages = network.StageCount;
         TotalComparators = network.ComparatorCount;
         var source = network.ToSorter();
         var bands = new List<StageBand>();
         var comparators = new List<ComparatorPosition>();
-        var frameX = new double[network.StageLengths.Take(stageCount).Sum() + 1];
+        displayOrder ??= network.DisplayOrder(stageCount);
+        var frameX = new double[displayOrder.Count + 1];
         frameX[0] = LeftMargin - 18;
         double left = LeftMargin;
         var offset = 0;
         for (var stage = 0; stage < stageCount; stage++)
         {
             int column = 0;
-            var occupied = new List<ComparatorEndpoints>();
             var end = offset + network.StageLengths[stage];
             for (var index = offset; index < end; index++)
             {
-                var comparator = source.Ce(index);
-                var ce = new ComparatorEndpoints(comparator.LowChannel, comparator.HighChannel);
-                if (occupied.Any(other => ce.Low <= other.High && other.Low <= ce.High))
-                {
-                    column++;
-                    occupied.Clear();
-                }
-                occupied.Add(ce);
+                var slot = displayOrder[index];
+                var ce = source.Ce(slot.Index);
+                column = slot.Lane;
                 var x = left + 16 + column * 12;
-                comparators.Add(new ComparatorPosition(originalIndices?[index] ?? index, stage, x, ce.Low, ce.High));
+                comparators.Add(new ComparatorPosition(originalIndices?[slot.Index] ?? slot.Index, stage, x, ce.LowChannel, ce.HighChannel));
                 // Stay at a shared CE column until all its comparisons finish; never overshoot the next CE.
                 frameX[index] = Math.Min(frameX[index], x);
                 frameX[index + 1] = x + 6;

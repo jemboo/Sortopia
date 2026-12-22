@@ -281,13 +281,15 @@ public sealed partial class ToroidalLatticeTests
                     (value.ToString(), (value - 42) / 11d)).ToArray());
                 AssertLegendTicks(histogramLegend, ("9", Math.Log(9d / 8) / Math.Log(1.5)),
                     ("10", Math.Log(10d / 8) / Math.Log(1.5)), ("11", Math.Log(11d / 8) / Math.Log(1.5)));
-                if (Environment.GetEnvironmentVariable("SORTOPIA_GRID_SCREENSHOT") is { Length: > 0 } output)
+                void CapturePreview(string variable)
                 {
+                    if (Environment.GetEnvironmentVariable(variable) is not { Length: > 0 } output) return;
                     var bitmap = new RenderTargetBitmap(1100, 780, 96, 96, PixelFormats.Pbgra32);
                     bitmap.Render(page);
                     var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
                     using var file = File.Create(output); encoder.Save(file);
                 }
+                CapturePreview("SORTOPIA_GRID_SCREENSHOT");
                 mapModel.SelectedMetric = mapModel.Metrics[2];
                 page.UpdateLayout();
                 Assert.Equal(("8", "15"), (gridLegend.MinimumLabel, gridLegend.MaximumLabel));
@@ -303,7 +305,9 @@ public sealed partial class ToroidalLatticeTests
                 page.UpdateLayout();
                 Assert.Equal(("4", "4"), (histogramLegend.MinimumLabel, histogramLegend.MaximumLabel));
                 AssertLegendTicks(histogramLegend);
-                Assert.Equal(new Rect(9, 47, 0, 0), plot.AllBufferBounds);
+                Assert.Equal(new Rect(8, 42, 7, 11), plot.AllBufferBounds);
+                Assert.Equal(new Rect(9, 47, 0, 0), plot.Visits.Bounds);
+                CapturePreview("SORTOPIA_GRID_POOL_SCREENSHOT");
                 Assert.Equal(new int?[] { null, 17 }, poolSelector.Items.Cast<HistogramPoolOption>().Select(pool => pool.Index));
                 Assert.Equal(4, movie.Visits.Counts.Values.Sum());
                 ((ComboBox)page.FindName("SharedGenerationSelector")).SelectedItem = 4;
@@ -335,7 +339,8 @@ public sealed partial class ToroidalLatticeTests
                 Assert.Equal("CE 47  ·  Stages 12  ·  Bin count 4  ·  Highlighted pools 1", readout.Text);
                 mapModel.PreviousCommand.Execute(null);
                 Assert.Equal(0, movie.SelectedGeneration);
-                Assert.Equal(new Rect(8, 43, 0, 0), plot.AllBufferBounds);
+                Assert.Equal(new Rect(8, 42, 7, 11), plot.AllBufferBounds);
+                Assert.Equal(new Rect(8, 43, 0, 0), plot.Visits.Bounds);
                 Assert.Equal(trackedBin, plot.SelectedPosition);
                 Assert.Null(mapModel.HighlightedPoolIds);
                 Assert.Equal("CE 47  ·  Stages 12  ·  Bin count 0  ·  Highlighted pools 0", readout.Text);

@@ -70,9 +70,12 @@ public sealed class NetworksPageViewModel : NetworkPlaybackViewModel
         if (frame > observedFrame)
         {
             var next = ComparatorStates.ToArray();
-            for (var index = observedFrame; index < frame; index++)
+            for (var step = observedFrame; step < frame; step++)
+            {
+                var index = Trace.DisplayOrder[step].Index;
                 next[index] = Trace.SwapCounts[index] > 0 ? ComparatorState.Swapped
                     : next[index] == ComparatorState.Swapped ? ComparatorState.Swapped : ComparatorState.Compared;
+            }
             ComparatorStates = Array.AsReadOnly(next);
         }
         observedFrame = frame;

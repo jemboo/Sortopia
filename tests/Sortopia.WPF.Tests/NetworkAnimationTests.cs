@@ -1,5 +1,7 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Sortopia.Sorting.Networks;
 using Sortopia.WPF.Models;
 using Sortopia.WPF.Rendering;
@@ -12,6 +14,232 @@ namespace Sortopia.WPF.Tests;
 
 public sealed class NetworkAnimationTests
 {
+    private static stage PairedStage() => stage.create(
+        [ce.create(0, 2), ce.create(1, 3), ce.create(4, 6), ce.create(5, 7)], 8);
+
+    [Fact]
+    public void Blocked_CEs_leave_the_lane_open_for_later_spans()
+    {
+        var chain = stage.create([ce.create(0, 2), ce.create(1, 4), ce.create(3, 6), ce.create(5, 7)], 12);
+        var network = new NetworkDefinition("Overlapping chain", stageSequence.create([chain], 12));
+        var layout = new NetworkLayout(network);
+        Assert.Equal(new[] { 0, 2, 1, 3 }, layout.Comparators.Select(c => c.Index));
+        Assert.Equal(2, layout.Comparators.Select(c => c.X).Distinct().Count());
+        Assert.Equal(layout.Comparators[0].X, layout.Comparators[1].X);
+        Assert.Equal(layout.Comparators[2].X, layout.Comparators[3].X);
+
+        var trace = NetworkTrace.Create(network, Enumerable.Range(0, 12).Reverse().ToArray());
+        Assert.Equal(layout.Comparators, new NetworkLayout(trace).Comparators);
+        Assert.Equal(3, trace.TokenChannels[2][6]);
+        Assert.Equal(1, trace.TokenChannels[2][1]);
+    }
+
+    [Fact]
+    public void Fitting_reflection_pairs_take_precedence_over_a_conflicting_single_CE()
+    {
+        // (2,5) would prevent (3,4) from sharing the first lane with its mirror (10,11).
+        var mixed = stage.create([ce.create(0, 1), ce.create(2, 5), ce.create(3, 4),
+            ce.create(6, 8), ce.create(10, 11), ce.create(13, 14)], 15);
+        var network = new NetworkDefinition("Pair priority", stageSequence.create([mixed], 15));
+        var layout = new NetworkLayout(network);
+        Assert.Equal(new[] { 0, 5, 2, 4, 3, 1 }, layout.Comparators.Select(c => c.Index));
+        var firstLane = layout.Comparators[0].X;
+        Assert.All(layout.Comparators.Take(5), c => Assert.Equal(firstLane, c.X));
+        Assert.True(layout.Comparators[^1].X > firstLane);
+    }
+
+    [Fact]
+    public void Crossing_mirrors_get_exclusive_consecutive_lanes_in_symmetric_stages()
+    {
+        var mixed = stage.create([ce.create(0, 1), ce.create(2, 6), ce.create(3, 7),
+            ce.create(4, 8), ce.create(5, 9), ce.create(10, 11)], 12);
+        var network = new NetworkDefinition("Crossing pairs", stageSequence.create([mixed], 12));
+        var layout = new NetworkLayout(network);
+        var lanes = layout.Comparators.GroupBy(c => c.X).ToArray();
+        Assert.Equal(5, lanes.Length);
+        Assert.Equal(new[] { 0, 5 }, lanes[0].Select(c => c.Index));
+        Assert.Equal(new[] { 1, 4, 2, 3 }, lanes.Skip(1).Select(lane => Assert.Single(lane).Index));
+        var trace = NetworkTrace.Create(network, Enumerable.Range(0, 12).Reverse().ToArray());
+        Assert.Equal(layout.Comparators, new NetworkLayout(trace).Comparators);
+        Assert.Equal(5, trace.TokenChannels[4][9]);
+        Assert.Equal(7, trace.TokenChannels[4][7]);
+
+        // Removing an unrelated CE leaves both crossing pairs intact.
+        var usage = new NetworkCheckResult(1, true, null, 0, [0, 1, 1, 1, 1, 1]);
+        var filtered = new NetworkLayout(network, usage, 2);
+        Assert.Equal(new[] { 5, 1, 4, 2, 3 }, filtered.Comparators.GroupBy(c => c.X).Select(lane => Assert.Single(lane).Index));
+    }
+
+    [Fact]
+    public void Unpaired_CEs_do_not_share_either_lane_of_a_crossing_pair()
+    {
+        var mixed = stage.create([ce.create(0, 2), ce.create(3, 4), ce.create(5, 10),
+            ce.create(9, 14), ce.create(15, 16), ce.create(17, 18)], 20);
+        Assert.False(Stage.isReflectionSymmetric(mixed));
+        var network = new NetworkDefinition("Mixed pairs", stageSequence.create([mixed], 20));
+        var layout = new NetworkLayout(network);
+        var lanes = layout.Comparators.GroupBy(c => c.X).ToArray();
+        Assert.Equal(3, lanes.Length);
+        Assert.Equal(new[] { 1, 4, 0, 5 }, lanes[0].Select(c => c.Index));
+        Assert.Equal(2, Assert.Single(lanes[1]).Index);
+        Assert.Equal(3, Assert.Single(lanes[2]).Index);
+        var trace = NetworkTrace.Create(network, Enumerable.Range(0, 20).Reverse().ToArray());
+        Assert.Equal(layout.Comparators, new NetworkLayout(trace).Comparators);
+
+        // Without its mirror, (5,10) fits with all the remaining CEs.
+        var usage = new NetworkCheckResult(1, true, null, 0, [1, 1, 1, 0, 1, 1]);
+        var filtered = new NetworkLayout(network, usage, 2);
+        Assert.Single(filtered.Comparators.Select(c => c.X).Distinct());
+        Assert.Equal(new[] { 1, 4, 0, 2, 5 }, filtered.Comparators.Select(c => c.Index));
+    }
+
+    [Fact]
+    public void Self_reflecting_CEs_remain_single_and_can_share_an_ordinary_lane()
+    {
+        var mixed = stage.create([ce.create(0, 1), ce.create(2, 7), ce.create(3, 9),
+            ce.create(4, 8), ce.create(5, 10), ce.create(11, 12)], 13);
+        var network = new NetworkDefinition("Odd width", stageSequence.create([mixed], 13));
+        var lanes = new NetworkLayout(network).Comparators.GroupBy(c => c.X).ToArray();
+        Assert.Equal(4, lanes.Length);
+        Assert.Equal(new[] { 0, 5, 2 }, lanes[0].Select(c => c.Index));
+        Assert.Equal(3, Assert.Single(lanes[1]).Index);
+        Assert.Equal(1, Assert.Single(lanes[2]).Index);
+        Assert.Equal(4, Assert.Single(lanes[3]).Index);
+    }
+
+    [Fact]
+    public void Catalog_stages_fill_ordinary_lanes_and_isolate_all_crossing_pairs()
+    {
+        foreach (var network in CatalogNetwork.LoadAll())
+        {
+            var layout = new NetworkLayout(network);
+            foreach (var stage in layout.Comparators.GroupBy(c => c.StageIndex))
+            {
+                var lanes = stage.GroupBy(c => c.X).ToArray();
+                for (int i = 0; i < lanes.Length; i++)
+                    foreach (var later in lanes[i])
+                    {
+                        var mirrorLow = network.Width - 1 - later.High;
+                        var mirrorHigh = network.Width - 1 - later.Low;
+                        var partner = Array.FindIndex(lanes, lane => lane.Any(c => c.Low == mirrorLow && c.High == mirrorHigh));
+                        if (partner >= 0 && mirrorLow != later.Low)
+                        {
+                            if (later.High >= mirrorLow && mirrorHigh >= later.Low)
+                            {
+                                Assert.Equal(1, Math.Abs(i - partner));
+                                Assert.Single(lanes[i]);
+                                Assert.Single(lanes[partner]);
+                                continue;
+                            }
+                            Assert.Equal(i, partner);
+                        }
+                        for (int j = 0; j < i; j++)
+                            Assert.Contains(lanes[j], earlier => earlier.High >= later.Low && later.High >= earlier.Low);
+                    }
+            }
+        }
+    }
+
+    [Fact]
+    public void Catalog_diagram_draws_both_first_stage_mirrors_in_two_lanes() => OnSta(() =>
+    {
+        var network = CatalogNetwork.LoadAll().First(n => n.Width == 8);
+        var diagram = new NetworkDiagram { StaticNetwork = network, Zoom = 1.5 };
+        diagram.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        diagram.Arrange(new Rect(diagram.DesiredSize));
+        diagram.UpdateLayout();
+        var band = new NetworkLayout(network).Bands[0];
+        var lines = Flatten(VisualTreeHelper.GetDrawing(diagram)).OfType<GeometryDrawing>()
+            .Select(shape => shape.Geometry).OfType<LineGeometry>()
+            .Where(line => line.StartPoint.X == line.EndPoint.X && line.StartPoint.X < band.Right)
+            .OrderBy(line => line.StartPoint.Y).ToArray();
+        Assert.Equal(4, lines.Length);
+        Assert.Equal(lines[0].StartPoint.X, lines[3].StartPoint.X);
+        Assert.Equal(lines[1].StartPoint.X, lines[2].StartPoint.X);
+        Assert.True(lines[0].StartPoint.X < lines[1].StartPoint.X);
+        if (Environment.GetEnvironmentVariable("SORTOPIA_NETWORK_PREVIEW") is { Length: > 0 } output)
+        {
+            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(diagram.ActualWidth), (int)Math.Ceiling(diagram.ActualHeight),
+                96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(diagram);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var file = File.Create(output);
+            encoder.Save(file);
+        }
+    });
+
+    [Fact]
+    public void Reflections_share_a_lane_across_intervening_CEs_and_keep_source_indices()
+    {
+        var network = new NetworkDefinition("Mirrors", stageSequence.create([PairedStage()], 8));
+        var usage = new NetworkCheckResult(16, true, null, 0, [1, 2, 3, 4]);
+        foreach (var mode in new[] { 0, 1, 2, 3 })
+        {
+            var layout = new NetworkLayout(network, usage, mode);
+            var entries = layout.Comparators;
+            Assert.Equal(new[] { 0, 3, 1, 2 }, entries.Select(c => c.Index));
+            Assert.Equal(entries[0].X, entries[1].X);
+            Assert.Equal(entries[2].X, entries[3].X);
+            Assert.True(entries[0].X < entries[2].X);
+            foreach (var entry in entries)
+            {
+                var original = network.ToSorter().Ce(entry.Index);
+                Assert.Equal((original.LowChannel, original.HighChannel), (entry.Low, entry.High));
+            }
+        }
+        var filtered = new NetworkLayout(network, usage with { CeUses = [1, 2, 0, 4] }, 2);
+        Assert.Equal(new[] { 0, 3, 1 }, filtered.Comparators.Select(c => c.Index));
+        Assert.Equal(filtered.Comparators[0].X, filtered.Comparators[1].X);
+    }
+
+    [Fact]
+    public void Mirrors_do_not_overlap_other_spans_or_cross_stage_boundaries()
+    {
+        var network = new NetworkDefinition("Crossings", stageSequence.create([
+            stage.create([ce.create(0, 5), ce.create(2, 7)], 8),
+            stage.create([ce.create(0, 7), ce.create(1, 6)], 8),
+            stage.create([ce.create(0, 2)], 8),
+            stage.create([ce.create(5, 7)], 8),
+            stage.create([ce.create(0, 1), ce.create(2, 6)], 8),
+            stage.create([ce.create(0, 1), ce.create(2, 5), ce.create(6, 7)], 8)
+        ], 8));
+        var layout = new NetworkLayout(network);
+        Assert.Equal(network.ComparatorCount, layout.Comparators.Count);
+        var stages = layout.Comparators.GroupBy(c => c.StageIndex).Select(g => g.ToArray()).ToArray();
+        Assert.NotEqual(stages[0][0].X, stages[0][1].X);
+        Assert.NotEqual(stages[1][0].X, stages[1][1].X);
+        Assert.Single(stages[2]);
+        Assert.Single(stages[3]);
+        Assert.Single(stages[4].Select(c => c.X).Distinct());
+        Assert.Single(stages[5].Select(c => c.X).Distinct());
+    }
+
+    [Fact]
+    public void Playback_visits_the_mirror_in_its_lane_without_reassigning_swaps() => OnSta(() =>
+    {
+        var network = new NetworkDefinition("Playback", stageSequence.create([PairedStage()], 8));
+        int[] input = [0, 1, 2, 3, 4, 7, 6, 5];
+        var trace = NetworkTrace.Create(network, input);
+        var layout = new NetworkLayout(trace);
+        Assert.Equal(new NetworkLayout(network).Comparators, layout.Comparators);
+        Assert.Equal(new[] { 0, 0, 0, 1 }, trace.SwapCounts);
+        Assert.Equal(input, trace.Values[1]);
+        Assert.Equal(Enumerable.Range(0, 8), trace.Values[2]);
+        Assert.Equal(7, trace.TokenChannels[2][5]);
+        Assert.Equal(5, trace.TokenChannels[2][7]);
+        using var vm = new NetworksPageViewModel(() => { });
+        vm.ReplaceTrace(trace);
+        vm.SeekPosition = 2;
+        Assert.Equal(new[] { ComparatorState.Compared, ComparatorState.Unseen, ComparatorState.Unseen, ComparatorState.Swapped },
+            vm.ComparatorStates);
+        var diagram = new NetworkDiagram { Trace = trace, Position = 1.675 };
+        var tokens = Render(diagram);
+        Assert.Equal(layout.Comparators[0].X, diagram.PlayheadX, 6);
+        Assert.Equal(NetworkLayout.ChannelY(6), tokens[5].Center.Y, 6);
+        Assert.Equal(NetworkLayout.ChannelY(6), tokens[7].Center.Y, 6);
+    });
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

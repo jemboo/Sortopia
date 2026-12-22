@@ -144,6 +144,64 @@ public sealed partial class ToroidalLatticeTests
     });
 
     [Fact]
+    public void Grid_histogram_keeps_all_pool_axes_when_filtering_to_one_or_no_bins() => Sta(() =>
+    {
+        var summary = Summary(0, 10);
+        foreach (var row in summary.Rows)
+        {
+            var pool = row.PoolIndex;
+            row.SuccessfulCount = pool == 2 ? 0 : 8 + pool;
+            row.SuccessFraction = row.SuccessfulCount / 32d;
+            row.SuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some(pool == 2 ? [] :
+                [new(40 + row.Generation + 12 * pool, 7 + row.Generation + 5 * pool, row.SuccessfulCount)]);
+            row.UnsuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some(
+                [new(70 + pool, 20 + pool, 32 - row.SuccessfulCount)]);
+        }
+        using var movie = SorterBinMovieViewModel.FromHistory(PoolSummaryFrames.Create(summary), gridLegend: new(true));
+        var view = new SorterBinMovie { DataContext = movie, ShowDetails = false, ShowPlaybackControls = false };
+        var plot = (EvolutionPlot)view.FindName("HistogramPlot");
+        var legend = (GradientLegend)view.FindName("ColorLegend");
+        view.Measure(new Size(540, 400));
+        view.Arrange(new Rect(0, 0, 540, 400));
+        view.UpdateLayout();
+        IEnumerable<Geometry> Shapes() => HistogramShapes(VisualTreeHelper.GetDrawing(plot)).Select(shape => shape.Geometry);
+        (Point, Point)[] Axes() => Shapes().OfType<LineGeometry>().Select(line => (line.StartPoint, line.EndPoint)).ToArray();
+        Rect[] Squares() => Shapes().OfType<RectangleGeometry>().Select(square => square.Rect).OrderBy(rect => rect.Left).ToArray();
+
+        var axes = Axes();
+        var bins = Squares();
+        Assert.True(axes.Length > 2);
+        Assert.Equal(2, bins.Length);
+        Assert.Equal(new Rect(7, 40, 5, 12), plot.AllBufferBounds);
+        movie.SelectedPool = movie.PoolOptions[1];
+        view.UpdateLayout();
+        Assert.Equal(axes, Axes());
+        Assert.Equal(bins[0], Assert.Single(Squares()));
+        Assert.Equal(("8", "8"), (legend.MinimumLabel, legend.MaximumLabel));
+        Assert.Equal("[ce:40, st:7, ct:8]", view.BinToolTipAt(new Point(bins[0].Left + bins[0].Width / 2, bins[0].Top + bins[0].Height / 2)));
+        movie.SelectedPool = movie.PoolOptions[3];
+        view.UpdateLayout();
+        Assert.Equal(axes, Axes());
+        Assert.Empty(Squares());
+        Assert.Equal(Visibility.Hidden, legend.Visibility);
+
+        movie.SelectedPool = movie.PoolOptions[2];
+        movie.SelectedGeneration = 10;
+        view.UpdateLayout();
+        Assert.Equal(new Rect(17, 50, 5, 12), plot.AllBufferBounds);
+        Assert.Equal(new Point(22, 62), Assert.Single(plot.Visits.Counts).Key);
+        movie.SelectedHistogram = "Unsuccessful";
+        view.UpdateLayout();
+        Assert.Equal(new Rect(20, 70, 2, 2), plot.AllBufferBounds);
+        Assert.Single(Squares());
+        var unsuccessfulAxes = Axes();
+        movie.SelectedPool = movie.PoolOptions[0];
+        view.UpdateLayout();
+        Assert.Equal(unsuccessfulAxes, Axes());
+        Assert.Equal(3, Squares().Length);
+    });
+
+    [Fact]
     public void Grid_histogram_axes_legend_and_colors_follow_occupied_bins_during_playback() => Sta(() =>
     {
         var summary = Summary(0, 10, 20);

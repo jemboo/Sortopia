@@ -123,11 +123,12 @@ public sealed class EvolutionPlot : FrameworkElement
     private const double TopInset = 12;
     private const double BottomInset = 42;
     private Rect domain = new(-PaddingUnits, -PaddingUnits, 2 * PaddingUnits, 2 * PaddingUnits);
+    private Rect DataBounds => AllBufferBounds ?? Visits.Bounds;
 
     private static void UpdateDomain(DependencyObject sender, DependencyPropertyChangedEventArgs e)
     {
         var plot = (EvolutionPlot)sender;
-        var bounds = plot.AllBufferBounds ?? plot.Visits.Bounds;
+        var bounds = plot.DataBounds;
         if (plot.BestPosition is { } best) bounds.Union(best);
         foreach (var known in plot.BestKnownNetworks) bounds.Union(known.Position);
         if (bounds.IsEmpty) bounds = new Rect(0, 0, 0, 0);
@@ -165,7 +166,8 @@ public sealed class EvolutionPlot : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        if (FitToBins && Visits.Counts.IsEmpty)
+        var ticks = FitToBins ? DataBounds : domain;
+        if (ticks.IsEmpty)
         {
             CenterLabel(dc, EmptyMessage, ActualWidth / 2, ActualHeight / 2);
             return;
@@ -185,14 +187,13 @@ public sealed class EvolutionPlot : FrameworkElement
         var latticeStep = IntegerStep(6 / unit);
         var labelSpacing = Math.Max(32, labelWidth + 12) / unit;
         var labelStep = latticeStep * IntegerStep(labelSpacing / latticeStep);
-        var ticks = FitToBins ? Visits.Bounds : domain;
         for (var x = FirstTick(ticks.Left, ticks.Right, latticeStep); x <= ticks.Right; x += latticeStep)
             for (var y = FirstTick(ticks.Top, ticks.Bottom, latticeStep); y <= ticks.Bottom; y += latticeStep)
                 dc.DrawEllipse(LatticeDot, null, new Point(X(x), Y(y)), 1, 1);
 
         IEnumerable<double> AxisTicks(double min, double max)
         {
-            // Label both occupied endpoints when they fit, keeping regular ticks between them.
+            // Label both axis endpoints when they fit, keeping regular ticks between them.
             if (FitToBins) yield return min;
             for (var tick = FirstTick(min, max, labelStep); tick <= max; tick += labelStep)
                 if (!FitToBins || (tick - min >= labelSpacing && max - tick >= labelSpacing)) yield return tick;
@@ -225,7 +226,7 @@ public sealed class EvolutionPlot : FrameworkElement
         var current = ShowCurrent ? visits.Current : null;
         var best = BestPosition;
         var knownNetworks = BestKnownNetworks;
-        if (visits.Counts.IsEmpty && best is null && SelectedPosition is null && knownNetworks.Count == 0)
+        if (visits.Counts.IsEmpty && (FitToBins || (best is null && SelectedPosition is null && knownNetworks.Count == 0)))
         {
             CenterLabel(dc, EmptyMessage, (left + right) / 2, midY);
             return;

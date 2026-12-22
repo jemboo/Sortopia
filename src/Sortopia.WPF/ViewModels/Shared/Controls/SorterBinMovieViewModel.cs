@@ -53,7 +53,17 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     public IReadOnlyList<HistogramPoolOption> PoolOptions { get; private set; } = [];
     public bool ScalePerGeneration { get; }
     public LegendColorScale LegendScale { get; }
-    public Rect AllBounds => ScalePerGeneration ? Visits.Bounds : history.Bounds;
+    public Rect AllBounds
+    {
+        get
+        {
+            if (!ScalePerGeneration) return history.Bounds;
+            // The per-generation aggregate is already cached, even when one pool is selected.
+            var allPools = history.Frames[SelectedFrameIndex].Select(null, frameSelection.Successful);
+            // Older summaries may have a histogram for this pool but no complete aggregate.
+            return allPools.MissingPools == 0 ? allPools.Visits.Bounds : Visits.Bounds;
+        }
+    }
     // Zero lets EvolutionPlot use the same occupied bins as the legend.
     public long FixedFrequencyMaximum { get; private set; }
     public long FrequencyMinimum => ScalePerGeneration ? Visits.Minimum : 1;
@@ -144,7 +154,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         : $"Generation {SelectedGeneration:N0} · {SelectedFrameIndex + 1:N0} of {Generations.Count:N0} saved frames · {Current.PoolCount:N0} pools · {Current.Members:N0} {SelectedHistogram.ToLowerInvariant()} sorters · {Visits.Counts.Count:N0} occupied bins";
     public string SelectionText => SelectedPosition is { } point
         ? $"Stage count {point.X:N0} · CE count {point.Y:N0} · {Visits.Counts.GetValueOrDefault(point):N0} sorters"
-        : ScalePerGeneration ? "Select a bin to see its count. Axes follow the occupied bins in this generation."
+        : ScalePerGeneration ? "Select a bin to see its count. Axes cover all pools in this generation."
         : "Select a bin to see its count. Axes stay fixed across generations and populations.";
 
     private void SetSummaryData(PoolSummaryFrames summary)
