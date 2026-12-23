@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Windows;
 using System.Windows.Threading;
 using Sortopia.Evaluation.Sgd;
 using Sortopia.GridHistory;
@@ -52,6 +53,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         NextCommand = new RelayCommand(() => SelectedFrameIndex++, () => !disposed && SelectedFrameIndex < LastFrameIndex);
         PlayPauseCommand = new RelayCommand(TogglePlayback, () => !disposed && HasMultipleGenerations);
         SelectPoolCommand = new RelayCommand(value => { if (value is LatticePoolCell cell) SelectPool(cell.Id); });
+        ClearRegionCommand = new RelayCommand(() => SelectRegion(null), () => SelectedRegion.HasValue);
         SetSummary(summary);
     }
 
@@ -81,7 +83,9 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public bool IsPlaying => isPlaying;
     public string PlayPauseLabel => IsPlaying ? "Pause" : "Play";
     public string Status => $"Generation {SelectedGeneration:N0} · {SelectedFrameIndex + 1:N0} of {Generations.Count:N0} saved generations · {Width:N0} × {Height:N0} grid · {summary.Frames[SelectedFrameIndex].Successful.PoolCount:N0} sampled pools";
-    public LatticePoolCell? SelectedCell => Cells.FirstOrDefault(cell => cell.Id == selectedPool);
+    public LatticePoolCell? SelectedCell => selectedPool is { } id ? Cells.FirstOrDefault(cell => cell.Id == id) : null;
+    internal Int32Rect? SelectedRegion { get; private set; }
+    internal IReadOnlySet<Guid>? RegionPoolIds { get; private set; }
     internal IReadOnlySet<Guid>? HighlightedPoolIds
     {
         get => highlightedPoolIds;
@@ -92,6 +96,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public RelayCommand NextCommand { get; }
     public RelayCommand PlayPauseCommand { get; }
     public RelayCommand SelectPoolCommand { get; }
+    public RelayCommand ClearRegionCommand { get; }
 
     public LatticeMetric SelectedMetric
     {
@@ -293,6 +298,37 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         if (disposed || selectedPool == id) return;
         selectedPool = id;
         NotifySelection();
+    }
+    internal void SelectRegion(Int32Rect? region)
+    {
+        if (disposed || !UsesGradient || SelectedRegion == region) return;
+        // Lattice positions are fixed across generations, including unsampled pools.
+        // Keep a region with no pools distinct from an unrestricted selection.
+        var availabilityChanged = SelectedRegion.HasValue != region.HasValue;
+        RegionPoolIds = region is { } area ? PoolsInRegion(area) : null;
+        SelectedRegion = region;
+        OnPropertyChanged(nameof(SelectedRegion));
+        if (availabilityChanged) ClearRegionCommand.RaiseCanExecuteChanged();
+    }
+    private HashSet<Guid> PoolsInRegion(Int32Rect area)
+    {
+        // Use the coordinate lookup for small moving regions. On a sparse lattice
+        // visiting the known cells may be cheaper than walking the rectangle.
+        var size = (long)area.Width * area.Height;
+        var ids = new HashSet<Guid>((int)Math.Min(size, Cells.Count));
+        if (size < Cells.Count)
+        {
+            for (int y = area.Y; y < area.Y + area.Height; y++)
+            for (int x = area.X; x < area.X + area.Width; x++)
+                if (positions.TryGetValue((x, y), out var cell)) ids.Add(cell.Id);
+        }
+        else
+        {
+            foreach (var cell in Cells)
+                if (cell.X >= area.X && cell.X < area.X + area.Width &&
+                    cell.Y >= area.Y && cell.Y < area.Y + area.Height) ids.Add(cell.Id);
+        }
+        return ids;
     }
     private void NotifySelection() { OnPropertyChanged(nameof(SelectedCell)); OnPropertyChanged(nameof(SelectionText)); }
     private void NotifyFrame()

@@ -34,7 +34,8 @@ internal sealed class GridSelectionSynchronization : IDisposable
             var cell = lattice.SelectedCell;
             var poolChanged = selectedLatticePool != cell?.Id;
             selectedLatticePool = cell?.Id;
-            histogram.SetLatticePool(cell?.Index, cell is { Index: < 0 } ? $"Pool at ({cell.X}, {cell.Y})" : null, poolChanged);
+            histogram.SetLatticeSelection(cell?.Index, cell is { Index: < 0 } ? $"Pool at ({cell.X}, {cell.Y})" : null,
+                poolChanged, lattice.RegionPoolIds);
             lattice.HighlightedPoolIds = histogram.SelectedBinPoolIds();
         }
         finally { synchronizing = false; }
@@ -43,7 +44,7 @@ internal sealed class GridSelectionSynchronization : IDisposable
     private void LatticeChanged(object? sender, PropertyChangedEventArgs args)
     {
         // Rebuilding the cells already synchronizes the new frame before the generation notification.
-        if (args.PropertyName == nameof(ToroidalLatticeViewModel.SelectedCell) ||
+        if (args.PropertyName is nameof(ToroidalLatticeViewModel.SelectedCell) or nameof(ToroidalLatticeViewModel.SelectedRegion) ||
             args.PropertyName == nameof(ToroidalLatticeViewModel.SelectedGeneration) && lattice.SelectedGeneration != histogram.SelectedGeneration)
             Synchronize();
     }

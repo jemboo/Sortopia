@@ -105,8 +105,9 @@ internal sealed class PoolSummaryFrame
     internal PoolHistogramFrame Unsuccessful { get; }
     internal Rect Bounds { get; }
     internal PoolMetricRange[] Ranges { get; }
-    internal PoolHistogramFrame Select(int? pool, bool successful) => pool is null ? successful ? Successful : Unsuccessful
-        : Histogram(GridIndexHistogram.Build(PoolRows(pool), successful));
+    internal PoolHistogramFrame Select(int? pool, bool successful, IReadOnlySet<Guid>? region = null) =>
+        pool is null && region is null ? successful ? Successful : Unsuccessful
+            : Histogram(GridIndexHistogram.Build(PoolRows(pool), successful, region));
     private sgdPoolStatistics[] PoolRows(int? pool)
     {
         // A binding can change selection during unload or before the return read completes.
@@ -115,11 +116,12 @@ internal sealed class PoolSummaryFrame
     }
 
     // Only scan the displayed frame on selection, without indexing every bin in the history.
-    internal IReadOnlySet<Guid> PoolsInBin(int? pool, bool successful, Point position)
+    internal IReadOnlySet<Guid> PoolsInBin(int? pool, bool successful, Point position, IReadOnlySet<Guid>? region = null)
     {
         var ids = new HashSet<Guid>();
         foreach (var row in PoolRows(pool))
         {
+            if (region is not null && !region.Contains(row.PoolId)) continue;
             var bins = successful ? row.SuccessfulLengthHistogram : row.UnsuccessfulLengthHistogram;
             if (bins is null) continue;
             foreach (var bin in bins.Value)

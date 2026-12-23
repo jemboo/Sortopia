@@ -348,6 +348,70 @@ public sealed partial class ToroidalLatticeTests
                     using var file = File.Create(output); encoder.Save(file);
                 }
                 CapturePreview("SORTOPIA_GRID_SCREENSHOT");
+                var diagram = (ToroidalLatticeDiagram)map.FindName("LatticeDiagram");
+                var clear = (Button)map.FindName("ClearRegionButton");
+                var zoom = (ComboBox)map.FindName("ZoomSelector");
+                Assert.False(clear.IsEnabled);
+                Assert.True(clear.TranslatePoint(new Point(), zoom).X >= zoom.ActualWidth);
+                var start = diagram.CellBounds(mapModel.At(11, 12)!);
+                var end = diagram.CellBounds(mapModel.At(4, 3)!);
+                var original = movie.Visits;
+                Assert.True(diagram.BeginSelection(new Point(start.Left + 2, start.Top + 2)));
+                var finish = new Point(end.Left + 2, end.Top + 2);
+                diagram.PreviewSelection(finish);
+                Assert.Same(original, movie.Visits);
+                diagram.EndSelection(finish);
+                page.UpdateLayout();
+                Assert.Equal(new Int32Rect(4, 3, 8, 10), mapModel.SelectedRegion);
+                Assert.True(clear.IsEnabled);
+                Assert.Equal("Selected region", movie.SelectedPool.Label);
+                Assert.Equal(8 * 10 * 4, movie.Visits.Counts.Values.Sum());
+                Assert.Equal(new Rect(8, 42, 7, 11), plot.AllBufferBounds);
+                Assert.Same(movie.Visits, plot.Visits);
+                CapturePreview("SORTOPIA_GRID_REGION_SCREENSHOT");
+                // Grab away from the corner and verify the bound plot before mouse-up.
+                Point Center(int x, int y)
+                {
+                    var rect = diagram.CellBounds(mapModel.At(x, y)!);
+                    return new Point(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2);
+                }
+                var beforeMove = movie.Visits;
+                var poolOptions = movie.PoolOptions;
+                Assert.True(diagram.BeginSelection(Center(7, 5)));
+                var destination = Center(5, 8);
+                diagram.PreviewSelection(destination);
+                page.UpdateLayout();
+                Assert.Equal(new Int32Rect(2, 6, 8, 10), mapModel.SelectedRegion);
+                Assert.NotSame(beforeMove, plot.Visits);
+                Assert.Same(movie.Visits, plot.Visits);
+                Assert.Same(poolOptions, movie.PoolOptions);
+                Assert.Equal(8 * 10 * 4, plot.Visits.Counts.Values.Sum());
+                Assert.Equal("Selected region", movie.SelectedPool.Label);
+                var moved = movie.Visits;
+                diagram.PreviewSelection(destination + new Vector(1, 0));
+                diagram.EndSelection(destination);
+                Assert.Same(moved, plot.Visits);
+                Assert.Null(mapModel.SelectedCell);
+                CapturePreview("SORTOPIA_GRID_MOVED_SCREENSHOT");
+                // The top of the selection touches the map boundary. Grab the corner from the margin.
+                var corner = diagram.CellBounds(mapModel.At(9, 15)!).TopRight;
+                var resizeStart = corner + new Vector(2, -2);
+                var resizeEnd = diagram.CellBounds(mapModel.At(12, 12)!).TopRight + new Vector(2, -2);
+                Assert.True(diagram.BeginSelection(resizeStart));
+                diagram.PreviewSelection(resizeEnd);
+                page.UpdateLayout();
+                Assert.Equal(new Int32Rect(2, 6, 11, 7), mapModel.SelectedRegion);
+                Assert.Equal(11 * 7 * 4, plot.Visits.Counts.Values.Sum());
+                Assert.Equal(new Rect(8, 42, 7, 11), plot.AllBufferBounds);
+                Assert.Same(poolOptions, movie.PoolOptions);
+                CapturePreview("SORTOPIA_GRID_RESIZED_SCREENSHOT");
+                diagram.EndSelection(resizeEnd);
+                clear.Command.Execute(null);
+                page.UpdateLayout();
+                Assert.False(clear.IsEnabled);
+                Assert.Null(mapModel.SelectedRegion);
+                Assert.Equal("All pools", movie.SelectedPool.Label);
+                Assert.Same(original, movie.Visits);
                 mapModel.SelectedMetric = mapModel.Metrics[2];
                 page.UpdateLayout();
                 Assert.Equal(("8", "15"), (gridLegend.MinimumLabel, gridLegend.MaximumLabel));

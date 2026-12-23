@@ -149,7 +149,8 @@ public sealed partial class FileInspectorPageViewModel
         }
         Guid? poolId = histogram.SelectedPool.Index is { } index
             ? gridDisplayedHistory?.Indices.FirstOrDefault(pair => pair.Value == index).Key ?? Guid.Empty : null;
-        var binRows = data.Bin(poolId, histogram.SelectedHistogram == "Successful", (int)position.X, (int)position.Y);
+        var binRows = data.Bin(poolId, histogram.SelectedHistogram == "Successful", (int)position.X, (int)position.Y,
+            histogram.RegionPoolIds);
         GridBinNetworks.Show(data, binRows, $"Generation {generation:N0} · {position.X:N0} stages · {position.Y:N0} CEs · {binRows.Count:N0} members");
     }
 

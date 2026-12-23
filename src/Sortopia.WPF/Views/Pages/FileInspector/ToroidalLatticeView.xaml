@@ -38,10 +38,15 @@
      <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding StringFormat={}{0:0.##}×}" /></DataTemplate></ComboBox.ItemTemplate>
     </ComboBox>
    </StackPanel>
-   <StackPanel Margin="0,0,0,8">
-    <TextBlock Style="{StaticResource DetailText}" Text="Zoom" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
-    <ComboBox x:Name="ZoomSelector" ItemsSource="{x:Static controls:PlotViewport.ZoomLevels}" SelectedItem="{Binding SelectedZoom, ElementName=PlotViewport}"
-              DisplayMemberPath="Label" MinWidth="80" AutomationProperties.Name="Heat map zoom" ToolTip="Fit the grid to the pane, or zoom in and use the scrollbars to explore." />
+   <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+    <StackPanel>
+     <TextBlock Style="{StaticResource DetailText}" Text="Zoom" Foreground="{DynamicResource Workspace.TextSecondary}" Margin="0,0,0,4" />
+     <ComboBox x:Name="ZoomSelector" ItemsSource="{x:Static controls:PlotViewport.ZoomLevels}" SelectedItem="{Binding SelectedZoom, ElementName=PlotViewport}"
+               DisplayMemberPath="Label" MinWidth="80" AutomationProperties.Name="Heat map zoom" ToolTip="Fit the grid to the pane, or zoom in and use the scrollbars to explore." />
+    </StackPanel>
+    <Button x:Name="ClearRegionButton" Content="Clear region" Command="{Binding ClearRegionCommand}" Margin="8,0,0,0" VerticalAlignment="Bottom"
+            Visibility="{Binding UsesGradient, Converter={StaticResource BoolVisibility}}" ToolTipService.ShowOnDisabled="True"
+            ToolTip="Drag an edge or corner to resize, or drag inside to move. Shift-drag to draw a new region. Clear to show all pools." />
    </StackPanel>
   </WrapPanel>
   <Grid Grid.Row="2" Margin="0,2,0,10" Visibility="{Binding ShowPlaybackControls, ElementName=Root, Converter={StaticResource BoolVisibility}}">

@@ -17,6 +17,9 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     private bool hasHistograms;
     internal IPoolFrameNavigation? Navigation { get; set; }
     private (int? Pool, bool Successful) frameSelection;
+    private static readonly HistogramPoolOption AllPools = new(null, "All pools");
+    private static readonly HistogramPoolOption SelectedRegion = new(null, "Selected region");
+    internal IReadOnlySet<Guid>? RegionPoolIds { get; private set; }
     private string selectedHistogram = "Successful";
     private HistogramPoolOption selectedPool;
     private HistogramPoolOption? latticePool;
@@ -88,18 +91,44 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     public HistogramPoolOption SelectedPool
     {
         get => selectedPool;
-        set { if (!updatingSummary && value is not null && PoolOptions.Contains(value) && SetProperty(ref selectedPool, value)) { Pause(); RebuildFrames(); } }
+        set
+        {
+            if (updatingSummary || value is null || !PoolOptions.Contains(value)) return;
+            var regionChanged = selectedPool == SelectedRegion || value == SelectedRegion;
+            if (!SetProperty(ref selectedPool, value)) return;
+            Pause();
+            RebuildFrames(clearBin: !regionChanged);
+        }
     }
-    internal void SetLatticePool(int? index, string? label, bool selectCurrent)
+    internal void SetLatticeSelection(int? index, string? label, bool selectCurrent, IReadOnlySet<Guid>? region)
     {
         if (disposed || updatingSummary) return;
         restrictToLatticePool = true;
-        var all = PoolOptions.First(pool => pool.Index is null);
+        var previous = RegionPoolIds;
+        RegionPoolIds = region;
+        if (region is not null)
+        {
+            if (previous == region) return;
+            if (previous is not null)
+            {
+                // Moving the filter changes only the current histogram. Keep the
+                // combo box, playback position and selected bin intact.
+                current = SelectedFrame();
+                NotifyHistogram();
+                return;
+            }
+            latticePool = null;
+            PoolOptions = [SelectedRegion];
+            OnPropertyChanged(nameof(PoolOptions));
+            SelectedPool = SelectedRegion;
+            OnPropertyChanged(nameof(SelectedPool));
+            return;
+        }
         // An unsampled lattice pool still needs its own choice and an empty histogram.
         latticePool = index is null ? null : PoolOptions.FirstOrDefault(pool => pool.Index == index && (label is null || pool.Label == label))
             ?? new HistogramPoolOption(index, label ?? $"Pool {index}");
-        HistogramPoolOption[] options = latticePool is null ? [all] : [all, latticePool];
-        var next = (selectCurrent || SelectedPool.Index is not null) && latticePool is not null ? latticePool : all;
+        HistogramPoolOption[] options = latticePool is null ? [AllPools] : [AllPools, latticePool];
+        var next = (selectCurrent || SelectedPool.Index is not null) && latticePool is not null ? latticePool : AllPools;
         if (!PoolOptions.SequenceEqual(options))
         {
             PoolOptions = options;
@@ -112,6 +141,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     {
         if (disposed || !restrictToLatticePool) return;
         restrictToLatticePool = false;
+        RegionPoolIds = null;
         latticePool = null;
         SetSummaryData(history);
         OnPropertyChanged(nameof(PoolOptions));
@@ -146,10 +176,11 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     internal bool KeepBinOnGenerationChange { get; set; }
     internal IReadOnlySet<Guid>? SelectedBinPoolIds() =>
         SelectedPosition is { } point && SelectedBinCount > 0
-            ? history.Frames[SelectedFrameIndex].PoolsInBin(frameSelection.Pool, frameSelection.Successful, point)
+            ? history.Frames[SelectedFrameIndex].PoolsInBin(frameSelection.Pool, frameSelection.Successful, point, RegionPoolIds)
             : null;
     public string EmptyMessage => Current.MissingPools > 0 ? "Histograms unavailable."
-        : Current.PoolCount == 0 ? "No sample for this pool." : $"No {SelectedHistogram.ToLowerInvariant()} sorters.";
+        : Current.PoolCount == 0 ? RegionPoolIds is null ? "No sample for this pool." : "No samples in this region."
+        : $"No {SelectedHistogram.ToLowerInvariant()} sorters.";
     public string Status => Current.PoolCount == 0 ? $"Generation {SelectedGeneration:N0}: no saved sample for {SelectedPool.Label}."
         : Current.MissingPools > 0 ? $"Generation {SelectedGeneration:N0}: histograms were not recorded for {Current.MissingPools:N0} of {Current.PoolCount:N0} selected pools."
         : $"Generation {SelectedGeneration:N0} · {SelectedFrameIndex + 1:N0} of {Generations.Count:N0} saved frames · {Current.PoolCount:N0} pools · {Current.Members:N0} {SelectedHistogram.ToLowerInvariant()} sorters · {Visits.Counts.Count:N0} occupied bins";
@@ -163,11 +194,10 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         if (testsId != Guid.Empty && summary.TestsId != testsId)
             throw new InvalidOperationException("Updated history belongs to a different test set.");
         var existingOptions = PoolOptions.Where(pool => pool.Index is not null).ToDictionary(pool => pool.Index!.Value);
-        IEnumerable<int?> indices = restrictToLatticePool ? latticePool is null ? [] : new[] { latticePool.Index }
-            : summary.Indices.Values.Select(index => (int?)index).Distinct().Order();
-        var options = new int?[] { null }.Concat(indices)
-            .Select(index => (index is null ? PoolOptions.FirstOrDefault(pool => pool.Index is null) : existingOptions.GetValueOrDefault(index.Value))
-                ?? new HistogramPoolOption(index, index is null ? "All pools" : $"Pool {index}")).ToArray();
+        IEnumerable<int> indices = restrictToLatticePool ? latticePool?.Index is int pool ? [pool] : []
+            : summary.Indices.Values.Distinct().Order();
+        var options = indices.Select(index => existingOptions.GetValueOrDefault(index) ?? new HistogramPoolOption(index, $"Pool {index}"))
+            .Prepend(RegionPoolIds is null ? AllPools : SelectedRegion).ToArray();
         testsId = summary.TestsId;
         history = summary;
         Generations = summary.Generations;
@@ -198,35 +228,47 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         finally { updatingSummary = false; }
     }
 
-    private void RebuildFrames(bool notify = true)
+    private PoolHistogramFrame SelectedFrame() =>
+        history.Frames[selectedFrameIndex].Select(frameSelection.Pool, frameSelection.Successful, RegionPoolIds);
+
+    private void RebuildFrames(bool notify = true, bool clearBin = true)
     {
         var successful = SelectedHistogram == "Successful";
         frameSelection = (SelectedPool.Index, successful);
-        current = history.Frames[selectedFrameIndex].Select(SelectedPool.Index, successful);
+        current = SelectedFrame();
         var maximum = history.FrequencyLimit(SelectedPool.Index, successful);
         hasHistograms = maximum >= 0;
         FixedFrequencyMaximum = ScalePerGeneration ? 0 : Math.Max(1, maximum);
         if (!notify) return;
         OnPropertyChanged(nameof(FixedFrequencyMaximum));
-        NotifyFrame();
+        NotifyFrame(clearBin);
     }
     internal void SetFrame(int index)
     {
         if (index == selectedFrameIndex || Navigation?.RequestFrame(index) == false) return;
         selectedFrameIndex = index;
-        current = history.Frames[index].Select(frameSelection.Pool, frameSelection.Successful);
+        current = SelectedFrame();
         NotifyFrame(clearBin: !KeepBinOnGenerationChange);
         if (IsPlaying) Navigation?.PlaybackFrameReady();
     }
     private void NotifyFrame(bool clearBin = true)
     {
         if (clearBin) selectedPosition = null;
+        NotifyHistogram(frameChanged: true);
+    }
+    private void NotifyHistogram(bool frameChanged = false)
+    {
         if (ScalePerGeneration)
         {
             LegendScale.SetRange(FrequencyMinimum, FrequencyMaximum, integers: true, log: true);
             LegendScale.AdjustForGeneration(SelectedGeneration, Visits);
         }
-        foreach (var name in new[] { nameof(SelectedFrameIndex), nameof(SelectedGeneration), nameof(AllBounds), nameof(Visits),
+        if (frameChanged)
+        {
+            OnPropertyChanged(nameof(SelectedFrameIndex));
+            OnPropertyChanged(nameof(SelectedGeneration));
+        }
+        foreach (var name in new[] { nameof(AllBounds), nameof(Visits),
             nameof(FrequencyMinimum), nameof(FrequencyMaximum), nameof(FrequencyMinimumLabel), nameof(FrequencyMaximumLabel),
             nameof(Status), nameof(EmptyMessage), nameof(SelectedPosition), nameof(SelectionText) })
             OnPropertyChanged(name);

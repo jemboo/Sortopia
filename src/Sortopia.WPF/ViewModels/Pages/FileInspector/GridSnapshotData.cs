@@ -55,9 +55,10 @@ internal sealed class GridSnapshotData
     }
 
     internal IReadOnlyList<GridNetworkMember> Pool(Guid id) => pools.GetValueOrDefault(id) ?? [];
-    internal IReadOnlyList<GridNetworkMember> Bin(Guid? poolId, bool successful, int stage, int ce)
+    internal IReadOnlyList<GridNetworkMember> Bin(Guid? poolId, bool successful, int stage, int ce, IReadOnlySet<Guid>? region = null)
     {
         var rows = bins.GetValueOrDefault((successful, stage, ce)) ?? [];
+        if (region is not null) return rows.Where(row => region.Contains(row.PoolId)).ToArray();
         return poolId is null ? rows : rows.Where(row => row.PoolId == poolId).ToArray();
     }
 }

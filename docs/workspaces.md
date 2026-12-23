@@ -700,6 +700,14 @@ Selecting an SGD `runParameters` file shows the same movie using all of that inv
 
 For a `SorterPoolSummarySet` with a **2D toroidal lattice**, the **Pool lattice heat map** appears to the left of the histogram in the Grid viewer (above it in general file inspection). Choose **Min CE length**, **Average CE length**, **Min stage length**, **Average stage length**, **Min score**, or **Average score**. Each cell uses the saved statistics for successful sorters at the selected generation. Gray indicates an unoccupied site, a missing value or a pool without successful sorters. Click or hover over a cell for its pool index, coordinates, value and member count. Arrow keys move one site along an axis with wraparound.
 
+In the Grid viewer, drag across the heat map to select a rectangle of cells. Release the mouse to filter the histogram, bin counts, highlighted pools and selected bin networks to that region. The axes still cover all pools. The rectangle stays in place as you zoom or change generations. You can click an individual cell to inspect its networks while the histogram continues to show the region.
+
+Drag an edge of the rectangle to resize it in one direction, or drag a corner to change both dimensions. The opposite edge or corner stays fixed. The selection snaps to whole cells, stops at the edges of the heat map and always includes at least one cell. Drag inside the rectangle to move it without changing its size.
+
+The histogram, selected bin counts, highlights and matching networks update as you move or resize the rectangle. Release the mouse to keep the change or press **Esc** to restore the original rectangle and counts.
+
+To replace the rectangle, start a drag outside it or hold **Shift** and drag from anywhere on the map. Choose **Clear region** next to the heat map's **Fit** control to restore **All pools**.
+
 The Grid viewer sets the two cutoffs on each legend independently when you open a generation or move to another one, including during playback. It aims to show the lowest 5% in pure blue and the highest 5% in pure red. Each heat-map cell with a displayed value counts once. Each occupied histogram square counts once, regardless of how many sorters it contains. Equal values stay together, so the actual percentages can vary, especially with small samples. A constant value stays blue.
 
 The full palette spans the space between the two cutoffs. The midpoint is green. The labels still show the actual range for that generation. For example, with cutoffs of 15 and 25, the grid shows values of 15 or less in blue, 20 in green, and 25 or more in red.

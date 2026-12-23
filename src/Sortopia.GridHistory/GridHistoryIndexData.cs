@@ -23,13 +23,16 @@ public sealed record GridIndexHistogram(
     [property: Key(2)] long Members,
     [property: Key(3)] (int Stage, int Ce, long Count)[] Bins)
 {
-    internal static GridIndexHistogram Build(sgdPoolStatistics[] rows, bool successful)
+    internal static GridIndexHistogram Build(sgdPoolStatistics[] rows, bool successful, IReadOnlySet<Guid>? region = null)
     {
         var counts = new Dictionary<(int Stage, int Ce), long>();
         long members = 0;
+        var pools = 0;
         var missing = 0;
         foreach (var row in rows)
         {
+            if (region is not null && !region.Contains(row.PoolId)) continue;
+            pools++;
             members += successful ? row.SuccessfulCount : row.MemberCount - row.SuccessfulCount;
             var bins = successful ? row.SuccessfulLengthHistogram : row.UnsuccessfulLengthHistogram;
             if (bins is null) { missing++; continue; }
@@ -39,7 +42,7 @@ public sealed record GridIndexHistogram(
                 counts[key] = checked(counts.GetValueOrDefault(key) + bin.Count);
             }
         }
-        return new(rows.Length, missing, members, missing != 0 ? [] :
+        return new(pools, missing, members, missing != 0 ? [] :
             counts.Select(pair => (pair.Key.Stage, pair.Key.Ce, pair.Value)).ToArray());
     }
 }
