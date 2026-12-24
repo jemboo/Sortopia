@@ -141,6 +141,7 @@ public sealed partial class FileInspectorPageViewModel
         : GridHistoryStatus;
     private void InitializeGridViewer()
     {
+        AnalyzeRegionCommand = new RelayCommand(OpenRegionAnalysis, () => RegionAnalysisUnavailable is null);
         GridReturnCommand = new RelayCommand(() =>
         {
             if (directlyOpenedFile) ReturnCommand.Execute(null);

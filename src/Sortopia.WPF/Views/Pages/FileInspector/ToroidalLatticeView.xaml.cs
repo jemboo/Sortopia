@@ -6,6 +6,9 @@ namespace Sortopia.WPF.Views.Pages.FileInspector;
 
 public partial class ToroidalLatticeView : UserControl
 {
+    public static readonly DependencyProperty RegionActionProperty = DependencyProperty.Register(
+        nameof(RegionAction), typeof(UIElement), typeof(ToroidalLatticeView));
+    public UIElement? RegionAction { get => (UIElement?)GetValue(RegionActionProperty); set => SetValue(RegionActionProperty, value); }
     public static readonly DependencyProperty ShowDetailsProperty = DependencyProperty.Register(
         nameof(ShowDetails), typeof(bool), typeof(ToroidalLatticeView), new PropertyMetadata(true));
     public bool ShowDetails { get => (bool)GetValue(ShowDetailsProperty); set => SetValue(ShowDetailsProperty, value); }

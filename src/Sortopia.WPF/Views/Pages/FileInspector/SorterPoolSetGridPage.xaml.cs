@@ -107,7 +107,7 @@ public partial class SorterPoolSetGridPage : UserControl
             (HeatMapColumn.Width.Value, HistogramColumn.Width.Value),
             (HeatMapRow.Height.Value, PoolNetworksRow.Height.Value),
             (HistogramRow.Height.Value, BinNetworksRow.Height.Value));
-        model.StopHistoryMonitoring();
+        model.StopHistoryMonitoring(stopGridLoading: !model.IsPoolAnalysis);
         model = null;
     }
 }

@@ -236,11 +236,8 @@ module SgdFunctions =
             | None -> StandardSgd.runObservedPoolsWithSnapshots snapshotGenerations observe options configuration mutator source tests
         | None -> StandardSgd.runObservedPreparedWithSnapshots snapshotGenerations observe options configuration mutator (initialPopulation family host configuration tests) tests
 
-    /// Recreate the original mutation configuration from saved snapshot query values.
-    let snapshotMutator parameters (snapshot: sorterPoolSet) =
-        SorterPoolSet.validate snapshot |> ignore
-        let model = snapshot.Pools |> Array.tryPick (fun pool -> pool.Members |> Array.tryHead |> Option.map _.Model)
-                    |> Option.defaultWith (fun () -> invalidArg "snapshot" "An empty population has no member ancestry to reconstruct.")
+    /// Use the same family-specific mutation rules for snapshot analysis and evolution.
+    let modelMutator parameters model =
         let family =
             match model with
             | sorterModel.Simple (simpleSorterModel.Msuf4 _) -> Msuf4
@@ -248,6 +245,13 @@ module SgdFunctions =
             | sorterModel.Simple (simpleSorterModel.MsufK _) -> MsufK
             | _ -> invalidArg "snapshot" "Snapshot inspection requires Simple MSUF4, MSRS or MSUF_K models."
         createMutator family (SorterModel.getChannelCount model) parameters
+
+    /// Recreate the original mutation configuration from saved snapshot query values.
+    let snapshotMutator parameters (snapshot: sorterPoolSet) =
+        SorterPoolSet.validate snapshot |> ignore
+        snapshot.Pools |> Array.tryPick (fun pool -> pool.Members |> Array.tryHead |> Option.map _.Model)
+        |> Option.defaultWith (fun () -> invalidArg "snapshot" "An empty population has no member ancestry to reconstruct.")
+        |> modelMutator parameters
 
     let private execute family sourceMode (host: runHost) =
         let basis = host.Outputs.Planned |> List.find (fun output -> output.DataType = poolType)

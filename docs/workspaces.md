@@ -708,6 +708,36 @@ The histogram, selected bin counts, highlights and matching networks update as y
 
 To replace the rectangle, start a drag outside it or hold **Shift** and drag from anywhere on the map. Choose **Clear region** next to the heat map's **Fit** control to restore **All pools**.
 
+At a generation with a saved snapshot (marked in red), choose **Analyze region** to merge the rectangle's pools in memory. Every member participates, including unsuccessful sorters and repeated hashes. The selected bin, individual cell and histogram filter do not narrow this pool. **Back to grid** returns to the same generation and rectangle. The analysis leaves all saved files and mutation indices unchanged.
+
+Set **Mutants per parent** and choose **Run analysis**. The count and rates start at the source run's settings. Each child starts independently from the same parent, using successive mutation indices, the parent's mutation mod and the snapshot's exact SortableTests. An unchanged configuration repeats the same experiment. Modification probabilities range from 0 to 1. Ortho, Para and SelfSym are relative weights, with at least one positive weight per group. MSUF4 shares weights across both levels. MSUF_K has separate seed and unfolding groups. **Restore source rates** resets the rates while keeping your count and evaluation length.
+
+**Evaluation length** applies to parents and mutants alike. The fixed prefix is always retained.
+
+- **SGD cutoff** (default) uses each parent's original pool cutoff with SGD's 10% allowance for that parent and its children.
+- **Full length** uses every CE available in each network.
+- **Custom CE limit** uses up to the specified number of CEs after the fixed prefix, without any extra allowance. The field starts at the largest SGD limit in the region (at least one) and remembers your entry when switching modes.
+
+Changing the length clears the previous profile. Choose **Run analysis** to recompute parent success and hashes before comparing the mutants. Changing only the length keeps the generated mutants the same, so you can compare their performance at different lengths.
+
+The analysis compares the same evaluated sequence hashes used by SGD's duplicate filter. A hash seen four times produces one distinct hash and three duplicate mutants. **Within the mutant pool** counts duplicates across all included mutants. The frequency table separates hashes present in the parent pool from new ones. A mutant matching its own parent counts there even when another parent shares the hash. A mutant can match a parent and also repeat a mutant hash.
+
+By default, duplicate statistics include all parents and mutants. Select **Successful parents and mutants only** to count only those that passed every test at the selected evaluation length. The filter applies independently to each group. A successful mutant of an unsuccessful parent still counts and is compared with the successful parents. The parent summary, duplicate percentages and frequency table update immediately without another run. Duplicate percentages use the included mutants. **Overall success** always uses all mutation attempts.
+
+**Mutants by parent** ranks the original members by **Distinct successful**, the number of different passing hashes produced by that parent. Ties favor **New successful**, the number of those hashes absent from all successful parents in the region. Click any heading to sort. The pool index and cell locate the member on the grid. Hover over the short member ID for its full value. Migrant copies in different pools have separate rows.
+
+**Parent score** shows the parent's score. **Best successful score** shows the lowest score among all passing mutants of that parent, including repeats and matches to any parent. A mutant need not beat its parent to qualify. A dash appears when no mutant passes.
+
+Both scores use the source run’s scoring measure at the selected evaluation length. The successful-only filter leaves them unchanged. Hover over either score or use **Copy CSV** for the full value. If the snapshot has no usable scoring measure, both scores and **Beat parent** show a dash.
+
+**Beat parent** counts the **New successful** hashes for which at least one passing mutant scores strictly lower than its own parent. Each hash counts once per parent. Ties do not count.
+
+In each parent row, **Duplicate mutants** counts every occurrence of a hash after the first among that parent's included mutants. For example, if four passing siblings share one new hash and all beat their parent, they contribute one to **Beat parent** and three to **Duplicate mutants**. A repeated hash can also match another parent.
+
+Click **Copy CSV** above **Mutants by parent** to copy the headings and all rows in the current sort order. The export includes the visible columns in display order and uses full member IDs. In Excel, select the top-left cell and press **Ctrl+V**. Pasting into a text editor gives comma-separated values.
+
+The successful counts always show passing mutants. The duplicate and parent-match counts follow the checkbox above the results. A hash produced by two different parents counts once in each row's distinct count and once in the regional distinct count. **Own parent**, **Other parent** and **Novel mutants** count individual mutants, including repeated copies. The **Novel mutants** column includes every mutant whose hash matches no included parent. Parents with no passing offspring stay visible with zero successful mutants.
+
 The Grid viewer sets the two cutoffs on each legend independently when you open a generation or move to another one, including during playback. It aims to show the lowest 5% in pure blue and the highest 5% in pure red. Each heat-map cell with a displayed value counts once. Each occupied histogram square counts once, regardless of how many sorters it contains. Equal values stay together, so the actual percentages can vary, especially with small samples. A constant value stays blue.
 
 The full palette spans the space between the two cutoffs. The midpoint is green. The labels still show the actual range for that generation. For example, with cutoffs of 15 and 25, the grid shows values of 15 or less in blue, 20 in green, and 25 or more in red.

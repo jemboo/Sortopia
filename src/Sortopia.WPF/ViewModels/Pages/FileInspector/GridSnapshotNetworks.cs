@@ -54,6 +54,7 @@ public sealed partial class FileInspectorPageViewModel
 
     private void GridNetworkSelectionChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(ToroidalLatticeViewModel.SelectedRegion)) NotifyRegionAnalysis();
         if (args.PropertyName is nameof(SorterBinMovieViewModel.SelectedPosition) or nameof(ToroidalLatticeViewModel.HighlightedPoolIds))
             OnPropertyChanged(nameof(GridBinSummary));
         if (args.PropertyName is "SelectedGeneration" or "SelectedCell" or "SelectedPool" or "SelectedPosition" or "SelectedHistogram")

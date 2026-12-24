@@ -48,6 +48,7 @@
             Visibility="{Binding UsesGradient, Converter={StaticResource BoolVisibility}}" ToolTipService.ShowOnDisabled="True"
             ToolTip="Drag an edge or corner to resize, or drag inside to move. Shift-drag to draw a new region. Clear to show all pools." />
    </StackPanel>
+   <ContentPresenter Content="{Binding RegionAction, ElementName=Root}" VerticalAlignment="Bottom" />
   </WrapPanel>
   <Grid Grid.Row="2" Margin="0,2,0,10" Visibility="{Binding ShowPlaybackControls, ElementName=Root, Converter={StaticResource BoolVisibility}}">
    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>

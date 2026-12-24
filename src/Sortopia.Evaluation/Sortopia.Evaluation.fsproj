@@ -31,6 +31,7 @@
     <Compile Include="Sgd/DistinctSorterHashes.fs" />
     <Compile Include="Sgd/ToroidalMode.fs" />
     <Compile Include="Sgd/StandardSgd.fs" />
+    <Compile Include="Sgd/PoolMutationAnalysis.fs" />
     <Compile Include="Sgd/ToroidalPoolSet.fs" />
   </ItemGroup>
   <ItemGroup>

@@ -317,7 +317,13 @@ public sealed partial class FileInspectorPageViewModel : ViewModelBase, IDisposa
         foreach (var command in new[] { RefreshCommand, UpCommand, RootCommand, OpenFolderCommand, NextCommand, PreviousCommand, FilterCommand })
             command?.RaiseCanExecuteChanged();
     }
-    public void Cancel() { StopHistoryMonitoring(); browseCancellation?.Cancel(); inspectionCancellation?.Cancel(); BinMovie?.Pause(); Lattice?.Pause(); SnapshotMembers?.Cancel(); }
+    public void Cancel()
+    {
+        PoolAnalysis?.Dispose();
+        PoolAnalysis = null;
+        StopHistoryMonitoring(); browseCancellation?.Cancel(); inspectionCancellation?.Cancel();
+        BinMovie?.Pause(); Lattice?.Pause(); SnapshotMembers?.Cancel();
+    }
     public void Dispose()
     {
         columnSettings.Changed -= NotifyGridHeader;

@@ -31,7 +31,7 @@ public sealed partial class ToroidalLatticeTests
 {
     private sealed record GridNetworkFixture(string SummaryPath, Dictionary<int, string> Snapshots, sorterPoolSet Population);
 
-    private GridNetworkFixture NetworkFixture(bool prefixed = false)
+    private GridNetworkFixture NetworkFixture(bool prefixed = false, parameterSet? mutationSettings = null)
     {
         var project = Guid.NewGuid();
         var store = new SortopiaFileDb(temporary.FullName, project);
@@ -57,8 +57,9 @@ public sealed partial class ToroidalLatticeTests
         var testsKey = DataKey.create(project, "Setup", true, "tests", "1", sortopiaDataType.NewSortableTests(""), [], parameterSet.fromBindings([]), []);
         SaveValue(testsKey, sortopiaStorageData.NewSortableTests(tests));
         var dependencies = new[] { testsKey.Reference };
-        var parameters = parameterSet.fromBindings(new[] { ParameterBinding.create(ParamKeys.snapshotIntervalKey, 2),
-            ParameterBinding.fromText("Repl", parameterValueType.Integer, "0") });
+        var parameters = (mutationSettings ?? parameterSet.fromBindings([]))
+            .WithBinding(ParameterBinding.create(ParamKeys.snapshotIntervalKey, 2))
+            .WithBinding(ParameterBinding.fromText("Repl", parameterValueType.Integer, "0"));
         dataKey Key(sortopiaDataType type, parameterSet query, storedDataReference[]? inputs = null) => DataKey.create(project, "Results", false,
             "sorter-sgd.toroidal-scan.msrs.simple", "1", type, ListModule.OfSeq(query.ParamMap.Keys), query, ListModule.OfSeq(inputs ?? dependencies));
         var snapshots = new Dictionary<int, string>();

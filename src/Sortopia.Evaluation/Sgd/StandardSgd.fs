@@ -242,23 +242,28 @@ module StandardSgd =
 
     // Bound materialized networks, CE blocks and evaluation scratch independently
     // of population size. Keep all candidate results for the existing selection rules.
-    let private evaluationBatchSize = 128
+    let internal evaluationBatchSize = 128
 
-    let private evaluationLimit (rawCeLength: int<ceIndex>) =
-        min (float Int32.MaxValue) (float rawCeLength * 1.1) |> int |> UMX.tag<ceLength> |> Some
+    let internal mutateChild mutator (parent: sorterPoolMember) (childOffset: int) =
+        let cursor = parent.MutationIndex + UMX.tag childOffset
+        SorterModelMutator.makeMutantSorterModelFromIndexAndMod mutator parent.Model cursor parent.MutationMod
+
+    let internal paddedCeLength (rawCeLength: int<ceIndex>) =
+        min (float Int32.MaxValue) (float rawCeLength * 1.1) |> int |> UMX.tag<ceLength>
+
+    let internal evaluateBatch (options: ParallelOptions) tests limit models =
+        options.CancellationToken.ThrowIfCancellationRequested()
+        SorterSetEval.makeSorterModelEvalsWithOptions options models limit tests sorterEvalType.V1 (UMX.tag false)
 
     let evaluateModels (options: ParallelOptions) tests rawCeLength (models: sorterModel array) =
-        options.CancellationToken.ThrowIfCancellationRequested()
-        let padded = evaluationLimit rawCeLength
-        let evaluateBatch batch =
-            SorterSetEval.makeSorterModelEvalsWithOptions options batch padded tests sorterEvalType.V1 (UMX.tag false)
-        if models.Length <= evaluationBatchSize then evaluateBatch models
+        let evaluate = evaluateBatch options tests (Some (paddedCeLength rawCeLength))
+        if models.Length <= evaluationBatchSize then evaluate models
         else
             let results = Array.zeroCreate models.Length
             for offset in 0 .. evaluationBatchSize .. models.Length - 1 do
                 options.CancellationToken.ThrowIfCancellationRequested()
                 let count = min evaluationBatchSize (models.Length - offset)
-                let evaluated = Array.sub models offset count |> evaluateBatch
+                let evaluated = Array.sub models offset count |> evaluate
                 Array.blit evaluated 0 results offset count
             results
 
@@ -268,7 +273,7 @@ module StandardSgd =
         for index = 0 to members.Length - 1 do
             options.CancellationToken.ThrowIfCancellationRequested()
             let memberValue = members[index]
-            let materialized = SorterModel.makeSorter memberValue.Model (evaluationLimit rawCeLength)
+            let materialized = SorterModel.makeSorter memberValue.Model (Some (paddedCeLength rawCeLength))
             let saved = memberValue.Evaluation
             // The materialized ID includes the model, prefix and ordered suffix.
             // A changed cutoff may still produce exactly the same network.
@@ -457,8 +462,7 @@ module StandardSgd =
                         Array.init count (fun index -> offset + index)
                         |> EvaluationParallel.map options (fun index ->
                             let parent = parents[index / int settings.ChildrenPerParent]
-                            let cursor = parent.MutationIndex + UMX.tag (index % int settings.ChildrenPerParent)
-                            SorterModelMutator.makeMutantSorterModelFromIndexAndMod mutator parent.Model cursor parent.MutationMod)
+                            mutateChild mutator parent (index % int settings.ChildrenPerParent))
                     let evaluations = evaluateModels options evaluationTests pool.RawCeLength childModels
                     for index in 0 .. count - 1 do
                         let childIndex = offset + index

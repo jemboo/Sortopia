@@ -98,7 +98,13 @@
                                     </Style.Triggers></Style></TextBlock.Style>
                                 </TextBlock>
                                 <local:ToroidalLatticeView x:Name="PoolLatticeView" DataContext="{Binding Lattice}" ShowPlaybackControls="False" ShowDetails="False"
-                                    Visibility="{Binding DataContext.HasLattice, RelativeSource={RelativeSource AncestorType=local:SorterPoolSetGridPage}, Converter={StaticResource BoolVisibility}}" />
+                                    Visibility="{Binding DataContext.HasLattice, RelativeSource={RelativeSource AncestorType=local:SorterPoolSetGridPage}, Converter={StaticResource BoolVisibility}}">
+                                    <local:ToroidalLatticeView.RegionAction>
+                                        <Button AutomationProperties.AutomationId="AnalyzeRegionButton" Content="Analyze region" Margin="8,0,0,8"
+                                            DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=local:SorterPoolSetGridPage}}"
+                                            Command="{Binding AnalyzeRegionCommand}" ToolTip="{Binding AnalyzeRegionHint}" ToolTipService.ShowOnDisabled="True" />
+                                    </local:ToroidalLatticeView.RegionAction>
+                                </local:ToroidalLatticeView>
                             </Grid>
                         </Border>
                         <GridSplitter Grid.Row="1" Style="{StaticResource PaneSplitter}" ResizeDirection="Rows" AutomationProperties.Name="Resize heat map upper and lower sections" />

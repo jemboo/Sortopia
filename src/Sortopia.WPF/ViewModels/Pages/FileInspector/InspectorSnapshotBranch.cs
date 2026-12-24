@@ -45,6 +45,7 @@ public sealed partial class FileInspectorPageViewModel
     {
         if (snapshotBranchDisposed) return;
         BranchFromSnapshotCommand?.RaiseCanExecuteChanged();
+        NotifyRegionAnalysis();
         OnPropertyChanged(nameof(BranchSnapshotHint));
     }
 }

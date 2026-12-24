@@ -62,6 +62,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         RandomNetworksPageViewModel => "Random networks",
         SgdPageViewModel sgd => $"SGD {sgd.CurrentStep}",
         WorkspacePageViewModel => "Workspace",
+        FileInspectorPageViewModel { IsPoolAnalysis: true } => "SorterPool mutation analysis",
         FileInspectorPageViewModel { IsGridViewer: true } => "SorterPoolSet Grid viewer",
         FileInspectorPageViewModel => "File inspector",
         ResultsExecutionPageViewModel => "Results execution",
@@ -70,7 +71,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void OnSubpageChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (sender == CurrentPage && e.PropertyName is nameof(FileInspectorPageViewModel.IsGridViewer) or nameof(SgdPageViewModel.CurrentStep))
+        if (sender == CurrentPage && e.PropertyName is nameof(FileInspectorPageViewModel.IsGridViewer)
+            or nameof(FileInspectorPageViewModel.IsPoolAnalysis) or nameof(SgdPageViewModel.CurrentStep))
             OnPropertyChanged(nameof(PageTitle));
     }
 
