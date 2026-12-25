@@ -15,9 +15,9 @@ namespace Sortopia.FileDb.Tests;
 public sealed partial class PreparedExecutionTests
 {
     private (string Folder, string Path) ToroidalBranch(bool msrs, bool scan, bool diffuse = false, bool unified = false,
-        int migrationInterval = 1, int migrationCount = 1, bool msufK = false)
+        int migrationInterval = 1, int migrationCount = 1, bool msufK = false, int? minPathCount = null)
     {
-        var (world, original) = SgdWorkspace(msrs: msrs, sourceCount: 8, width: msufK ? 12 : 8, msufK: msufK);
+        var (world, original) = SgdWorkspace(msrs: msrs, sourceCount: 8, width: msufK ? 12 : 8, msufK: msufK, minPathCount: minPathCount);
         var originalRun = original.ResolvedRuns()[0];
         var setupSpans = originalRun.SetupParameterSpans.Value.Select(span => new parameterSpanDto { keyName = span.KeyName, values = span.Values.ToArray() }).ToArray();
         var initializer = Project("Lattice", new("Initial lattice", Results(ResultsFunctionNames.toroidal2dSorterPools,
@@ -39,7 +39,8 @@ public sealed partial class PreparedExecutionTests
             new(testsType, testsProject.Definition.id, ["PrefixLibId"], null)], [
             ParameterBinding.create(ParamKeys.sorterPoolLatticeWidthKey, 2), ParameterBinding.create(ParamKeys.sorterPoolLatticeHeightKey, 2),
             Bind("PrefixLibId", prefix, parameterValueType.PrefixLibId)]);
-        var name = msufK ? ResultsFunctionNames.toroidalMsufKSimpleSgd
+        var name = minPathCount.HasValue ? ResultsFunctionNames.toroidalMsufKSimpleSMaxPathsSgd
+            : msufK ? ResultsFunctionNames.toroidalMsufKSimpleSgd
             : unified ? (msrs ? ResultsFunctionNames.toroidalMsrsSimpleSgd : ResultsFunctionNames.toroidalMsuf4SimpleSgd) : diffuse
             ? (msrs ? ResultsFunctionNames.toroidalDiffuseMsrsSimpleSgd : ResultsFunctionNames.toroidalDiffuseMsuf4SimpleSgd)
             : scan
@@ -151,9 +152,9 @@ public sealed partial class PreparedExecutionTests
         Assert.Equal(initial, File.ReadAllBytes(initialPath));
     }
 
-    private void CheckToroidalBranch(bool msrs, bool scan, bool diffuse = false, bool unified = false, bool msufK = false)
+    private void CheckToroidalBranch(bool msrs, bool scan, bool diffuse = false, bool unified = false, bool msufK = false, int? minPathCount = null)
     {
-        var branch = ToroidalBranch(msrs, scan, diffuse, unified, msufK: msufK);
+        var branch = ToroidalBranch(msrs, scan, diffuse, unified, msufK: msufK, minPathCount: minPathCount);
         var folder = Isolate(branch.Folder);
         var path = Path.Combine(folder, "runParameters", Path.GetFileName(branch.Path));
         var item = RunParameterFiles.loadFile(path);
@@ -186,6 +187,19 @@ public sealed partial class PreparedExecutionTests
         var final = RunOutputFiles.loadSnapshot(folder, item, 6, Token);
         foreach (var snapshot in new[] { initial, final })
         {
+            if (minPathCount is int minimum)
+            {
+                var members = snapshot.Pools.SelectMany(pool => pool.Members).ToArray();
+                Assert.NotEmpty(members);
+                Assert.All(members, member =>
+                {
+                    var selected = Assert.IsType<sorterModel.SimpleS>(member.Model).Item;
+                    Assert.Equal(minimum, selected.MinPathCount.Value);
+                    Assert.NotEmpty(selected.Prefix);
+                    Assert.Equal(Sortopia.Models.Sorting.Simple.simpleSorterModelS.createWithMinPathCount(selected.Model, minimum).Activators,
+                        selected.Activators);
+                });
+            }
             Assert.All(snapshot.Pools.SelectMany(pool => pool.Members), member => Assert.Equal(2, member.Lifespan));
             var hashes = snapshot.Pools.SelectMany(pool => pool.Members).Select(member => Sortopia.Evaluation.SorterEval.getSequenceHash(member.Evaluation)).ToArray();
             Assert.Equal(hashes.Length, hashes.Distinct().Count());

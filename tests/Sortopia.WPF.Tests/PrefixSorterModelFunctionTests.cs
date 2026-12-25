@@ -167,6 +167,7 @@ public sealed class PrefixSorterModelFunctionTests
     [InlineData("sorter-sgd.standard.msuf_k.simple", "Rate")]
     [InlineData("sorter-sgd.from-pools.msuf_k.simple", "Rate")]
     [InlineData("sorter-sgd.toroidal.msuf_k.simple", "Rate")]
+    [InlineData("sorter-sgd.toroidal.msuf_k.simple-s-max-paths", "Rate")]
     public void MsufK_rejects_an_all_zero_triple_anywhere_in_either_sweep(string function, string suffix)
     {
         var definition = ResultsFunctionCatalog.require(function);

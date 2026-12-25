@@ -42,7 +42,7 @@ public sealed partial class PreparedExecutionTests
         ParameterBinding.create(ParamKeys.seedParaRateKey, 0.0),
         ParameterBinding.create(ParamKeys.seedSelfSymRateKey, 2.0)];
 
-    private (WorkspaceDocument World, ProjectDocument Consumer) SgdWorkspace(bool wrongFamily = false, parameterSpanDto[]? resultsSpans = null, sgdReportingConfig? reporting = null, sgdRunConfig? sgd = null, bool msrs = false, int sourceCount = 4, int width = 8, bool carryPrefix = false, bool msufK = false)
+    private (WorkspaceDocument World, ProjectDocument Consumer) SgdWorkspace(bool wrongFamily = false, parameterSpanDto[]? resultsSpans = null, sgdReportingConfig? reporting = null, sgdRunConfig? sgd = null, bool msrs = false, int sourceCount = 4, int width = 8, bool carryPrefix = false, bool msufK = false, int? minPathCount = null)
     {
         if (resultsSpans is not null)
             foreach (var span in resultsSpans.Where(span => span.keyName == "InitialSorterSelection"))
@@ -52,10 +52,12 @@ public sealed partial class PreparedExecutionTests
         var modelsType = sortopiaDataType.NewSorterModelSet("");
         var testsType = sortopiaDataType.NewSortableTests("");
         var sourceName = wrongFamily ? ResultsFunctionNames.prefixMssiSimpleSorterModels
+            : minPathCount.HasValue ? ResultsFunctionNames.prefixMsufKSimpleSMaxPathsSorterModels
             : msufK ? ResultsFunctionNames.prefixMsufKSimpleSorterModels
             : msrs ? ResultsFunctionNames.prefixMsrsSimpleSorterModels : ResultsFunctionNames.prefixMsuf4SimpleSorterModels;
         parameterBinding[] generatorParameters = [prefixBinding, Bind("SorterCount", sourceCount.ToString()), Bind("SorterSuccessFraction", "50%", parameterValueType.SorterSuccessFraction),
             Bind("Repl", "0"), Bind("RngType", "LCG", parameterValueType.Text)];
+        if (minPathCount is int minimum) generatorParameters = [..generatorParameters, ParameterBinding.create(ParamKeys.minPathCountKey, minimum)];
         if (msrs && !wrongFamily) generatorParameters = [..generatorParameters,
             Bind("StageWeights", "1,1,1", parameterValueType.OpsWeights)];
         if (msufK && !wrongFamily) generatorParameters = [..generatorParameters,

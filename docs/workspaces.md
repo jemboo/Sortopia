@@ -503,6 +503,8 @@ In the Workspace function selector, choose the algorithm and one of four endings
 
 For example, choose `sorter-model-set.prefix.msuf_k.simple-s-max-paths` for prefixed MSUF_K models with [path-based activation](models.md#selecting-suffix-stages-by-path-count). With 20 channels, set `MinPathCount` to `76` to accept pairs with at least 76 of the 80 possible paths. The suggested default uses the maximum for the channel count or prefix available when you add the field. The threshold is an absolute count. If you later change the width, check the new maximum in the input guidance. A threshold of zero activates every stage.
 
+To evolve those models, initialize the lattice with `sorter-pool-set.toroidal` and use `sorter-sgd.toroidal.msuf_k.simple-s-max-paths` with the same SortableTests. Standard, Scan, and Diffuse share the MSUF_K mutation settings. Each child inherits its parent's `MinPathCount` and recalculates activation after mutation. Set the threshold in the model generator only.
+
 | Catalog | Name | Function and required inputs |
 | --- | --- | --- |
 | Results | `sortable-tests.merge` | Generate merge-filtered tests; requires `SortableDataFormat` and `MergeLibId`. |

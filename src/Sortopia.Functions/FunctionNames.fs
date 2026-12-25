@@ -24,6 +24,7 @@ module ResultsFunctionNames =
     let toroidalDiffuseMsrsSimpleSgd : string<resultsFunctionName> = UMX.tag "sorter-sgd.toroidal-diffuse.msrs.simple"
     let toroidalMsuf4SimpleSgd : string<resultsFunctionName> = UMX.tag "sorter-sgd.toroidal.msuf4.simple"
     let toroidalMsufKSimpleSgd : string<resultsFunctionName> = UMX.tag "sorter-sgd.toroidal.msuf_k.simple"
+    let toroidalMsufKSimpleSMaxPathsSgd : string<resultsFunctionName> = UMX.tag "sorter-sgd.toroidal.msuf_k.simple-s-max-paths"
     let toroidalMsrsSimpleSgd : string<resultsFunctionName> = UMX.tag "sorter-sgd.toroidal.msrs.simple"
     let standardSortableTests : string<resultsFunctionName> = UMX.tag "sortable-tests.standard"
     let uniformMsceSimpleSorterModels : string<resultsFunctionName> = UMX.tag "sorter-model-set.uniform.msce.simple"

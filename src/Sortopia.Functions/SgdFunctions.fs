@@ -13,7 +13,7 @@ open Sortopia.Evaluation.Sgd
 open FunctionParameters
 
 module SgdFunctions =
-    type private modelFamily = Msuf4 | Msrs | MsufK
+    type private modelFamily = Msuf4 | Msrs | MsufK | MsufKMaxPaths
     type private populationSource = ModelSource | SelectedPoolSource | ToroidalPoolSource | ToroidalScanSource | ToroidalDiffuseSource | UnifiedToroidalSource
 
     let private resolveSource source parameters =
@@ -27,7 +27,11 @@ module SgdFunctions =
 
     let private usesLattice = function ToroidalPoolSource | ToroidalScanSource | ToroidalDiffuseSource -> true | _ -> false
 
-    let private familyName = function Msuf4 -> "MSUF4" | Msrs -> "MSRS" | MsufK -> "MSUF_K"
+    let private familyName = function Msuf4 -> "MSUF4" | Msrs -> "MSRS" | MsufK -> "MSUF_K" | MsufKMaxPaths -> "MSUF_K MaxPaths"
+
+    let private modelName = function
+        | MsufKMaxPaths -> "SimpleS MaxPaths MSUF_K"
+        | family -> $"Simple {familyName family}"
 
     let private distinctDescription =
         " Lifespan sets the maximum number of generations each member can participate in. Zero means unlimited. Members breed on their last turn and then leave before survivor selection. Migration preserves age." +
@@ -35,11 +39,17 @@ module SgdFunctions =
         "Keep the oldest birthday, then lowest member ID, then lowest pool ID. Apply hash filtering after survivor selection and migration. Global also filters generation-zero seeds; Local preserves initial selection as in legacy per-pool SGD. " +
         "When Global removes a duplicate, an eligible resident with an unused hash can reclaim the vacant slot. Interacting pools can refill from incoming mutants or migrants. Independent empty pools remain empty."
 
-    let private accepts family = function
-        | sorterModel.Simple (simpleSorterModel.Msuf4 _) -> family = Msuf4
-        | sorterModel.Simple (simpleSorterModel.Msrs _) -> family = Msrs
-        | sorterModel.Simple (simpleSorterModel.MsufK _) -> family = MsufK
-        | _ -> false
+    let private tryFamily = function
+        | sorterModel.Simple (simpleSorterModel.Msuf4 _) -> Some Msuf4
+        | sorterModel.Simple (simpleSorterModel.Msrs _) -> Some Msrs
+        | sorterModel.Simple (simpleSorterModel.MsufK _) -> Some MsufK
+        | sorterModel.SimpleS selected when selected.MinPathCount.IsSome ->
+            match selected.Model with
+            | simpleSorterModel.MsufK _ -> Some MsufKMaxPaths
+            | _ -> None
+        | _ -> None
+
+    let private accepts family model = tryFamily model = Some family
 
     let private modelsType = sortopiaDataType.SorterModelSet ""
     let private testsType = sortopiaDataType.SortableTests ""
@@ -132,12 +142,10 @@ module SgdFunctions =
                 for memberValue in pool.Members do
                     if not (accepts family memberValue.Model) then
                         let actual =
-                            match memberValue.Model with
-                            | sorterModel.Simple (simpleSorterModel.Msrs _) -> "a Simple MSRS model"
-                            | sorterModel.Simple (simpleSorterModel.MsufK _) -> "a Simple MSUF_K model"
-                            | sorterModel.Simple (simpleSorterModel.Msuf4 _) -> "a Simple MSUF4 model"
-                            | _ -> "an unsupported model"
-                        invalidArg "source" $"Pool-seeded {familyName family} SGD requires Simple {familyName family} models. The selected SorterPoolSet contains {actual}. Check the SorterPoolSet source project in setup."
+                            match tryFamily memberValue.Model with
+                            | Some found -> $"a {modelName found} model"
+                            | None -> "an unsupported model"
+                        invalidArg "source" $"Pool-seeded {familyName family} SGD requires {modelName family} models. The selected SorterPoolSet contains {actual}. Check the SorterPoolSet source project in setup."
                     if SorterModel.getChannelCount memberValue.Model <> SortableTests.getChannelCount tests then invalidArg "source" "Source pool members and tests must have matching channel counts."
             // Selected seeds begin a new ancestry interval. Do not retain the
             // source's potentially large genealogy in the preparation cache.
@@ -185,7 +193,7 @@ module SgdFunctions =
             SimpleSorterModelMutator.getMsuf4ModelMutator channels rng (UMX.tag true)
                 (required ParamKeys.seedModificationRateKey parameters |> UMX.tag)
                 modification ortho para selfSym variant
-        | MsufK ->
+        | MsufK | MsufKMaxPaths ->
             // Snapshots made with the original contract shared the unfolding weights.
             let seedOrtho, seedPara, seedSelfSym =
                 match parameters.TryFind ParamKeys.seedOrthoRateKey, parameters.TryFind ParamKeys.seedParaRateKey,
@@ -199,7 +207,12 @@ module SgdFunctions =
         | Msrs ->
             SimpleSorterModelMutator.getMsrsModelMutator rng (UMX.tag true)
                 modification ortho para selfSym variant
-        |> sorterModelMutator.Simple
+        |> fun underlying ->
+            match family with
+            | MsufKMaxPaths ->
+                // The parent supplies MinPathCount. Recompute activation after mutating the underlying stages.
+                simpleSorterModelSMutator.create underlying 0.0 |> sorterModelMutator.SimpleS
+            | _ -> sorterModelMutator.Simple underlying
 
     let private evolve family sourceMode (host: runHost) (sampler: EvolutionSampler) (plan: evolutionSamplingPlan) =
         let sourceMode = resolveSource sourceMode host.Parameters
@@ -239,11 +252,9 @@ module SgdFunctions =
     /// Use the same family-specific mutation rules for snapshot analysis and evolution.
     let modelMutator parameters model =
         let family =
-            match model with
-            | sorterModel.Simple (simpleSorterModel.Msuf4 _) -> Msuf4
-            | sorterModel.Simple (simpleSorterModel.Msrs _) -> Msrs
-            | sorterModel.Simple (simpleSorterModel.MsufK _) -> MsufK
-            | _ -> invalidArg "snapshot" "Snapshot inspection requires Simple MSUF4, MSRS or MSUF_K models."
+            match tryFamily model with
+            | Some family -> family
+            | None -> invalidArg "snapshot" "Snapshot inspection requires Simple MSUF4, MSRS, MSUF_K or SimpleS MaxPaths MSUF_K models."
         createMutator family (SorterModel.getChannelCount model) parameters
 
     /// Recreate the original mutation configuration from saved snapshot query values.
@@ -358,11 +369,15 @@ module SgdFunctions =
 
     let private toroidalDefinition family version parameters support =
         let parameters = SgdParameterContract.toroidalParameters parameters
+        let activation =
+            if family = MsufKMaxPaths then
+                "Each child inherits MinPathCount from its parent and reselects suffix stages after mutation, starting with the final prefix stage. "
+            else ""
         FunctionDefinition.results version parameters
             [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
             (SgdParameterContract.toroidalSupport support) (execute family UnifiedToroidalSource)
         |> fun definition -> { definition with Prepare = prepare family UnifiedToroidalSource; SupportsEvolutionReporting = true }
-        |> FunctionDefinition.describe ($"Evolve the entire toroidal pool set using Simple {familyName family} models and the exact source SortableTests. " +
+        |> FunctionDefinition.describe ($"Evolve the entire toroidal pool set using {modelName family} models and the exact source SortableTests. " + activation +
             "Standard supports sparse lattices. Set MigrationInterval or MigrationCount to zero to disable migration. " +
             "Scan uses dwell time and requires a full lattice. Diffuse uses a grid diffusion seed and requires a full 2D lattice. " +
             "RngType is shared with mutation. Each sweep value contains a complete mode and its case settings. " +
@@ -374,6 +389,7 @@ module SgdFunctions =
     let standardMsufKSimple = definition MsufK "2" SgdParameterContract.msufKParameters SgdParameterContract.msufKSupport
     let fromPoolsMsufKSimple = poolDefinition MsufK "3" SgdParameterContract.msufKParameters SgdParameterContract.msufKSupport
     let toroidalMsufKSimple = toroidalDefinition MsufK "3" SgdParameterContract.msufKParameters SgdParameterContract.msufKSupport
+    let toroidalMsufKSimpleSMaxPaths = toroidalDefinition MsufKMaxPaths "1" SgdParameterContract.msufKParameters SgdParameterContract.msufKSupport
 
     let legacyStandardMsufK = definition MsufK "1" SgdParameterContract.requiredParameters SgdParameterContract.msufKSupport
     let legacyFromPoolsMsufK = poolDefinition MsufK "2" SgdParameterContract.requiredParameters SgdParameterContract.msufKSupport

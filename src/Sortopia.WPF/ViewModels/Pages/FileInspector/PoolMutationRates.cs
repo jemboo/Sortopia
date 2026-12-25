@@ -1,5 +1,6 @@
 using System.Globalization;
 using Sortopia.Models.Sorting;
+using Sortopia.Models.Sorting.Simple;
 using Sortopia.Runs;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
@@ -27,9 +28,14 @@ public sealed class PoolMutationRate(paramKey<double> key, double source, Action
 
 public sealed record PoolMutationRateGroup(string Label, PoolMutationRate[] Fields)
 {
+    // Only the editor needs the underlying family. Keep the full model for mutation and evaluation.
+    internal static simpleSorterModel Family(sorterModel model) =>
+        model is sorterModel.SimpleS { Item: { MinPathCount: not null } selected } && selected.Model.IsMsufK
+            ? selected.Model : SorterModel.asSimpleSorterModel(model);
+
     internal static PoolMutationRateGroup[] Create(sorterModel model, parameterSet settings, Action changed)
     {
-        var family = SorterModel.asSimpleSorterModel(model);
+        var family = Family(model);
         PoolMutationRate Rate(paramKey<double> key, paramKey<double>? legacy = null)
         {
             var saved = settings.TryFind(key) ?? (legacy is null ? null : settings.TryFind(legacy));

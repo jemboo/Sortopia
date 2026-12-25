@@ -19,6 +19,13 @@ public sealed partial class PreparedExecutionTests
         => CheckToroidalBranch(false, mode == "Scan", mode == "Diffuse", unified: true, msufK: true);
 
     [Theory]
+    [InlineData("Standard", 48)]
+    [InlineData("Scan", 44)]
+    [InlineData("Diffuse", 48)]
+    public void MsufK_MaxPaths_inherits_threshold_through_resume_and_lineage_replay(string mode, int minimum)
+        => CheckToroidalBranch(false, mode == "Scan", mode == "Diffuse", unified: true, msufK: true, minPathCount: minimum);
+
+    [Theory]
     [InlineData(false, "Standard")]
     [InlineData(false, "Scan")]
     [InlineData(false, "Diffuse")]

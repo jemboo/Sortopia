@@ -265,6 +265,23 @@ public sealed partial class ToroidalLatticeTests
     });
 
     [Fact]
+    public void MaxPaths_analysis_keeps_the_parents_threshold_when_mutating_msuf_k()
+    {
+        var generator = SimpleSorterModelGen.makeUniform(rngFactory.SmxFactory, 20, [], 24, simpleSorterModelType.MsufK, true);
+        var parent = sorterModel.NewSimpleS(simpleSorterModelSGen.createWithMinPathCount(generator, 76).MakeSorterModelFromIndex(0));
+        var settings = AnalysisSettings().WithBinding(ParameterBinding.create(ParamKeys.seedModificationRateKey, 0.1));
+        var groups = PoolMutationRateGroup.Create(parent, settings, () => { });
+        Assert.Equal(new[] { "MSRS seed", "Unfolding" }, groups.Select(row => row.Label));
+        var mutator = SgdFunctions.modelMutator(settings, parent);
+        var child = SorterModelMutator.makeMutantSorterModelFromIndexAndMod(mutator, parent, 0, 0);
+        var activated = Assert.IsType<sorterModel.SimpleS>(child).Item;
+        Assert.Equal(76, activated.MinPathCount.Value);
+        Assert.Equal(simpleSorterModelS.createWithMinPathCount(activated.Model, 76).Activators, activated.Activators);
+        var independent = sorterModel.NewSimpleS(simpleSorterModelSGen.create(generator, 0.5).MakeSorterModelFromIndex(0));
+        Assert.Throws<ArgumentException>(() => SgdFunctions.modelMutator(settings, independent));
+    }
+
+    [Fact]
     public void Unfolding_editors_keep_seed_weights_and_source_rates_independent()
     {
         foreach (var family in new[] { simpleSorterModelType.Msuf4, simpleSorterModelType.MsufK })

@@ -69,6 +69,7 @@ public sealed partial class WorkspacePageViewModel
 
     private static string BranchFunction(string source)
     {
+        if (source == ResultsFunctionNames.toroidalMsufKSimpleSMaxPathsSgd) return source;
         var family = source.EndsWith(".msuf4.simple", StringComparison.Ordinal) ? "msuf4.simple"
             : source.EndsWith(".msuf_k.simple", StringComparison.Ordinal) ? "msuf_k.simple"
             : source.EndsWith(".msrs.simple", StringComparison.Ordinal) ? "msrs.simple"
