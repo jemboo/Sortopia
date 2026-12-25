@@ -80,6 +80,13 @@
                                         <TextBlock Grid.Column="1" Text="{Binding Mutation.OverallRate.Value, StringFormat=G3}" TextAlignment="Right" VerticalAlignment="Center" />
                                     </Grid>
                                 </Grid>
+                                <DockPanel x:Name="ActivatorRatePanel" Visibility="{Binding ShowActivatorRate, Converter={StaticResource BoolVisibility}}" IsEnabled="{Binding CanChooseMutation}" Margin="0,0,0,6">
+                                    <Label Content="Activation flip rate" Target="{Binding ElementName=ActivatorRateSlider}" Style="{StaticResource FieldLabel}" />
+                                    <TextBlock DockPanel.Dock="Right" Width="52" Text="{Binding ActivatorMutationRate, StringFormat=P1}" TextAlignment="Right" VerticalAlignment="Center" />
+                                    <Slider x:Name="ActivatorRateSlider" Minimum="0" Maximum="1" SmallChange="0.001" LargeChange="0.05"
+                                            Value="{Binding ActivatorMutationRate, Mode=TwoWay}" VerticalAlignment="Center"
+                                            AutomationProperties.Name="Activation flip rate" ToolTip="Probability of flipping each independent activator after mutating the model. Zero leaves existing activators unchanged." />
+                                </DockPanel>
                                 <DockPanel Visibility="{Binding Mutation.HasUnfoldingRate, Converter={StaticResource BoolVisibility}}" IsEnabled="{Binding CanChooseMutation}">
                                     <Label Content="Unfolding modification rate" Target="{Binding ElementName=UnfoldingRateSlider}" Style="{StaticResource FieldLabel}" />
                                     <TextBlock DockPanel.Dock="Right" Width="44" Text="{Binding Mutation.UnfoldingRate.Value, StringFormat=G3}" TextAlignment="Right" VerticalAlignment="Center" />

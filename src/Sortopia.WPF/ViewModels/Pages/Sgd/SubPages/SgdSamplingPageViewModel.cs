@@ -14,6 +14,7 @@ public sealed class SgdSamplingPageViewModel : SgdResultsViewModel
     private readonly SgdSetupPageViewModel setup;
     private readonly SgdOperation operation;
     private GenerationDraw? generationResult;
+    private simpleSActivation? latestActivation;
     private bool sampleToB;
 
     internal SgdSamplingPageViewModel(SgdSetupPageViewModel setup, SgdOperation operation, Action<SearchCandidate> evolve)
@@ -27,6 +28,7 @@ public sealed class SgdSamplingPageViewModel : SgdResultsViewModel
         StopCommand = new RelayCommand(operation.Stop, () => IsRunning && operation.CanStop);
         EvolveSelectionCommand = new RelayCommand(() => evolve(NetworkHistory.Current!.Sample!), () => CanEvolveSelection);
         operation.Changed += NotifyCommands;
+        setup.PropertyChanged += (_, _) => NotifyCommands();
         Generator.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(Generator.ChannelCount)) UpdateBestKnownNetworks(Generator.ChannelCount);
@@ -47,6 +49,7 @@ public sealed class SgdSamplingPageViewModel : SgdResultsViewModel
     internal bool LatestMatchesSetup => LatestCandidate is not null && GenerationResult is { } draw
         && draw.Method == Generator.Method && draw.Channels == Generator.ChannelCount
         && int.TryParse(Generator.CountText, out var stages) && stages == draw.Stages
+        && setup.MatchesActivation(latestActivation)
         && Generator.Prefix.Selected.Matches(SimpleSorterModel.getPrefix(LatestCandidate.Model));
     public NetworkCheckResult? Usage => LatestCandidate?.RawUsage;
     public long GeneratedCount { get; private set; }
@@ -74,6 +77,7 @@ public sealed class SgdSamplingPageViewModel : SgdResultsViewModel
     private Task StartAsync(bool repeat)
     {
         var recipe = Generator.Snapshot();
+        var activated = setup.ActivatedGenerator(recipe.ConfiguredGenerator!);
         var group = SampleToB ? SecondGroup : FirstGroup;
         var samples = Generator.SamplesFor(recipe.Width);
         var useAvx512 = setup.UseAvx512;
@@ -89,8 +93,11 @@ public sealed class SgdSamplingPageViewModel : SgdResultsViewModel
                 while (true)
                 {
                     var draw = recipe;
-                    var candidate = await Task.Run(() => NetworkSearch.Prepare(draw.Label, draw.CreateModel(), samples, token, inputs), token);
+                    var candidate = await Task.Run(() => activated is null
+                        ? NetworkSearch.Prepare(draw.Label, draw.CreateModel(), samples, token, inputs)
+                        : NetworkSearch.Prepare(draw.Label, activated.MakeSorterModelFromId(draw.ModelId), samples, token, inputs), token);
                     token.ThrowIfCancellationRequested();
+                    latestActivation = activated?.Activation;
                     if (repeat) Generator.SeedText = draw.Seed.ToString(CultureInfo.InvariantCulture);
                     GenerationResult = new(draw.Method, draw.Width, draw.Size, draw.Seed,
                         candidate.Usage.Failed, candidate.Usage.Tested, candidate.Usage.Coverage, draw.PrefixName);

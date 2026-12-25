@@ -73,11 +73,13 @@ public sealed class FunctionParameterSupportTests
     [InlineData("simple")]
     [InlineData("simple-r")]
     [InlineData("simple-s")]
+    [InlineData("simple-s-max-paths")]
     public void Constructor_defaults_are_provided_without_UI_fallback_and_only_for_missing_keys(string constructor)
     {
         var expected = new Dictionary<string, string> { ["SorterCount"] = "100" };
         if (constructor == "simple-r") { expected["AMax"] = "1"; expected["AInitial"] = "0"; }
         if (constructor == "simple-s") expected["ActivationProbability"] = "0.5";
+        if (constructor == "simple-s-max-paths") expected["MinPathCount"] = "32";
         var providers = SetupFunctionCatalog.functions.Where(entry => entry.Value.SortopiaDataTypes.Any(type => type.IsSorterModelSet)
                 && entry.Key.EndsWith($".{constructor}", StringComparison.Ordinal))
             .Select(entry => (entry.Value.RequiredParameters, entry.Value.ParameterSupport))
@@ -104,7 +106,7 @@ public sealed class FunctionParameterSupportTests
     public void Copy_provider_supplies_registered_model_defaults_for_source_query_keys()
     {
         var expected = new Dictionary<string, string> {
-            ["AMax"] = "1", ["AInitial"] = "0", ["ActivationProbability"] = "0.5", ["ExcludeSelfCe"] = "True",
+            ["AMax"] = "1", ["AInitial"] = "0", ["ActivationProbability"] = "0.5", ["MinPathCount"] = "96", ["ExcludeSelfCe"] = "True",
             ["OrthoGenRate"] = "1", ["ParaGenRate"] = "1", ["SelfSymGenRate"] = "1", ["StageWeights"] = "1,1,1",
             ["Seed4Weights"] = "1,1,1", ["Seed6Weights"] = "1,1,1,1,1,1,1", ["UnfoldingWeights"] = "1,1,1;1,1,1",
             ["SorterSuccessFraction"] = "99%", ["SorterCount"] = "100", ["StageLength"] = "1", ["RngType"] = "SplitMix64", ["Repl"] = "0"

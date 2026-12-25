@@ -14,7 +14,7 @@ type internal simpleModelConstructor = {
     Name: string
     Parameters: paramKeyDescriptor list
     Description: string
-    Guidance: string
+    Guidance: parameterBinding list -> parameterSpan list -> string
     ValidateCombinations: parameterBinding list -> parameterSpan list -> unit
     Defaults: parameterDefaultContext -> parameterBinding list
     EditorRules: Map<string<paramKeyName>, parameterEditorRule>
@@ -31,7 +31,7 @@ type internal simpleModelAlgorithm = {
     Version: string
     Description: modelPrefixMode -> simpleModelConstructor -> string
     CombinationError: modelPrefixMode -> parameterBinding list -> parameterSpan list -> string
-    ParameterSupport: bool -> modelPrefixMode -> string -> functionParameterSupport
+    ParameterSupport: bool -> modelPrefixMode -> (parameterBinding list -> parameterSpan list -> string) -> functionParameterSupport
     SuffixStages: modelPrefixMode -> parameterSet -> int<stageLength>
     Create: rngFactory -> int<channelCount> -> ce array -> int<stageLength> -> parameterSet -> simpleSorterModelGen
 }

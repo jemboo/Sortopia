@@ -55,7 +55,7 @@ SGD's `SimpleGenerationSettings` uses typed OPS and six-channel seed editors, pr
 
 Choose `sorter-model-set.prefix.msuf_k.simple` for a catalog prefix or
 `sorter-model-set.uniform.msuf_k.simple` for an unprefixed model. Both also support
-`simple-r` and `simple-s`. Use Simple for SGD.
+`simple-r`, `simple-s`, and `simple-s-max-paths`. Use Simple for SGD.
 
 For each stage Sortopia finds the smallest even seed width of at least four
 that can double to the requested channel count. It pairs the seed channels
@@ -114,6 +114,21 @@ including those beyond the current CE cutoff. The table itself is never saved.
 The updated reader loads earlier expanded models and checkpoints directly.
 New compact files require an updated reader. Other MSUF_K widths keep the
 expanded representation. No configuration or parameter changes are required.
+
+## Selecting suffix stages by path count
+
+In the Workspace, select a function ending in `.simple-s-max-paths` and set `MinPathCount` to an integer from zero through `Stage.getMaxPairPathCount` for the model width. For 20 channels the maximum is 80. To accept stage pairs with at least 76 paths, use the following constructors.
+
+```fsharp
+let generator = simpleSorterModelSGen.createWithMinPathCount baseGenerator 76<stagePathCount>
+let selected = simpleSorterModelS.createWithMinPathCount model 76<stagePathCount>
+```
+
+All prefix stages stay active. The last prefix stage is the starting point for `Stage.getPathCount`. Each suffix stage becomes active when its path count with the last active stage meets or exceeds the threshold. If the first suffix stage falls short, the next candidate is still compared with the last prefix stage. If none qualify, the sorter contains only the prefix. Without a prefix, the first suffix stage is always active. The `createWithMaxPaths` constructors use the exact maximum and preserve the original generator identity at that setting.
+
+The prefix and the MSCE suffix are grouped separately in source order with `stageSequence.createFromCes`. All CEs in an MSCE suffix group receive the same Boolean activator. The other models use one activator per native suffix stage. The returned model retains the original suffix and stores the selection in `Activators`.
+
+Children inherit `MinPathCount`. The SimpleS mutator changes the underlying model first, then recomputes all stage decisions, including MSCE grouping. The flip rate has no effect on the child or its ID. Saved path-based models store the threshold and derive the flags on load. Older saved models contain only flags and retain their original independent activation behavior. Ordinary `.simple-s` models still use `ActivationProbability` and independent flips.
 
 ## Fixed prefixes
 

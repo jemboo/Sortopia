@@ -67,6 +67,17 @@ Sorting tests cover comparator/stage boundaries, exhaustive four-channel binary 
 
 Build and run all tests with `dotnet build Sortopia.sln -c Release` and `dotnet test --solution Sortopia.sln -c Release --no-build`. The page was also rendered offscreen at normal and small sizes, with WPF binding-error capture and live dispatcher-timer playback.
 
+## SGD SimpleS
+
+Open **SGD SimpleS** from Home. It has its own Setup, Sampling, Evolution, and history. Switching between SGD and SGD SimpleS preserves the state of both pages during the session.
+
+* **MaxPaths** starts with the maximum path count for the selected width. For example, at 20 channels you can lower `MinPathCount` from 80 to 76. Each suffix stage must reach the threshold with the last active stage, starting with the final prefix stage. Without a prefix, the first suffix stage stays active. Evolution recalculates the selection when you change the prefix and after every mutation.
+* **Probability** activates each suffix stage independently, or each CE for MSCE. The initial probability defaults to 0.5. In Evolution, the **Activation flip rate** controls how often a Boolean changes. It starts at 5% and can be set to zero.
+
+Choose **All CEs** to inspect the original stages. A shaded column marked **OFF** is deactivated. A **MIX** column has both active and inactive CEs. Dashed lines with hollow endpoints indicate skipped comparisons. Hover over a CE to see whether it was skipped or how often it swapped. Active comparisons that made zero swaps still use a solid line.
+
+The activation summary follows the selected sample, parent, or child, including graph and history selections. Its counts exclude the fixed prefix. The **OFF** list uses the stage numbers from **All CEs**, so its numbering includes any prefix stages. Hover over the list to read longer selections. Evaluation, scoring, duplicate detection, **Compact**, and **Copy** use only the active network, including the fixed prefix.
+
 ## Sampling and Evolution prefixes
 
 The Sampling and Evolution pages offer **None** and the catalog prefixes available for the current channel count. Sampling keeps the selected prefix fixed while generating suffixes. Evolution inherits the selected sample's prefix; changing it while stopped retests the existing suffix as a new parent and resets the generation count. Stopping that retest keeps the previous parent and prefix.

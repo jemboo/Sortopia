@@ -9,7 +9,7 @@ open Sortopia.Models.Sorting
 open Sortopia.Models.Sorting.Simple
 open Sortopia.Models.Sorting.Simple.Ce
 
-/// Mutates the underlying model and independently applies boolean flips to activators.
+/// Direct flips apply only to independent activators. Path-based models derive them from the child.
 type simpleSorterModelSMutator =
     private {
         modelMutator: simpleSorterModelMutator
@@ -40,10 +40,19 @@ type simpleSorterModelSMutator =
         | SmmMsuf6RandMutate m -> m.RngFactory
         | SmmMsufKRandMutate m -> m.RngFactory
 
-    member this.MakeSorterModelId (parent: simpleSorterModelS) index modd =
-        CommonMutator.makeSorterModelId (SimpleSorterModelS.getId parent) this.Id index modd
+    member internal this.MutatorIdFor (parent: simpleSorterModelS) =
+        match parent.MinPathCount with
+        | None -> this.Id
+        | Some minimum ->
+            // The unused flip rate must not change the child's ID or mutation RNG.
+            [box "simpleSorterModelSMutator/minPathCount/v1"; box (SimpleSorterModelMutator.getId this.ModelMutator)
+             box (int minimum)]
+            |> GuidUtils.guidFromObjs |> UMX.tag<sorterModelMutatorId>
 
-    member this.MakeSorterModelFromId (parent: simpleSorterModelS) (id: Guid<sorterModelId>) =
+    member this.MakeSorterModelId (parent: simpleSorterModelS) index modd =
+        CommonMutator.makeSorterModelId (SimpleSorterModelS.getId parent) (this.MutatorIdFor parent) index modd
+
+    member private this.MutateIndependentActivators (parent: simpleSorterModelS) (id: Guid<sorterModelId>) =
         let model, activators =
             match this.ModelMutator, parent.Model with
             | SmmMsceRandMutate mutator, simpleSorterModel.Msce source ->
@@ -65,6 +74,13 @@ type simpleSorterModelSMutator =
         let values = activators |> Array.map (fun value ->
             if float (rng.NextUInt()) / 4294967296.0 < this.ActivatorMutationRate then not value else value)
         simpleSorterModelS.create model values
+
+    member this.MakeSorterModelFromId (parent: simpleSorterModelS) (id: Guid<sorterModelId>) =
+        match parent.MinPathCount with
+        | None -> this.MutateIndependentActivators parent id
+        | Some minimum ->
+            let child = SimpleSorterModelMutator.makeMutantSorterModelFromId this.ModelMutator parent.Model id
+            simpleSorterModelS.createWithMinPathCount child minimum
 
     member this.MakeSorterModelFromIndexAndMod (parent: simpleSorterModelS) index modd =
         this.MakeSorterModelFromId parent (this.MakeSorterModelId parent index modd)

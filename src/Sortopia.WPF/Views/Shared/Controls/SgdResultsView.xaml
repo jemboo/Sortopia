@@ -45,6 +45,25 @@
         </Grid.RowDefinitions>
         <Border Grid.Row="0" Visibility="{Binding ShowResultPanes, Converter={StaticResource BoolVisibility}}" Background="{StaticResource Workspace.Surface}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="8" Padding="10">
             <DockPanel x:Name="NetworkViewer" Visibility="{Binding ShowResultPanes, Converter={StaticResource BoolVisibility}}">
+                <Viewbox DockPanel.Dock="Top" Visibility="{Binding HasActivationSummary, Converter={StaticResource BoolVisibility}}"
+                         Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,0,0,3">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="ActivationSummary" Text="{Binding ActivationSummary}"
+                                   Foreground="{StaticResource Workspace.TextPrimary}" FontWeight="SemiBold" />
+                        <Canvas Width="35" Height="16" Margin="12,0,5,0" VerticalAlignment="Center">
+                            <Line X1="4" X2="31" Y1="8" Y2="8" Stroke="#C09ACD" StrokeDashArray="3 2" StrokeThickness="1.6" />
+                            <Ellipse Width="6" Height="6" Canvas.Left="1" Canvas.Top="5" Stroke="#C09ACD" StrokeThickness="1.5" />
+                            <Ellipse Width="6" Height="6" Canvas.Left="28" Canvas.Top="5" Stroke="#C09ACD" StrokeThickness="1.5" />
+                        </Canvas>
+                        <TextBlock Text="Deactivated in All CEs" Foreground="#E4B9F3" ToolTip="OFF marks a whole stage. MIX marks an MSCE stage with both active and inactive comparisons." />
+                        <TextBlock x:Name="InactiveStageList" Text="{Binding InactiveStageNumbers}" MaxWidth="390"
+                                   Margin="14,0,0,0" TextTrimming="CharacterEllipsis" Foreground="#E4B9F3">
+                            <TextBlock.ToolTip>
+                                <TextBlock Text="{Binding InactiveStageNumbers}" MaxWidth="460" TextWrapping="Wrap" />
+                            </TextBlock.ToolTip>
+                        </TextBlock>
+                    </StackPanel>
+                </Viewbox>
                 <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="0,1,0,0" Margin="0,6,0,0" Padding="0,6,0,0">
                     <Grid>
                         <Grid.ColumnDefinitions>

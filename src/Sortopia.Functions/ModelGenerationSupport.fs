@@ -109,7 +109,7 @@ module internal ModelGenerationSupport =
             | modelPrefixMode.CatalogPrefix -> "Channel count and prefix stage length come from PrefixLibId. SorterSuccessFraction determines the random suffix capacity; the fixed prefix is always added. "
             | modelPrefixMode.NoPrefix -> "ChannelCount sets the width; SorterSuccessFraction determines the stage capacity with zero prefix stages. The generated models have no fixed prefix. "
         let tests = if includeTests then "Generates full sortable tests using ChannelCount and SortableDataFormat. Tests and models have separate output projections. " else ""
-        stageSuggestion source algorithm defaults spans + constructorGuidance + dimensions
+        stageSuggestion source algorithm defaults spans + constructorGuidance defaults spans + dimensions
         + "Choose 50%, 90%, or 99% of generated networks sorting every input. These budgets are provisional; custom weights and inactive entries can change the actual success rate. "
         + tests + "Repl selects a reproducible batch of SorterCount models. " + weights
 

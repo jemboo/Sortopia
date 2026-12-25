@@ -63,6 +63,7 @@ public sealed class FunctionParameterEditorTests
     [InlineData("sorter-model-set.uniform.mssi.simple-r", "AMax", "-1", "0", "0 or greater")]
     [InlineData("sorter-model-set.uniform.mssi.simple-r", "AInitial", "bad", "-1", "[-AMax, AMax]")]
     [InlineData("sorter-model-set.uniform.mssi.simple-s", "ActivationProbability", "1.1", "0.5", "between 0 and 1")]
+    [InlineData("sorter-model-set.uniform.mssi.simple-s-max-paths", "MinPathCount", "-1", "76", "Minimum paths")]
     [InlineData("sorter-model-set.uniform.msuf4.simple", "OrthoGenRate", "-1", "0", "normalized together")]
     [InlineData("sorter-model-set.uniform.msuf4.simple", "ParaGenRate", "-1", "0", "normalized together")]
     [InlineData("sorter-model-set.uniform.msuf4.simple", "SelfSymGenRate", "-1", "0", "normalized together")]

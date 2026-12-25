@@ -10,7 +10,7 @@ module SetupFunctionCatalog =
             SetupFunctionNames.standardTests, SetupFunctions.standardTests
             SetupFunctionNames.evaluationSource, SetupFunctions.evaluationSource
             SetupFunctionNames.poolSource, PoolSourceFunctions.source
-            yield! ModelGenerationCatalog.setup ModelGenerators.algorithms |> List.map (fun (name, definition) -> UMX.tag name, definition)
+            yield! ModelGenerationCatalog.setup ModelGenerationCatalog.current |> List.map (fun (name, definition) -> UMX.tag name, definition)
         ]
 
     let require name =
@@ -20,7 +20,7 @@ module SetupFunctionCatalog =
     let outputs name = (require name).DataTypes |> Map.toList
 
     let private previous : Map<string<setupFunctionName>, functionDefinition<setupFunction>> =
-        ModelGenerationCatalog.setup [ModelGenerators.legacyMsufK]
+        ModelGenerationCatalog.setup ModelGenerationCatalog.previous
         |> List.map (fun (name, definition) -> UMX.tag name, definition) |> Map.ofList
 
     let forSavedVersion name version =

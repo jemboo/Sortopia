@@ -26,19 +26,27 @@ public sealed class ModelGenerationDefinitionTests
     [InlineData("msuf_k", "2", "MSRS seed unfolding (MSUF_K)")]
     public void Algorithm_registrations_preserve_published_versions_and_descriptions(string algorithm, string version, string description)
     {
-        void Check<T>(functionDefinition<T> definition, bool selects)
+        void Check<T>(functionDefinition<T> definition, bool selects, bool threshold)
         {
-            Assert.Equal(selects ? (int.Parse(version) + 2).ToString() : version, definition.Version);
+            Assert.Equal((int.Parse(version) + (selects ? 2 : 0) + (threshold ? 1 : 0)).ToString(), definition.Version);
             Assert.Contains(description, definition.Description);
+            Assert.Equal(threshold, definition.RequiredParameters.Any(key => key.Name == "MinPathCount"));
         }
 
-        foreach (var constructor in new[] { "simple", "simple-r", "simple-s" })
+        foreach (var constructor in new[] { "simple", "simple-r", "simple-s", "simple-s-max-paths" })
         foreach (var group in new[] { "sorter-model-set.uniform", "sorter-model-set.prefix", "sorter-eval-inputs.standard" })
         {
             // Names and versions participate in saved identities across every catalog variant.
             var name = $"{group}.{algorithm}.{constructor}";
-            Check(ResultsFunctionCatalog.require(ResultsName(name)), group == "sorter-eval-inputs.standard");
-            if (group != "sorter-model-set.prefix") Check(SetupFunctionCatalog.require(name), group == "sorter-eval-inputs.standard");
+            bool selects = group == "sorter-eval-inputs.standard", threshold = constructor == "simple-s-max-paths";
+            Check(ResultsFunctionCatalog.require(ResultsName(name)), selects, threshold);
+            if (group != "sorter-model-set.prefix") Check(SetupFunctionCatalog.require(name), selects, threshold);
+            if (threshold)
+            {
+                var previous = (int.Parse(version) + (selects ? 2 : 0)).ToString();
+                Check(ResultsFunctionCatalog.forSavedVersion(ResultsName(name), previous), selects, false);
+                if (group != "sorter-model-set.prefix") Check(SetupFunctionCatalog.forSavedVersion(name, previous), selects, false);
+            }
         }
     }
 

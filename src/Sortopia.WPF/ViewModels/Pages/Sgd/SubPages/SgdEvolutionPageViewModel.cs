@@ -14,6 +14,7 @@ public sealed class SgdEvolutionPageViewModel : SgdResultsViewModel
     private readonly SgdOperation operation;
     private int generation;
     private int generationMilliseconds;
+    private double activatorMutationRate = 0.05;
     private bool syncingPrefix;
 
     internal SgdEvolutionPageViewModel(SgdSetupPageViewModel setup, SgdOperation operation)
@@ -49,6 +50,15 @@ public sealed class SgdEvolutionPageViewModel : SgdResultsViewModel
     public bool CanRun => operation.IsIdle && HasParent && setup.IsValid;
     public bool IsRunning => operation.Activity is SgdActivity.Evolve or SgdActivity.ChangePrefix;
     public bool CanChooseMutation => operation.IsIdle;
+    public bool ShowActivatorRate => Parent?.ActivatedModel is { MinPathCount: null };
+    public double ActivatorMutationRate
+    {
+        get => activatorMutationRate;
+        set
+        {
+            if (double.IsFinite(value)) SetProperty(ref activatorMutationRate, Math.Clamp(value, 0, 1));
+        }
+    }
     public bool CanChoosePrefix => operation.IsIdle && HasParent;
     public PrefixSelectorSettings Prefix { get; } = new();
     internal Task PrefixChangeTask { get; private set; } = Task.CompletedTask;
@@ -89,6 +99,7 @@ public sealed class SgdEvolutionPageViewModel : SgdResultsViewModel
         RecordSnapshot(parent, FirstGroup, entry);
         UpdateUniqueness(1, 0);
         OnPropertyChanged(nameof(HasParent));
+        OnPropertyChanged(nameof(ShowActivatorRate));
         OnPropertyChanged(nameof(ShowResultPanes));
         OnPropertyChanged(nameof(Usage));
         NotifyNetworkDisplay();
@@ -117,9 +128,8 @@ public sealed class SgdEvolutionPageViewModel : SgdResultsViewModel
             Status = "Testing the new prefix with the current suffix…";
             var candidate = await Task.Run(() =>
             {
-                var model = SimpleSorterModel.withPrefix(prefix, previous.Model);
                 var inputs = new NetworkCheck(previous.Network.Width, samples, useAvx512, token);
-                return NetworkSearch.Prepare(label, model, samples, token, inputs);
+                return previous.Retest(label, samples, token, inputs, prefix);
             }, token);
             token.ThrowIfCancellationRequested();
             SetParent(candidate);
@@ -150,7 +160,7 @@ public sealed class SgdEvolutionPageViewModel : SgdResultsViewModel
             {
                 Status = "Testing the parent on the new input set…";
                 var previous = parent;
-                parent = await Task.Run(() => NetworkSearch.Prepare(previous.Network.Label, previous.Model, samples, token, inputs), token);
+                parent = await Task.Run(() => previous.Retest(previous.Network.Label, samples, token, inputs), token);
                 token.ThrowIfCancellationRequested();
                 Publish(parent, Generation);
                 RecordCandidate(parent, Generation);
@@ -179,7 +189,8 @@ public sealed class SgdEvolutionPageViewModel : SgdResultsViewModel
                     if (delay > TimeSpan.Zero) await Task.Delay(delay, token);
                     await Dispatcher.Yield(DispatcherPriority.Background);
                 }
-                parent = await NetworkSearch.NextGenerationAsync(parent, mutator, next, children, token, inputs: inputs, candidateEvaluated: RecordChild, duplicates: duplicates);
+                parent = await NetworkSearch.NextGenerationAsync(parent, mutator, next, children, token, inputs: inputs,
+                    candidateEvaluated: RecordChild, duplicates: duplicates, activatorMutationRate: ActivatorMutationRate);
                 token.ThrowIfCancellationRequested();
                 RecordCandidate(parent, next);
                 Publish(parent, next);

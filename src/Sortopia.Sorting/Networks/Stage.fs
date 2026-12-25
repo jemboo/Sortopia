@@ -21,6 +21,7 @@ type stage =
         { ces = Array.sort ces; channelCount = channelCount }
 
     member this.Ces = Array.copy this.ces
+    member this.CeLength = this.ces.Length |> UMX.tag<ceLength>
     member this.ChannelCount = this.channelCount
     member this.AverageCeLength =
         if this.ces.Length = 0 then 0.0

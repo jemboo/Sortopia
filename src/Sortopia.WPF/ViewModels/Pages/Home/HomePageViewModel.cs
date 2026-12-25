@@ -5,9 +5,10 @@ namespace Sortopia.WPF.ViewModels.Pages.Home;
 
 public sealed class HomePageViewModel : ViewModelBase
 {
-    public HomePageViewModel(Action openNetworks, Action openRandomNetworks, Action openSgd, Action openWorkspace, Action? openFileInspector = null, Action? openResultsExecution = null)
+    public HomePageViewModel(Action openNetworks, Action openRandomNetworks, Action openSgd, Action openWorkspace, Action? openFileInspector = null, Action? openResultsExecution = null, Action? openSimpleS = null)
     {
         OpenSgdCommand = new RelayCommand(openSgd);
+        OpenSimpleSCommand = new RelayCommand(openSimpleS ?? (() => { }));
         OpenWorkspaceCommand = new RelayCommand(openWorkspace);
         OpenFileInspectorCommand = new RelayCommand(openFileInspector ?? (() => { }));
         OpenResultsExecutionCommand = new RelayCommand(openResultsExecution ?? (() => { }));
@@ -16,6 +17,7 @@ public sealed class HomePageViewModel : ViewModelBase
     }
 
     public ICommand OpenSgdCommand { get; }
+    public ICommand OpenSimpleSCommand { get; }
 
     public ICommand OpenRandomNetworksCommand { get; }
 

@@ -37,11 +37,11 @@ public sealed class PrefixSorterModelFunctionTests
         Assert.Single(CatalogTestHost.Invoke(false, Function(model, family), parameters))).Item;
 
     private static void AssertFamily(string family, sorterModel model) => Assert.True(family switch {
-        "Simple" => model.IsSimple, "SimpleR" => model.IsSimpleR, "SimpleS" => model.IsSimpleS, _ => false
+        "Simple" => model.IsSimple, "SimpleR" => model.IsSimpleR, "SimpleS" or "SimpleS MaxPaths" => model.IsSimpleS, _ => false
     });
 
     public static IEnumerable<object[]> ModelChoices =>
-        from family in new[] { "Simple", "SimpleR", "SimpleS" }
+        from family in new[] { "Simple", "SimpleR", "SimpleS", "SimpleS MaxPaths" }
         from pair in new[] { ("Msce", 8), ("Msce", 9), ("Mssi", 9), ("Msrs", 8), ("Msrs", 18), ("Msuf4", 8), ("Msuf4", 16), ("Msuf6", 12), ("Msuf6", 24), ("msuf_k", 20) }
         select new object[] { family, pair.Item1, pair.Item2 };
 
@@ -49,7 +49,7 @@ public sealed class PrefixSorterModelFunctionTests
     [MemberData(nameof(ModelChoices))]
     public void Generates_selected_models_with_the_catalog_prefix_and_random_suffix(string family, string type, int width)
     {
-        parameterSet Inputs(int repl = 0) => ModelFamilyResultsTests.WithFamilyParameters(Parameters(type, width, repl), family);
+        parameterSet Inputs(int repl = 0) => ModelFamilyResultsTests.WithFamilyParameters(Parameters(type, width, repl), family, width);
         var set = Generate(Inputs(), type, family);
         var expectedPrefix = SorterDataParse.getCeArrayFromPrefixLib(prefixLibId.create(width, 1, prefixLibVariant.Prefix1)).Value;
         Assert.Equal(3, set.Count);
@@ -75,6 +75,12 @@ public sealed class PrefixSorterModelFunctionTests
             Assert.True(sorter.Ces.Length >= expectedPrefix.Length);
             if (family == "Simple") Assert.True(sorter.Ces.Length > expectedPrefix.Length);
             if (model is sorterModel.SimpleR r) Assert.All(r.Item.Activators, value => Assert.InRange(value, -1, 1));
+            if (family == "SimpleS MaxPaths")
+            {
+                var selected = Assert.IsType<sorterModel.SimpleS>(model).Item;
+                Assert.Equal(Sortopia.Sorting.Networks.Stage.getMaxPairPathCount(width), selected.MinPathCount.Value);
+                Assert.Equal(simpleSorterModelS.createWithMaxPaths(simple).Activators, selected.Activators);
+            }
         });
         var repeated = Generate(Inputs(), type, family);
         Assert.Equal(set.SorterModels.Select(SorterModel.getId), repeated.SorterModels.Select(SorterModel.getId));
@@ -115,6 +121,28 @@ public sealed class PrefixSorterModelFunctionTests
         var family = key == "ActivationProbability" ? "SimpleS" : "Simple";
         var values = ModelFamilyResultsTests.WithFamilyParameters(Parameters(), family);
         Assert.Contains(reason, Assert.Throws<ArgumentException>(() => Generate(values.WithBinding(Bind(key, text, ParamKeys.valueType(key))), family: family)).Message);
+    }
+
+    [Fact]
+    public void Prefixed_MaxPaths_uses_a_sweepable_absolute_threshold_and_checks_the_prefix_width()
+    {
+        var definition = ResultsFunctionCatalog.require(Function("msuf_k", "SimpleS MaxPaths"));
+        var parameters = Parameters("msuf_k", 20);
+        var defaults = ListModule.OfSeq(parameters.ParamMap.Values);
+        var key = ParamKey.describe(ParamKeys.minPathCountKey);
+        var suggested = Assert.Single(definition.ParameterSupport.Defaults.Invoke(new(defaults, [], [key])));
+        Assert.Equal("80", suggested.FormattedValue);
+        Assert.Contains("maximum for 20 channels is 80", definition.ParameterSupport.Guidance.Invoke(defaults).Invoke([]));
+        string Error(params string[] entries) => definition.InputError.Invoke(defaults).Invoke(
+            [ParameterSpan.fromTexts("MinPathCount", parameterValueType.Integer, ListModule.OfArray(entries))]);
+        Assert.Empty(Error("0", "76", "80"));
+        Assert.Contains("80", Error("76", "81"));
+        var set = Generate(parameters.WithBinding(Bind("MinPathCount", "76")), "msuf_k", "SimpleS MaxPaths");
+        Assert.All(set.SorterModels, model => {
+            var s = Assert.IsType<sorterModel.SimpleS>(model).Item;
+            Assert.Equal(76, s.MinPathCount.Value);
+            Assert.Equal(simpleSorterModelS.createWithMinPathCount(s.Model, 76).Activators, s.Activators);
+        });
     }
 
     [Fact]

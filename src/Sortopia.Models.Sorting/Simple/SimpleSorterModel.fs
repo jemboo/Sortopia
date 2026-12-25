@@ -29,11 +29,11 @@ module SimpleSorterModel =
     /// Number of entries in the model's underlying array, before expanding to comparison elements.
     let getLength (model: simpleSorterModel) : int =
         match model with
-        | Msce model -> model.CeCodes.Length
-        | Mssi model -> model.Perm_Sis.Length
-        | Msrs model -> model.Perm_Rss.Length
+        | Msce model -> int model.CeLength
+        | Mssi model -> int model.StageLength
+        | Msrs model -> int model.StageLength
         | Msuf4 model -> int model.StageLength
-        | Msuf6 model -> model.TwoOrbitUnfolder6s.Length
+        | Msuf6 model -> int model.StageLength
         | MsufK model -> int model.StageLength
 
     let getPrefix (model: simpleSorterModel) : ce array =
@@ -71,6 +71,25 @@ module SimpleSorterModel =
         | Msuf4 msuf4 -> msuf4.ChannelCount
         | Msuf6 msuf6 -> msuf6.ChannelCount
         | MsufK msufK -> msufK.ChannelCount
+
+    /// Group the fixed prefix in source order, independently of the suffix.
+    let internal prefixStages (model: simpleSorterModel) : stage seq =
+        let prefix = getPrefix model
+        if Array.isEmpty prefix then Seq.empty
+        else stageSequence.createFromCes prefix (getChannelCount model)
+
+    /// Preserve native suffix boundaries. Only MSCE needs to group a flat CE stream.
+    let internal suffixStages (model: simpleSorterModel) : stage seq =
+        let width = getChannelCount model
+        let makeStage ces = stage.create ces width
+        let fromPermutation = ModelPrefix.expandPermutation >> makeStage
+        match model with
+        | Msce m -> stageSequence.createFromCes (m.CeCodes |> Seq.map Ce.fromIndex) width
+        | Mssi m -> m.Perm_Sis |> Seq.map fromPermutation
+        | Msrs m -> m.Perm_Rss |> Seq.map (fun p -> fromPermutation p.PermSi)
+        | Msuf4 m -> m.SelectedStages (fun _ -> true) |> Seq.map makeStage
+        | Msuf6 m -> m.TwoOrbitUnfolder6s |> Seq.map (fun p -> fromPermutation p.MakePerm_Si)
+        | MsufK m -> m.SelectedStages (fun _ -> true) |> Seq.map makeStage
 
     /// Explicitly replace a fixed prefix, retaining the suffix and deriving a new model identity.
     /// Mutators never call this: their offspring inherit the original prefix unchanged.

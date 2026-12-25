@@ -3,7 +3,6 @@ namespace Sortopia.Models.Sorting
 open System
 open FSharp.UMX
 open Sortopia.Core
-open Sortopia.Permutations
 open Sortopia.Sorting
 open Sortopia.Sorting.Networks
 open Sortopia.Models.Sorting.Simple
@@ -45,38 +44,8 @@ module RandomNetwork =
     /// Include the fixed prefix while retaining the suffix's native stage boundaries.
     let toStages (model: simpleSorterModel) =
         let channels = SimpleSorterModel.getChannelCount model
-        let fromPermutation (permutation: permSi) =
-            // Fixed points in an odd-width involution are idle wires, not comparisons.
-            permutation.Array
-            |> Array.mapi (fun low high -> if low < high then Some (ce.create low high) else None)
-            |> Array.choose (fun value -> value)
-            |> fun ces -> stage.create ces channels
-        let suffixStages =
-            match model with
-            | simpleSorterModel.Msce model ->
-                let result = ResizeArray<stage>()
-                let current = ResizeArray<ce>()
-                let occupied = Collections.Generic.HashSet<int>()
-                let flush () =
-                    if current.Count > 0 then result.Add(stage.create (current.ToArray()) channels)
-                    current.Clear()
-                    occupied.Clear()
-                for code in model.CeCodes do
-                    let comparator = Ce.fromIndex code
-                    let low, high = int comparator.LowChannel, int comparator.HighChannel
-                    if occupied.Contains low || occupied.Contains high then flush ()
-                    current.Add comparator
-                    occupied.Add low |> ignore
-                    occupied.Add high |> ignore
-                flush ()
-                result.ToArray()
-            | simpleSorterModel.Mssi model -> model.Perm_Sis |> Array.map fromPermutation
-            | simpleSorterModel.Msrs model -> model.Perm_Rss |> Array.map (fun p -> fromPermutation p.PermSi)
-            | simpleSorterModel.Msuf4 model -> model.SelectedStages (fun _ -> true) |> Array.map (fun ces -> stage.create ces channels)
-            | simpleSorterModel.Msuf6 model -> model.TwoOrbitUnfolder6s |> Array.map (fun p -> fromPermutation p.MakePerm_Si)
-            | simpleSorterModel.MsufK model -> model.SelectedStages (fun _ -> true) |> Array.map (fun ces -> stage.create ces channels)
-        let prefixStages = StageBuilderSequence.toStageSequence channels (SimpleSorterModel.getPrefix model)
-        stageSequence.createFromStages (Array.append prefixStages.Stages suffixStages) channels
+        let stages = Seq.append (SimpleSorterModel.prefixStages model) (SimpleSorterModel.suffixStages model)
+        stageSequence.createFromStages (Seq.toArray stages) channels
 
     let generate kind width size id = generateModel kind width size id |> toStages
 

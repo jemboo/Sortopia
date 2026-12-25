@@ -31,7 +31,11 @@ module internal ModelGenerationDefinitions =
                     constructor.ValidateCombinations defaults spans
                     ""
                 with error -> error.Message
-        let defaults = ParameterDefaults.combine [support.Defaults; constructor.Defaults]
+        let defaults context =
+            // Constructors can depend on the channel count or prefix suggested in this same request.
+            let suggested = support.Defaults context
+            let activation = constructor.Defaults { context with Current = suggested @ context.Current }
+            ParameterDefaults.select context (suggested @ activation)
         let parameterSupport =
               { support with
                   Defaults = defaults

@@ -74,6 +74,9 @@ public sealed class NetworkDiagram : FrameworkElement
 
     private static readonly Brush BackgroundBrush = Frozen("#101318");
     private static readonly Brush BandBrush = Frozen("#191F28");
+    private static readonly Brush InactiveBand = Frozen("#302637");
+    private static readonly Brush InactiveLabel = Frozen("#E4B9F3");
+    private static readonly Pen InactiveStroke = FrozenPen(Frozen("#A48AAE"), 1.8);
     private static readonly Brush MutedBrush = Frozen("#AFBDCE");
     private static readonly Brush ActiveBrush = Frozen("#F4CA7F");
     private static readonly Pen StaticChannelPen = FrozenPen(MutedBrush, 1.5);
@@ -233,12 +236,7 @@ public sealed class NetworkDiagram : FrameworkElement
         dc.DrawRectangle(BackgroundBrush, null, new Rect(0, 0, geometry.Width, geometry.Height));
         var (from, to, fraction) = trace is null ? (0, 0, 0d) : PlaybackFrames(trace);
 
-        for (var stage = 0; stage < geometry.Bands.Count; stage++)
-        {
-            var band = geometry.Bands[stage];
-            if (stage % 2 == 0) dc.DrawRectangle(BandBrush, null, new Rect(band.Left, 30, band.Right - band.Left, geometry.Height - 40));
-            Text(dc, $"{stage + 1}", (band.Left + band.Right) / 2, 13, MutedBrush, 12, true);
-        }
+        DrawStageBands(dc, geometry);
         Text(dc, "Stage", 5, 13, MutedBrush, 11);
         for (var channel = 0; channel < network.Width; channel++)
         {
@@ -260,11 +258,7 @@ public sealed class NetworkDiagram : FrameworkElement
                 };
             if (Usage is { } usage && usage.CeUses.Count == network.ComparatorCount)
                 pen = usage.IsFixedCe(ce.Index) ? PrefixPen : usage.Tested > 0 ? UsagePens[UsageLevel(usage.CeUses[ce.Index], usage.Tested)] : pen;
-            var low = new Point(ce.X, NetworkLayout.ChannelY(ce.Low));
-            var high = new Point(ce.X, NetworkLayout.ChannelY(ce.High));
-            dc.DrawLine(pen, low, high);
-            dc.DrawEllipse(pen.Brush, null, low, 3, 3);
-            dc.DrawEllipse(pen.Brush, null, high, 3, 3);
+            DrawComparator(dc, ce, ce.X, pen, Usage?.CeUses.Count == network.ComparatorCount && Usage.IsInactiveCe(ce.Index));
         }
 
         if (trace is not null) DrawSortables(dc, geometry, trace, from, to, fraction);
@@ -280,6 +274,35 @@ public sealed class NetworkDiagram : FrameworkElement
         dc.Pop();
     }
 
+    private void DrawStageBands(DrawingContext dc, NetworkLayout geometry)
+    {
+        for (var i = 0; i < geometry.Bands.Count; i++)
+        {
+            var band = geometry.Bands[i];
+            var center = (band.Left + band.Right) / 2;
+            if (band.IsInactive)
+                dc.DrawRoundedRectangle(InactiveBand, null, new Rect(band.Left + 1, 6, band.Right - band.Left - 2, geometry.Height - 16), 4, 4);
+            else if (i % 2 == 0)
+                dc.DrawRectangle(BandBrush, null, new Rect(band.Left, 30, band.Right - band.Left, geometry.Height - 40));
+            Text(dc, $"{i + 1}", center, 13, band.IsInactive ? InactiveLabel : MutedBrush, 12, true);
+            if (band.IsInactive || band.IsMixed)
+                Text(dc, band.IsInactive ? "OFF" : "MIX", center, 32, InactiveLabel, 11, true);
+        }
+    }
+
+    private static void DrawComparator(DrawingContext dc, ComparatorPosition ce, double x, Pen pen, bool inactive)
+    {
+        var low = new Point(x, NetworkLayout.ChannelY(ce.Low));
+        var high = new Point(x, NetworkLayout.ChannelY(ce.High));
+        dc.DrawLine(inactive ? InactiveLine : pen, low, high);
+        var fill = inactive ? BackgroundBrush : pen.Brush;
+        var outline = inactive ? InactiveStroke : null;
+        dc.DrawEllipse(fill, outline, low, 3, 3);
+        dc.DrawEllipse(fill, outline, high, 3, 3);
+    }
+
+    private static readonly Pen InactiveLine = FrozenPen(InactiveStroke.Brush, 2, DashStyles.Dash);
+
     private void RenderDisplayTransition(DrawingContext dc, NetworkLayout before, NetworkLayout after)
     {
         var t = displayProgress;
@@ -288,12 +311,7 @@ public sealed class NetworkDiagram : FrameworkElement
         void Bands(NetworkLayout source, double opacity)
         {
             dc.PushOpacity(opacity);
-            for (var i = 0; i < source.Bands.Count; i++)
-            {
-                var band = source.Bands[i];
-                if (i % 2 == 0) dc.DrawRectangle(BandBrush, null, new Rect(band.Left, 30, band.Right - band.Left, after.Height - 40));
-                Text(dc, $"{i + 1}", (band.Left + band.Right) / 2, 13, MutedBrush, 12, true);
-            }
+            DrawStageBands(dc, source);
             dc.Pop();
         }
         Bands(before, 1 - t); Bands(after, t);
@@ -315,11 +333,7 @@ public sealed class NetworkDiagram : FrameworkElement
                 ? usage.IsFixedCe(index) ? PrefixPen : usage.Tested > 0 ? UsagePens[UsageLevel(usage.CeUses[index], usage.Tested)] : FuturePen
                 : FuturePen;
             dc.PushOpacity(was ? will ? 1 : 1 - t : t);
-            var low = new Point(x, NetworkLayout.ChannelY(ce.Low));
-            var high = new Point(x, NetworkLayout.ChannelY(ce.High));
-            dc.DrawLine(pen, low, high);
-            dc.DrawEllipse(pen.Brush, null, low, 3, 3);
-            dc.DrawEllipse(pen.Brush, null, high, 3, 3);
+            DrawComparator(dc, ce, x, pen, Usage?.CeUses.Count == StaticNetwork!.ComparatorCount && Usage.IsInactiveCe(index));
             dc.Pop();
         }
         dc.Pop();
@@ -398,7 +412,8 @@ public sealed class NetworkDiagram : FrameworkElement
                 && point.Y / Zoom <= NetworkLayout.ChannelY(ce.High) + 5 && ce.Index < usage.CeUses.Count)
             {
                 var count = usage.CeUses[ce.Index];
-                var detail = count == -1 ? "fixed prefix · already applied during input filtering; not evaluated"
+                var detail = usage.IsInactiveCe(ce.Index) ? $"stage {ce.StageIndex + 1} · deactivated · skipped during evaluation"
+                    : count == -1 ? "fixed prefix · already applied during input filtering; not evaluated"
                     : $"{count:N0} swaps / {usage.Tested:N0} inputs ({(usage.Tested > 0 ? (double)count / usage.Tested : 0):P2})"
                         + (usage.IsFixedCe(ce.Index) ? " · fixed prefix" : "");
                 var text = $"CE {ce.Index + 1}, channels {ce.Low}–{ce.High}: {detail}";
@@ -458,9 +473,10 @@ public sealed class NetworkDiagram : FrameworkElement
     }
 
     private static double Interpolate(double from, double to, double fraction) => from + (to - from) * fraction;
-    private static Pen FrozenPen(Brush brush, double width)
+    private static Pen FrozenPen(Brush brush, double width, DashStyle? dashStyle = null)
     {
         var pen = new Pen(brush, width);
+        if (dashStyle is not null) pen.DashStyle = dashStyle;
         pen.Freeze();
         return pen;
     }

@@ -111,6 +111,9 @@ public abstract class SgdResultsViewModel : ViewModelBase
     private SearchCandidate? Fallback => NetworkHistory.GraphPosition.HasValue ? null : DisplayFallback;
     public NetworkDefinition? Network => NetworkHistory.Current?.Network ?? Fallback?.RawNetwork;
     public NetworkCheckResult? DisplayUsage => NetworkHistory.Current is { } entry ? entry.Usage : Fallback?.RawUsage;
+    public bool HasActivationSummary => ActivationSummary is not null;
+    public string? ActivationSummary { get; private set; }
+    public string? InactiveStageNumbers { get; private set; }
     public Point? SelectedNetworkPosition => NetworkHistory.Current is { } entry
         ? entry.Position ?? new Point(entry.Network.ComparatorCount, entry.Network.StageCount) : Fallback?.Position;
     public Point? GraphSelectionPosition => NetworkHistory.GraphPosition is { } point && NetworkHistory.Current is null
@@ -165,11 +168,38 @@ public abstract class SgdResultsViewModel : ViewModelBase
         if (NetworkHistory.GraphPosition is { } point) ShowGraphNetwork(point);
     }
 
+    // Only the inspected network needs a list. Use original one-based diagram numbers,
+    // including the fixed prefix in the numbering but excluding it from suffix totals.
+    private (string? Summary, string? Numbers) DescribeActivation()
+    {
+        if (DisplayUsage is not { ActivationRule: { } rule } usage || Network is not { } raw) return (null, null);
+        int offset = 0, mixed = 0, total = 0;
+        var off = new List<int>();
+        for (var stage = 0; stage < raw.StageCount; stage++)
+        {
+            int length = raw.StageLengths[stage], inactive = 0;
+            if (length == 0) continue;
+            bool fixedPrefix = usage.IsFixedCe(offset);
+            for (var i = 0; i < length; i++)
+                if (usage.IsInactiveCe(offset++)) inactive++;
+            if (fixedPrefix) continue;
+            total++;
+            if (inactive == length) off.Add(stage + 1);
+            else if (inactive > 0) mixed++;
+        }
+        var summary = $"{rule}  ·  {off.Count:N0} of {total:N0} suffix stages off" + (mixed > 0 ? $"  ·  {mixed:N0} mixed" : "");
+        return (summary, off.Count == 0 ? null : "OFF   " + string.Join(", ", off));
+    }
+
     protected void NotifyNetworkDisplay()
     {
         SelectedAnnotation.Position = SelectedNetworkPosition;
+        (ActivationSummary, InactiveStageNumbers) = DescribeActivation();
         OnPropertyChanged(nameof(Network));
         OnPropertyChanged(nameof(DisplayUsage));
+        OnPropertyChanged(nameof(HasActivationSummary));
+        OnPropertyChanged(nameof(ActivationSummary));
+        OnPropertyChanged(nameof(InactiveStageNumbers));
         OnPropertyChanged(nameof(DisplayedNetworkDescription));
         OnPropertyChanged(nameof(SelectedNetworkPosition));
         OnPropertyChanged(nameof(GraphSelectionPosition));

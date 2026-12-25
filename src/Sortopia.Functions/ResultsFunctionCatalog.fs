@@ -29,7 +29,7 @@ module ResultsFunctionCatalog =
             ResultsFunctionNames.toroidalMsufKSimpleSgd, SgdFunctions.toroidalMsufKSimple
             ResultsFunctionNames.toroidalMsrsSimpleSgd, SgdFunctions.toroidalMsrsSimple
             ResultsFunctionNames.standardSortableTests, ResultsFunctions.standardSortableTests
-            yield! ModelGenerationCatalog.results ModelGenerators.algorithms |> List.map (fun (name, definition) -> UMX.tag name, definition)
+            yield! ModelGenerationCatalog.results ModelGenerationCatalog.current |> List.map (fun (name, definition) -> UMX.tag name, definition)
             ResultsFunctionNames.mutantEval, ResultsFunctions.evaluateMutants
         ]
 
@@ -46,7 +46,7 @@ module ResultsFunctionCatalog =
         ResultsFunctionNames.standardMsufKSimpleSgd, SgdFunctions.legacyStandardMsufK
         ResultsFunctionNames.fromPoolsMsufKSimpleSgd, SgdFunctions.legacyFromPoolsMsufK
         ResultsFunctionNames.toroidalMsufKSimpleSgd, SgdFunctions.legacyToroidalMsufK
-        yield! ModelGenerationCatalog.results [ModelGenerators.legacyMsufK] |> List.map (fun (name, definition) -> UMX.tag name, definition) ]
+        yield! ModelGenerationCatalog.results ModelGenerationCatalog.previous |> List.map (fun (name, definition) -> UMX.tag name, definition) ]
 
     let forSavedVersion name version =
         match Map.tryFind name previous with

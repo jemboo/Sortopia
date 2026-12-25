@@ -25,8 +25,12 @@ module SorterModelMutator =
     let makeMutantIdToParentIdMap mutator (parents: sorterModel[]) count modd =
         parents |> Array.collect (fun parent ->
             let parentId = SorterModel.getId parent
+            let mutatorId =
+                match mutator, parent with
+                | sorterModelMutator.SimpleS m, sorterModel.SimpleS p -> m.MutatorIdFor p
+                | _ -> getId mutator
             Array.init count (fun index ->
-                CommonMutator.makeSorterModelId parentId (getId mutator) (UMX.tag index) modd, parentId))
+                CommonMutator.makeSorterModelId parentId mutatorId (UMX.tag index) modd, parentId))
         |> Map.ofArray
 
 

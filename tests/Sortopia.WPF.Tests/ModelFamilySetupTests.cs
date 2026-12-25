@@ -13,7 +13,7 @@ public sealed class ModelFamilySetupTests
     public static IEnumerable<object[]> Choices =>
         from functionGroup in new[] { "sorter-model-set.uniform", "sorter-eval-inputs.standard" }
         from algorithm in new[] { "msce", "mssi", "msrs", "msuf4", "msuf6", "msuf_k" }
-        from family in new[] { "Simple", "SimpleR", "SimpleS" }
+        from family in new[] { "Simple", "SimpleR", "SimpleS", "SimpleS MaxPaths" }
         select new object[] { functionGroup, algorithm, family };
 
     [Theory]
@@ -32,6 +32,8 @@ public sealed class ModelFamilySetupTests
         Assert.Equal(family == "SimpleR", keys.Contains("AMax"));
         Assert.Equal(family == "SimpleR", keys.Contains("AInitial"));
         Assert.Equal(family == "SimpleS", keys.Contains("ActivationProbability"));
+        Assert.Equal(family == "SimpleS MaxPaths", keys.Contains("MinPathCount"));
+        Assert.DoesNotContain("ActivatorMutationRate", keys);
         Assert.Equal(keys.Order(), editor.LocalSetupParameterDefaults.Select(row => row.Key).Order());
         Assert.Empty(editor.SetupParameterDefaultsError);
         Assert.Contains(family, definition.Description);

@@ -9,6 +9,10 @@ namespace Sortopia.WPF.Models;
 public sealed record NetworkCheckResult(int Tested, bool Exhaustive, int[]? Counterexample,
     int Failed, IReadOnlyList<int> CeUses)
 {
+    // Display-only markers distinguish skipped comparisons from tested CEs with zero swaps.
+    internal const int Inactive = -2;
+    internal bool IsInactiveCe(int index) => CeUses[index] == Inactive;
+    internal string? ActivationRule { get; init; }
     public IReadOnlyList<bool> FixedCes { get; init; } = Array.Empty<bool>();
     public bool IsFixedCe(int index) => CeUses[index] == -1 || FixedCes.Count == CeUses.Count && FixedCes[index];
     internal bool IsUsedOrFixed(int index) => CeUses[index] > 0 || IsFixedCe(index);

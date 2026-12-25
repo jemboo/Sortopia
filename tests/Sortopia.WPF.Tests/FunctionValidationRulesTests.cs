@@ -12,6 +12,7 @@ public sealed class FunctionValidationRulesTests
     [Theory]
     [InlineData("sorter-model-set.uniform.mssi.simple-r", "AMax", "-1")]
     [InlineData("sorter-model-set.uniform.mssi.simple-s", "ActivationProbability", "1.1")]
+    [InlineData("sorter-model-set.uniform.mssi.simple-s-max-paths", "MinPathCount", "-1")]
     [InlineData("sorter-model-set.uniform.msuf4.simple", "OrthoGenRate", "-1")]
     [InlineData("sorter-model-set.uniform.msuf4.simple", "ChannelCount", "6")]
     [InlineData("sorter-model-set.uniform.msuf6.simple", "ChannelCount", "8")]

@@ -42,6 +42,32 @@
                                         <TextBox x:Name="SampleInput" Width="100" Height="{StaticResource SetupSamplingControlHeight}" Text="{Binding Generator.SamplesText, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding Generator.TestHint}" />
                                     </StackPanel>
                                 </WrapPanel>
+                                <StackPanel Visibility="{Binding IsSimpleS, Converter={StaticResource BoolVisibility}}" Margin="0,6,0,4">
+                                    <StackPanel Orientation="Horizontal">
+                                        <StackPanel Margin="0,0,12,0">
+                                            <Label Content="Suffix activation" Target="{Binding ElementName=ActivationPicker}" Style="{StaticResource FieldLabel}" />
+                                            <ComboBox x:Name="ActivationPicker" Width="136" Height="{StaticResource SetupSamplingControlHeight}"
+                                                      ItemsSource="{Binding ActivationModes}" SelectedItem="{Binding ActivationMode}" />
+                                        </StackPanel>
+                                        <StackPanel Visibility="{Binding UsesPaths, Converter={StaticResource BoolVisibility}}">
+                                            <Label Content="MinPathCount" Target="{Binding ElementName=MinimumPaths}" Style="{StaticResource FieldLabel}" />
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBox x:Name="MinimumPaths" Width="80" Height="{StaticResource SetupSamplingControlHeight}"
+                                                         Text="{Binding MinPathCountText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Minimum paths with the last active stage. Zero activates every stage." />
+                                                <TextBlock Text="{Binding MaxPathCount, StringFormat=' / {0} paths'}" VerticalAlignment="Center" Foreground="{StaticResource Workspace.TextSecondary}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <StackPanel Visibility="{Binding UsesProbability, Converter={StaticResource BoolVisibility}}">
+                                            <Label Content="Activation probability" Target="{Binding ElementName=ProbabilityInput}" Style="{StaticResource FieldLabel}" />
+                                            <TextBox x:Name="ProbabilityInput" Width="92" HorizontalAlignment="Left" Height="{StaticResource SetupSamplingControlHeight}"
+                                                     Text="{Binding ActivationProbabilityText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Chance of starting active, from 0 to 1." />
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <TextBlock Visibility="{Binding UsesPaths, Converter={StaticResource BoolVisibility}}" Width="378" TextWrapping="Wrap" Margin="0,7,0,0" Foreground="{StaticResource Workspace.TextSecondary}"
+                                               Text="Each suffix stage must meet the minimum with the last active stage, starting with the final prefix stage. Without a prefix, the first stage stays active." />
+                                    <TextBlock Visibility="{Binding UsesProbability, Converter={StaticResource BoolVisibility}}" Width="378" TextWrapping="Wrap" Margin="0,7,0,0" Foreground="{StaticResource Workspace.TextSecondary}"
+                                               Text="Each suffix stage starts active independently. MSCE chooses each CE separately. Set the flip rate in Evolution." />
+                                </StackPanel>
                                 <CheckBox x:Name="Avx512Picker" Content="AVX512" Foreground="{StaticResource Workspace.TextPrimary}" Margin="0,3" Height="{StaticResource SetupSamplingControlHeight}" VerticalContentAlignment="Center" IsChecked="{Binding UseAvx512}" IsEnabled="{Binding CanChooseAvx512}" ToolTip="{Binding Avx512Hint}" ToolTipService.ShowOnDisabled="True" />
                             </StackPanel>
                         </StackPanel>
@@ -56,6 +82,7 @@
                                     <HeaderedContentControl Style="{StaticResource ResultRow}" Header="Test inputs" Content="{Binding PlannedInputs, TargetNullValue=—, FallbackValue=—}" ContentStringFormat="{}{0:N0}" ToolTip="Binary inputs prepared once per run and reused for each complete sorter." />
                                     <TextBlock Text="{Binding Generator.SetupError}" Style="{StaticResource InlineError}" />
                                     <TextBlock Text="{Binding Generator.TestInputError}" Style="{StaticResource InlineError}" />
+                                    <TextBlock Text="{Binding ActivationError}" Style="{StaticResource InlineError}" />
                                     <Button Content="Continue to sampling →" Command="{Binding ContinueCommand}" Style="{StaticResource PrimaryAction}" HorizontalAlignment="Left" Margin="0,12,0,0" />
                                 </StackPanel>
                             </StackPanel>

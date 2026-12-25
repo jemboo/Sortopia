@@ -21,6 +21,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly NetworksPageViewModel networksPage;
     private readonly RandomNetworksPageViewModel randomNetworksPage;
     private readonly SgdPageViewModel sgdPage;
+    private readonly SgdPageViewModel simpleSPage;
     private ViewModelBase currentPage;
     private string? inspectorWorkspaceFolder;
 
@@ -29,10 +30,11 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         Func<WorkspaceFolderRequest, string?>? pickExistingWorkspaceFolder = null, Action<string>? openWorkspaceFolder = null,
         Func<WorkspaceResetRequest, bool>? confirmWorkspaceReset = null, Func<string?, string?>? pickWorkspaceExportFolder = null)
     {
-        homePage = new HomePageViewModel(OpenNetworks, OpenRandomNetworks, OpenSgd, OpenWorkspace, () => OpenFileInspector(false), OpenResultsExecution);
+        homePage = new HomePageViewModel(OpenNetworks, OpenRandomNetworks, OpenSgd, OpenWorkspace, () => OpenFileInspector(false), OpenResultsExecution, OpenSimpleS);
         networksPage = new NetworksPageViewModel(ReturnHome);
         randomNetworksPage = new RandomNetworksPageViewModel(ReturnHome);
         sgdPage = new SgdPageViewModel(ReturnHome);
+        simpleSPage = new SgdPageViewModel(ReturnHome, simpleS: true);
         var columns = ExecutionColumnSettings.Local();
         fileInspectorPage = new FileInspectorPageViewModel(ReturnHome, pickWorkspaceFolder, OpenProducingRunAsync, BranchFromSnapshotAsync, columns);
         resultsExecutionPage = new ResultsExecutionPageViewModel(ReturnHome, pickWorkspaceFolder, launchSettings: new ResultsLaunchSettings(), openRun: OpenProducingRunAsync, inspectHistory: OpenEvolutionHistoryAsync, columnSettings: columns);
@@ -45,6 +47,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         currentPage = homePage;
         fileInspectorPage.PropertyChanged += OnSubpageChanged;
         sgdPage.PropertyChanged += OnSubpageChanged;
+        simpleSPage.PropertyChanged += OnSubpageChanged;
     }
 
     public ViewModelBase CurrentPage
@@ -60,7 +63,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     {
         NetworksPageViewModel => "Sorting networks",
         RandomNetworksPageViewModel => "Random networks",
-        SgdPageViewModel sgd => $"SGD {sgd.CurrentStep}",
+        SgdPageViewModel sgd => sgd.Setup.IsSimpleS ? $"SGD SimpleS {sgd.CurrentStep}" : $"SGD {sgd.CurrentStep}",
         WorkspacePageViewModel => "Workspace",
         FileInspectorPageViewModel { IsPoolAnalysis: true } => "SorterPool mutation analysis",
         FileInspectorPageViewModel { IsGridViewer: true } => "SorterPoolSet Grid viewer",
@@ -125,14 +128,15 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     private void OpenRandomNetworks() => CurrentPage = randomNetworksPage;
 
     private void OpenSgd() => CurrentPage = sgdPage;
+    private void OpenSimpleS() => CurrentPage = simpleSPage;
 
     private void ReturnHome()
     {
         if (CurrentPage is RandomNetworksPageViewModel generated) generated.Leave();
-        else if (CurrentPage == sgdPage) sgdPage.Stop();
+        else if (CurrentPage is SgdPageViewModel sgd) sgd.Stop();
         else if (CurrentPage == networksPage) networksPage.Pause();
         CurrentPage = homePage;
     }
 
-    public void Dispose() { resultsExecutionPage.Dispose(); fileInspectorPage.Dispose(); workspacePage.Cancel(); networksPage.Dispose(); randomNetworksPage.Dispose(); sgdPage.Stop(); }
+    public void Dispose() { resultsExecutionPage.Dispose(); fileInspectorPage.Dispose(); workspacePage.Cancel(); networksPage.Dispose(); randomNetworksPage.Dispose(); sgdPage.Stop(); simpleSPage.Stop(); }
 }

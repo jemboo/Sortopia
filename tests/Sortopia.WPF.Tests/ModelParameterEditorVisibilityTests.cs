@@ -37,6 +37,7 @@ public sealed class ModelParameterEditorVisibilityTests
         Assert.Equal(family == "SimpleR", set.Contains("AMax"));
         Assert.Equal(family == "SimpleR", set.Contains("AInitial"));
         Assert.Equal(family == "SimpleS", set.Contains("ActivationProbability"));
+        Assert.Equal(family == "SimpleS MaxPaths", set.Contains("MinPathCount"));
     }
 
     [Theory]
@@ -50,10 +51,12 @@ public sealed class ModelParameterEditorVisibilityTests
         Local(editor, setup).Single(row => row.Key == "AInitial").Value.Text = "-3";
         Family(editor, setup, "SimpleS");
         Local(editor, setup).Single(row => row.Key == "ActivationProbability").Value.Text = "0.8";
-        foreach (var family in new[] { "Simple", "SimpleR", "SimpleS", "SimpleR", "Simple" })
+        foreach (var family in new[] { "SimpleS MaxPaths", "SimpleS", "Simple", "SimpleR", "SimpleS", "SimpleR", "Simple" })
         {
             Family(editor, setup, family);
             Fields(Visible(editor, setup).Select(row => row.Key), family);
+            if (family == "SimpleS")
+                Assert.Equal("0.8", Visible(editor, setup).Single(row => row.Key == "ActivationProbability").Value.Text);
             Fields(Visible(editor, setup).First().KeyChoices, family);
             Fields(Inherited(project.Editor!, setup).Select(row => row.Key), family);
             Fields(Inherited(run.Editor!, setup).Select(row => row.Key), family);
@@ -69,6 +72,31 @@ public sealed class ModelParameterEditorVisibilityTests
         Local(project.Editor!, setup).Single(row => row.Key == "AMax").Value.Text = "10";
         Assert.Same(rows, Visible(project.Editor!, setup));
         Assert.Equal("10", Inherited(run.Editor!, setup).Single(row => row.Key == "AMax").Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MaxPaths_sweeps_check_the_threshold_against_every_width(bool setup)
+    {
+        var (module, _, run) = Hierarchy();
+        Family(module.Editor!, setup, "SimpleS MaxPaths");
+        var width = Visible(module.Editor!, setup).Single(row => row.Key == "ChannelCount");
+        width.Value.Text = "20";
+        var count = Visible(module.Editor!, setup).Single(row => row.Key == "MinPathCount");
+        count.RemoveCommand.Execute(null);
+        Family(module.Editor!, setup, "SimpleS MaxPaths");
+        count = Visible(module.Editor!, setup).Single(row => row.Key == "MinPathCount");
+        Assert.Equal("80", count.Value.Text);
+        count.RemoveCommand.Execute(null);
+        width.RemoveCommand.Execute(null);
+        WorkspaceParameterSetsPreviewTests.AddSpan(run, "ChannelCount", setup, "16", "20");
+        var limits = WorkspaceParameterSetsPreviewTests.AddSpan(run, "MinPathCount", setup, "60", "76");
+        var editor = run.Editor!;
+        Assert.Contains("64", setup ? editor.SetupParametersError : editor.ResultsParametersError);
+        limits.Values[1].Text = "64";
+        Assert.Empty(setup ? editor.SetupParametersError : editor.ResultsParametersError);
+        Assert.Equal(4, (setup ? editor.SetupParameterSetsPreview : editor.ResultsParameterSetsPreview).Rows.Count());
     }
 
     [Theory]
@@ -167,7 +195,7 @@ public sealed class ModelParameterEditorVisibilityTests
             {
                 view.ActiveItemKey = setup ? "setupDefaults" : "resultsDefaults";
                 var list = (ItemsControl)view.FindName(setup ? "SetupParameterDefaultsList" : "ResultsParameterDefaultsList");
-                foreach (var family in new[] { "Simple", "SimpleR", "SimpleS" })
+                foreach (var family in new[] { "Simple", "SimpleR", "SimpleS", "SimpleS MaxPaths", "SimpleS" })
                 {
                     Family(module.Editor!, setup, family); Layout();
                     Fields(list.Items.Cast<WorkspaceParameterBinding>().Select(row => row.Key), family);

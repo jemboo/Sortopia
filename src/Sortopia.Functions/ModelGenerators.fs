@@ -20,12 +20,12 @@ open FunctionParameters
 
 module internal ModelGenerators =
     // Stable catalog tokens live alongside their concrete constructors; no model-family dispatch is needed.
-    let constructors = [
+    let ordinaryConstructors = [
         "simple",
         { Name = "Simple"
           Parameters = []
           Description = "All generated suffix entries are enabled."
-          Guidance = "The function fixes the algorithm and Simple model type. All suffix entries are enabled; no activator parameters are required. "
+          Guidance = fun _ _ -> "The function fixes the algorithm and Simple model type. All suffix entries are enabled; no activator parameters are required. "
           ValidateCombinations = fun _ _ -> ()
           Defaults = fun _ -> []
           EditorRules = Map.empty
@@ -34,7 +34,7 @@ module internal ModelGenerators =
         { Name = "SimpleR"
           Parameters = [ParamKey.describe ParamKeys.aMaxKey; ParamKey.describe ParamKeys.aInitialKey]
           Description = "Every suffix activator starts at AInitial, within [-AMax, AMax]; only positive activators enable entries."
-          Guidance = "The function fixes the algorithm and SimpleR model type. AInitial sets every suffix activator's starting value and must be within [-AMax, AMax]. Only positive activators enable entries. "
+          Guidance = fun _ _ -> "The function fixes the algorithm and SimpleR model type. AInitial sets every suffix activator's starting value and must be within [-AMax, AMax]. Only positive activators enable entries. "
           ValidateCombinations = fun defaults spans ->
               let values key = inputValues key defaults spans
               for initial in values ParamKeys.aInitialKey do
@@ -54,7 +54,7 @@ module internal ModelGenerators =
         { Name = "SimpleS"
           Parameters = [ParamKey.describe ParamKeys.activationProbabilityKey]
           Description = "ActivationProbability controls Boolean suffix activators."
-          Guidance = "The function fixes the algorithm and SimpleS model type. ActivationProbability controls Boolean suffix activators. "
+          Guidance = fun _ _ -> "The function fixes the algorithm and SimpleS model type. ActivationProbability controls Boolean suffix activators. "
           ValidateCombinations = fun _ _ -> ()
           Defaults = fun _ -> [ParameterBinding.create ParamKeys.activationProbabilityKey 0.5]
           EditorRules = [ParameterRules.create ParamKeys.activationProbabilityKey []
@@ -63,6 +63,62 @@ module internal ModelGenerators =
           Create = fun parameters generator ->
               simpleSorterModelSGen.create generator (required ParamKeys.activationProbabilityKey parameters)
               |> sorterModelGen.SimpleS } ]
+
+    let maxPathsName = "simple-s-max-paths"
+
+    // Frozen runs generated before MinPathCount always used the exact maximum.
+    let legacyMaxPaths =
+        { Name = "SimpleS MaxPaths"
+          Parameters = []
+          Description = "Require the maximum path count with the last active stage, starting at the end of the prefix."
+          Guidance = fun _ _ -> "SimpleS MaxPaths compares each suffix stage with the last active stage, starting with the final prefix stage. Without a prefix, the first suffix stage stays active. MSCE activates whole groups of disjoint CEs. "
+          ValidateCombinations = fun _ _ -> ()
+          Defaults = fun _ -> []
+          EditorRules = Map.empty
+          Create = fun _ generator ->
+              simpleSorterModelSGen.createWithMaxPaths generator
+              |> sorterModelGen.SimpleS }
+
+    let private pathWidths defaults spans =
+        [ for width in inputValues ParamKeys.channelCountKey defaults spans do yield width * 1<channelCount>
+          for prefix in inputValues ParamKeys.prefixLibIdKey defaults spans do yield prefix.ChannelCount ]
+        |> List.distinct
+
+    let private pathGuidance defaults spans =
+        let limit =
+            match pathWidths defaults spans with
+            | [] -> ""
+            | widths ->
+                let width = List.min widths
+                let maximum = Stage.getMaxPairPathCount width
+                if widths.Length = 1 then $"The maximum for {width} channels is {maximum}. "
+                else $"The highest threshold valid for every selected width is {maximum}. "
+        "SimpleS MaxPaths requires at least MinPathCount paths with the last active stage, starting with the final prefix stage. Without a prefix, the first suffix stage stays active. "
+        + limit + "Mutation recalculates this selection. MSCE activates whole groups of disjoint CEs. "
+
+    let maxPaths =
+        { Name = "SimpleS MaxPaths"
+          Parameters = [ParamKey.describe ParamKeys.minPathCountKey]
+          Description = "Require MinPathCount paths with the last active stage, starting at the end of the prefix."
+          Guidance = pathGuidance
+          ValidateCombinations = fun defaults spans ->
+              match inputValues ParamKeys.minPathCountKey defaults spans with
+              | [] -> ()
+              | counts ->
+                  let highest = List.max counts * 1<stagePathCount>
+                  for width in pathWidths defaults spans do simpleSorterModelS.validateMinPathCount width highest
+          Defaults = fun context ->
+              let width = ParameterDefaults.suppliedWidth context |> Option.filter (fun n -> n <= Int32.MaxValue / 4) |> Option.defaultValue 8
+              let maximum = Stage.getMaxPairPathCount (width * 1<channelCount>)
+              [ParameterBinding.create ParamKeys.minPathCountKey (int maximum)]
+          EditorRules = [ParameterRules.create ParamKeys.minPathCountKey []
+                            "Minimum paths between successive active stages, inclusive. Enter a whole number of 0 or greater. Zero enables every stage."
+                            (fun value -> value >= 0)] |> Map.ofList
+          Create = fun parameters generator ->
+              let minimum = required ParamKeys.minPathCountKey parameters * 1<stagePathCount>
+              simpleSorterModelSGen.createWithMinPathCount generator minimum |> sorterModelGen.SimpleS }
+
+    let constructors = ordinaryConstructors @ [maxPathsName, maxPaths]
 
     let keys source (algorithm: simpleModelAlgorithm) (constructor: simpleModelConstructor) = [
         (match source with modelPrefixMode.CatalogPrefix -> ParamKey.describe ParamKeys.prefixLibIdKey | modelPrefixMode.NoPrefix -> ParamKey.describe ParamKeys.channelCountKey)
@@ -252,7 +308,7 @@ module internal ModelGenerators =
             let missing = context.Missing |> List.filter (fun key -> Set.contains key.Name names)
             if missing.IsEmpty then [] else provider { context with Missing = missing }
         [ for algorithm in algorithms do
-              let support = algorithm.ParameterSupport false modelPrefixMode.NoPrefix ""
+              let support = algorithm.ParameterSupport false modelPrefixMode.NoPrefix (fun _ _ -> "")
               yield! fromOwner algorithm.Parameters support.Defaults
           for _, constructor in constructors do
               yield! fromOwner constructor.Parameters constructor.Defaults ]
@@ -260,7 +316,7 @@ module internal ModelGenerators =
 
     let sourceRules =
         [ for algorithm in algorithms do
-              let support = algorithm.ParameterSupport false modelPrefixMode.NoPrefix ""
+              let support = algorithm.ParameterSupport false modelPrefixMode.NoPrefix (fun _ _ -> "")
               yield ParameterRules.forKeys algorithm.Parameters support.EditorRules
           for _, constructor in constructors do
               yield ParameterRules.forKeys constructor.Parameters constructor.EditorRules ]

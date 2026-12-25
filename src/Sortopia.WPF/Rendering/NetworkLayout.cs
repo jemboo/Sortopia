@@ -3,7 +3,11 @@ using Sortopia.WPF.Rendering.AnimationSchemes;
 
 namespace Sortopia.WPF.Rendering;
 
-public sealed record StageBand(double Left, double Right);
+public sealed record StageBand(double Left, double Right)
+{
+    public bool IsInactive { get; init; }
+    public bool IsMixed { get; init; }
+}
 public sealed record ComparatorPosition(int Index, int StageIndex, double X, int Low, int High);
 
 /// <summary>Geometry only. Overlapping comparator spans receive separate columns, as in Archean.</summary>
@@ -19,13 +23,14 @@ public sealed class NetworkLayout
             displayOrder: trace.DisplayOrder) { }
     public NetworkLayout(NetworkDefinition network) : this(network, NetworkTrace.PreviewStages(network)) { }
 
-    public NetworkLayout(NetworkDefinition network, NetworkCheckResult? usage, int mode) : this(Filter(network, usage, mode)) { }
+    public NetworkLayout(NetworkDefinition network, NetworkCheckResult? usage, int mode)
+        : this(Filter(network, usage, mode), usage?.CeUses.Count == network.ComparatorCount ? usage : null) { }
 
-    private NetworkLayout((NetworkDefinition Network, IReadOnlyList<int>? Indices) display)
-        : this(display.Network, NetworkTrace.PreviewStages(display.Network), display.Indices) { }
+    private NetworkLayout((NetworkDefinition Network, IReadOnlyList<int>? Indices) display, NetworkCheckResult? usage)
+        : this(display.Network, NetworkTrace.PreviewStages(display.Network), display.Indices, usage: usage) { }
 
     private NetworkLayout(NetworkDefinition network, int stageCount, IReadOnlyList<int>? originalIndices = null,
-        CeAnimationScheme? animationScheme = null, IReadOnlyList<DisplayCe>? displayOrder = null)
+        CeAnimationScheme? animationScheme = null, IReadOnlyList<DisplayCe>? displayOrder = null, NetworkCheckResult? usage = null)
     {
         TotalStages = network.StageCount;
         TotalComparators = network.ComparatorCount;
@@ -39,7 +44,7 @@ public sealed class NetworkLayout
         var offset = 0;
         for (var stage = 0; stage < stageCount; stage++)
         {
-            int column = 0;
+            int column = 0, inactive = 0;
             var end = offset + network.StageLengths[stage];
             for (var index = offset; index < end; index++)
             {
@@ -47,13 +52,19 @@ public sealed class NetworkLayout
                 var ce = source.Ce(slot.Index);
                 column = slot.Lane;
                 var x = left + 16 + column * 12;
-                comparators.Add(new ComparatorPosition(originalIndices?[slot.Index] ?? slot.Index, stage, x, ce.LowChannel, ce.HighChannel));
+                var sourceIndex = originalIndices?[slot.Index] ?? slot.Index;
+                if (usage?.IsInactiveCe(sourceIndex) == true) inactive++;
+                comparators.Add(new ComparatorPosition(sourceIndex, stage, x, ce.LowChannel, ce.HighChannel));
                 // Stay at a shared CE column until all its comparisons finish; never overshoot the next CE.
                 frameX[index] = Math.Min(frameX[index], x);
                 frameX[index + 1] = x + 6;
             }
             var right = left + 36 + column * 12;
-            bands.Add(new StageBand(left, right));
+            bands.Add(new StageBand(left, right)
+            {
+                IsInactive = inactive > 0 && inactive == end - offset,
+                IsMixed = inactive > 0 && inactive < end - offset
+            });
             offset = end;
             frameX[end] = right - 6;
             left = right;

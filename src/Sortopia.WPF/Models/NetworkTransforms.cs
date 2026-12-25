@@ -43,7 +43,7 @@ internal static class NetworkTransforms
         {
             var uses = result.CeUses[i];
             var isFixed = i < prefixLength || result.IsFixedCe(i);
-            if (removeUnused && uses == 0 && !isFixed) continue;
+            if (removeUnused && uses <= 0 && !isFixed) continue;
             var ce = before[i];
             var key = (ce.LowChannel, ce.HighChannel);
             if (!counts.TryGetValue(key, out var queue)) counts[key] = queue = new();

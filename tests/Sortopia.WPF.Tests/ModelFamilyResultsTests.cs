@@ -10,16 +10,21 @@ namespace Sortopia.WPF.Tests;
 
 public sealed class ModelFamilyResultsTests
 {
-    internal static string Suffix(string family) => family switch { "Simple" => ".simple", "SimpleR" => ".simple-r", "SimpleS" => ".simple-s", _ => throw new ArgumentException(nameof(family)) };
-    internal static parameterSet WithFamilyParameters(parameterSet parameters, string family) => family switch {
+    internal static string Suffix(string family) => family switch {
+        "Simple" => ".simple", "SimpleR" => ".simple-r", "SimpleS" => ".simple-s",
+        "SimpleS MaxPaths" => ".simple-s-max-paths", _ => throw new ArgumentException(nameof(family))
+    };
+    internal static parameterSet WithFamilyParameters(parameterSet parameters, string family, int width = 8) => family switch {
         "SimpleR" => parameters.WithBinding(ParameterBinding.create(ParamKeys.aMaxKey, 1)).WithBinding(ParameterBinding.create(ParamKeys.aInitialKey, 0)),
         "SimpleS" => parameters.WithBinding(ParameterBinding.create(ParamKeys.activationProbabilityKey, 0.5)),
+        "SimpleS MaxPaths" => parameters.WithBinding(ParameterBinding.create(ParamKeys.minPathCountKey,
+            Sortopia.Sorting.Networks.Stage.getMaxPairPathCount(width))),
         _ => parameters
     };
     public static IEnumerable<object[]> Choices =>
         from functionGroup in new[] { "sorter-model-set.prefix", "sorter-model-set.uniform", "sorter-sgd-gen_inputs.standard" }
         from algorithm in new[] { "msce", "mssi", "msrs", "msuf4", "msuf6", "msuf_k" }
-        from family in new[] { "Simple", "SimpleR", "SimpleS" }
+        from family in new[] { "Simple", "SimpleR", "SimpleS", "SimpleS MaxPaths" }
         select new object[] { functionGroup, algorithm, family };
 
     [Theory]
@@ -38,6 +43,8 @@ public sealed class ModelFamilyResultsTests
         Assert.DoesNotContain("SorterModelType", keys);
         Assert.Equal(family == "SimpleR", keys.Contains("AMax")); Assert.Equal(family == "SimpleR", keys.Contains("AInitial"));
         Assert.Equal(family == "SimpleS", keys.Contains("ActivationProbability"));
+        Assert.Equal(family == "SimpleS MaxPaths", keys.Contains("MinPathCount"));
+        Assert.DoesNotContain("ActivatorMutationRate", keys);
         Assert.Equal(keys.Order(), editor.LocalResultsParameterDefaults.Select(row => row.Key).Order());
         Assert.Empty(editor.ResultsParameterDefaultsError);
         Assert.Equal(keys.Where(key => key != "SortableDataFormat").Order(), definition.DataTypes[sortopiaDataType.NewSorterModelSet("")].Order());

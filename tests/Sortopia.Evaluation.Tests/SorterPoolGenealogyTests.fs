@@ -67,11 +67,12 @@ module SorterPoolGenealogyTests =
             match activation with
             | "R" -> simpleSorterModelR.create model 2 (Array.create (SimpleSorterModel.getLength model) 1) |> sorterModel.SimpleR
             | "S" -> simpleSorterModelS.create model (Array.create (SimpleSorterModel.getLength model) true) |> sorterModel.SimpleS
+            | "MaxPaths" -> simpleSorterModelS.createWithMinPathCount model 28<stagePathCount> |> sorterModel.SimpleS
             | _ -> sorterModel.Simple model
         let mutator =
             match activation with
             | "R" -> simpleSorterModelRMutator.create underlying rate |> sorterModelMutator.SimpleR
-            | "S" -> simpleSorterModelSMutator.create underlying rate |> sorterModelMutator.SimpleS
+            | "S" | "MaxPaths" -> simpleSorterModelSMutator.create underlying rate |> sorterModelMutator.SimpleS
             | _ -> sorterModelMutator.Simple underlying
         let tests =
             Array.init 64 (fun mask -> sortableBoolArray.create(Array.init width (fun bit -> mask &&& (1 <<< bit) <> 0), channels))
@@ -185,7 +186,7 @@ module SorterPoolGenealogyTests =
     [<InlineData("Msuf4")>]
     [<InlineData("Msuf6")>]
     let ``every model family replays surviving ancestors across permanent snapshots`` kind =
-        for activation in [""; "R"; "S"] do
+        for activation in [""; "R"; "S"; "MaxPaths"] do
             let models, tests, mutator = fixture kind activation 0.4
             let observed = run settings mutator models tests
             let historical = Dictionary<Guid<sorterPoolMemberId>, sorterPoolMember>()

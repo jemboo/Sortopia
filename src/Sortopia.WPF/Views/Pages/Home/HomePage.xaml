@@ -20,6 +20,8 @@
                             AutomationProperties.Name="Random networks" ToolTip="Generate and test random sorting networks" />
                     <Button Content="S_GD" Command="{Binding OpenSgdCommand}"
                             AutomationProperties.Name="SGD" ToolTip="Improve a network through mutation and selection" />
+                    <Button Content="SGD S_impleS" Command="{Binding OpenSimpleSCommand}"
+                            AutomationProperties.Name="SGD SimpleS" ToolTip="Evolve SimpleS networks with path-based or probabilistic activation" />
                     <Button Content="_Workspace" Command="{Binding OpenWorkspaceCommand}"
                             AutomationProperties.Name="Workspace" ToolTip="Choose your Workspace folder" />
                     <Button Content="_File inspector" Command="{Binding OpenFileInspectorCommand}"

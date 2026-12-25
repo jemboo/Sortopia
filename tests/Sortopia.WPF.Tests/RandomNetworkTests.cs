@@ -2272,6 +2272,8 @@ public sealed class RandomNetworkTests
             CheckRandomEducationControls();
             CheckFirstGenerateFromHome(deferSelection: false);
             CheckFirstGenerateFromHome(deferSelection: true);
+            CheckSimpleSWorkflow(probability: false);
+            CheckSimpleSWorkflow(probability: true);
             CheckGraphBufferTiles();
             CheckSgdControls();
             CheckSgdPrefixControls();
@@ -3559,6 +3561,104 @@ public sealed class RandomNetworkTests
         Assert.Equal(0, diagram.Position);
         vm.ResetColorsCommand.Execute(null);
         Assert.All(diagram.ComparatorStates!, state => Assert.Equal(ComparatorState.Unseen, state));
+    }
+
+    private static void CheckSimpleSWorkflow(bool probability)
+    {
+        var window = new MainWindow();
+        try
+        {
+            var shell = Assert.IsType<MainWindowViewModel>(window.DataContext);
+            var content = Assert.IsType<ContentControl>(window.Content);
+            void Layout()
+            {
+                CompleteRun(async () => await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle));
+                content.Measure(new Size(1000, 740));
+                content.Arrange(new Rect(0, 0, 1000, 740));
+                content.UpdateLayout();
+            }
+            Layout();
+            var home = Assert.IsType<HomePageViewModel>(shell.CurrentPage);
+            home.OpenSimpleSCommand.Execute(null);
+            Layout();
+            var page = Assert.IsType<SgdPageViewModel>(shell.CurrentPage);
+            Assert.Equal("Sortopia - SGD SimpleS Setup", window.Title);
+            var mode = (ComboBox)FindSgdElement(content, "ActivationPicker");
+            Assert.True(mode.ActualWidth > 0);
+            if (probability) mode.SetCurrentValue(ComboBox.SelectedIndexProperty, 1);
+            page.Setup.Generator.Method = "msrs";
+            page.Setup.Generator.CountText = "36";
+            page.Setup.ActivationProbabilityText = "0.25";
+            Layout();
+            Assert.Equal(probability, page.Setup.UsesProbability);
+            Assert.True(((TextBox)FindSgdElement(content, probability ? "ProbabilityInput" : "MinimumPaths")).ActualWidth > 0);
+            page.Setup.ContinueCommand.Execute(null);
+            Layout();
+            CompleteRun(page.Sampling.GenerateAsync);
+            Layout();
+            Assert.Equal("Sortopia - SGD SimpleS Sampling", window.Title);
+            var sample = page.Sampling.LatestCandidate!;
+            Assert.NotNull(sample.ActivatedModel);
+            Assert.Contains(sample.ActivatedModel.Activators, value => !value);
+            var diagram = (NetworkDiagram)FindSgdElement(content, "SwitchDiagram");
+            Assert.Equal(0, diagram.DisplayMode);
+            Assert.Same(sample.RawUsage, diagram.Usage);
+            Assert.Contains("suffix stages off", ((TextBlock)FindSgdElement(content, "ActivationSummary")).Text);
+            var off = sample.ActivatedModel.Activators.Select((active, index) => active ? 0 : index + 1).Where(i => i > 0);
+            Assert.Equal("OFF   " + string.Join(", ", off), ((TextBlock)FindSgdElement(content, "InactiveStageList")).Text);
+            Assert.True(diagram.ActualWidth > 0 && diagram.ActualHeight > 0);
+            var image = new System.Windows.Media.Imaging.RenderTargetBitmap(
+                (int)Math.Ceiling(diagram.ActualWidth), (int)Math.Ceiling(diagram.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            image.Render(diagram);
+            var pixels = new byte[image.PixelWidth * image.PixelHeight * 4];
+            image.CopyPixels(pixels, image.PixelWidth * 4, 0);
+            // An inactive stage has a shaded band behind the dashed comparators.
+            Assert.Contains(Enumerable.Range(0, pixels.Length / 4), i => pixels[i * 4] == 0x37 &&
+                pixels[i * 4 + 1] == 0x26 && pixels[i * 4 + 2] == 0x30);
+            page.Sampling.EvolveSelectionCommand.Execute(null);
+            Layout();
+            Assert.Equal("Sortopia - SGD SimpleS Evolution", window.Title);
+            var evolution = page.Evolution;
+            Assert.Same(sample, evolution.Parent);
+            Assert.Equal(probability ? Visibility.Visible : Visibility.Collapsed,
+                ((DockPanel)FindSgdElement(content, "ActivatorRatePanel")).Visibility);
+            CompleteRun(async () =>
+            {
+                evolution.Prefix.Selected = evolution.Prefix.Choices[1];
+                await evolution.PrefixChangeTask;
+            });
+            Assert.NotEmpty(evolution.Parent!.ActivatedModel!.Prefix);
+            var expectedFlags = probability
+                ? sample.ActivatedModel.Activators
+                : Sortopia.Models.Sorting.Simple.simpleSorterModelS.createWithMinPathCount(
+                    evolution.Parent.Model, sample.ActivatedModel.MinPathCount.Value).Activators;
+            Assert.Equal(expectedFlags, evolution.Parent.ActivatedModel.Activators);
+            var updatedOff = expectedFlags.Select((active, index) => active ? 0 : index + 2).Where(i => i > 0);
+            Assert.Equal("OFF   " + string.Join(", ", updatedOff), evolution.InactiveStageNumbers);
+            page.Setup.Generator.SamplesText = "256";
+            evolution.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(evolution.Generation) && evolution.Generation == 2) page.Stop();
+            };
+            CompleteRun(evolution.RunSgdAsync);
+            Assert.Equal(2, evolution.Generation);
+            Assert.Equal(256, evolution.Parent.RequestedSamples);
+            Assert.Equal(probability, evolution.Parent.ActivatedModel!.MinPathCount is null);
+            var winner = evolution.Parent;
+            page.ReturnHomeCommand.Execute(null);
+            home.OpenSgdCommand.Execute(null);
+            Layout();
+            var original = Assert.IsType<SgdPageViewModel>(shell.CurrentPage);
+            Assert.False(original.Setup.IsSimpleS);
+            Assert.Null(original.Evolution.Parent);
+            Assert.Equal(3, original.Sampling.DisplayMode);
+            original.ReturnHomeCommand.Execute(null);
+            home.OpenSimpleSCommand.Execute(null);
+            Layout();
+            Assert.Same(page, shell.CurrentPage);
+            Assert.Same(winner, page.Evolution.Parent);
+        }
+        finally { window.Close(); }
     }
 
     private static void CheckFirstGenerateFromHome(bool deferSelection)

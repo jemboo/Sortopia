@@ -11,6 +11,7 @@ type simpleSorterModelS =
     private {
         model: simpleSorterModel
         activators: bool[]
+        minPathCount: int<stagePathCount> option
     }
 
     static member create (model: simpleSorterModel) (activators: bool[]) : simpleSorterModelS =
@@ -20,10 +21,41 @@ type simpleSorterModelS =
         let expectedLength = SimpleSorterModel.getLength model
         if values.Length <> expectedLength then
             invalidArg "activators" (sprintf "Expected %d activators for the model's underlying array, got %d." expectedLength values.Length)
-        { model = model; activators = values }
+        { model = model; activators = values; minPathCount = None }
+
+    static member validateMinPathCount (channels: int<channelCount>) (minimum: int<stagePathCount>) =
+        let maximum = Stage.getMaxPairPathCount channels
+        if minimum < 0<stagePathCount> || minimum > maximum then
+            invalidArg "MinPathCount" $"MinPathCount must be between 0 and {maximum} for {channels} channels."
+
+    /// Compare suffix stages with the last active stage, starting at the end of the fixed prefix.
+    /// With no prefix, the first suffix stage is active unconditionally.
+    static member createWithMinPathCount (model: simpleSorterModel) (minimum: int<stagePathCount>) : simpleSorterModelS =
+        if obj.ReferenceEquals(model, null) then nullArg "model"
+        simpleSorterModelS.validateMinPathCount (SimpleSorterModel.getChannelCount model) minimum
+        let activators = Array.zeroCreate<bool> (SimpleSorterModel.getLength model)
+        let mutable lastActive = SimpleSorterModel.prefixStages model |> Seq.tryLast
+        let mutable offset = 0
+        for candidate in SimpleSorterModel.suffixStages model do
+            // MSCE has one activator per CE. All other models have one per stage.
+            let entries = match model with Msce _ -> int candidate.CeLength | _ -> 1
+            match lastActive with
+            | Some previous when Stage.getPathCount previous candidate < minimum -> ()
+            | _ ->
+                Array.fill activators offset entries true
+                lastActive <- Some candidate
+            offset <- offset + entries
+        { model = model; activators = activators; minPathCount = Some minimum }
+
+    static member createWithMaxPaths (model: simpleSorterModel) : simpleSorterModelS =
+        if obj.ReferenceEquals(model, null) then nullArg "model"
+        let maximum = Stage.getMaxPairPathCount (SimpleSorterModel.getChannelCount model)
+        simpleSorterModelS.createWithMinPathCount model maximum
 
     member this.Prefix = SimpleSorterModel.getPrefix this.model
     member this.Model = this.model
+    /// None means independent Boolean activators. Some means they are derived from the stages.
+    member this.MinPathCount = this.minPathCount
     /// Return a copy so callers cannot invalidate the activator values.
     member this.Activators = Array.copy this.activators
 

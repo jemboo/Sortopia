@@ -12,11 +12,12 @@ public sealed class SgdPageViewModel : ViewModelBase
     private readonly SgdOperation operation = new();
     private SgdStep currentStep = SgdStep.Setup;
 
-    public SgdPageViewModel(Action returnHome)
+    public SgdPageViewModel(Action returnHome, bool simpleS = false)
     {
-        Setup = new(operation, () => SelectStep(SgdStep.Sampling));
+        Setup = new(operation, () => SelectStep(SgdStep.Sampling), simpleS);
         Sampling = new(Setup, operation, EvolveSelection);
         Evolution = new(Setup, operation);
+        if (simpleS) Sampling.DisplayMode = Evolution.DisplayMode = 0;
         SetupStepCommand = new RelayCommand(() => SelectStep(SgdStep.Setup), () => operation.IsIdle);
         SamplingStepCommand = new RelayCommand(() => SelectStep(SgdStep.Sampling), () => operation.IsIdle && Setup.IsValid);
         EvolutionStepCommand = new RelayCommand(OpenEvolution, () => CanOpenEvolution);

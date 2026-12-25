@@ -73,6 +73,7 @@ module ParamKeys =
     let sorterEvalModuleKey = ParamKey.text "SorterEvalModule"
     let adjustCeLengthFrequencyKey = ParamKey.integer "AdjustCeLengthFrequency"
     let activationProbabilityKey = ParamKey.floating "ActivationProbability"
+    let minPathCountKey = ParamKey.integer "MinPathCount"
     let controlledSeedAMaxKey = ParamKey.integer "ControlledSeedAMax"
     let aMaxKey = ParamKey.integer "AMax"
     let aInitialKey = ParamKey.integer "AInitial"
@@ -192,6 +193,7 @@ module ParamKeys =
         ParamKey.describe sorterEvalModuleKey
         ParamKey.describe adjustCeLengthFrequencyKey
         ParamKey.describe activationProbabilityKey
+        ParamKey.describe minPathCountKey
         ParamKey.describe controlledSeedAMaxKey
         ParamKey.describe aMaxKey
         ParamKey.describe aInitialKey

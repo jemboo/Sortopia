@@ -56,7 +56,7 @@ public sealed partial class PreparedExecutionTests : IDisposable
         var width = model == "msuf6" ? 12 : 4;
         var models = Models.Select(binding => binding.KeyName == "ChannelCount" ? ParameterBinding.create(ParamKeys.channelCountKey, width) : binding).ToArray();
         if (model == "msuf6") models = [.. models, Bind("Seed6Weights", "0,0,0,0,0,1,0", parameterValueType.Seed6Weights), Bind("UnfoldingWeights", "0,1,0", parameterValueType.UnfoldingWeights)];
-        var suffix = family switch { "SimpleR" => "simple-r", "SimpleS" => "simple-s", _ => "simple" };
+        var suffix = family switch { "SimpleR" => "simple-r", "SimpleS" => "simple-s", "MaxPaths" => "simple-s-max-paths", _ => "simple" };
         var setupName = SetupFunctionNames.evaluationSource;
         var merge = Bind("MergeLibId", MergeLibId.toString(MergeLibId.availableForChannelCount(width).First(value => value.MergeDimension == 2)), parameterValueType.MergeLibId);
         var format = Bind("SortableDataFormat", "Bools", parameterValueType.Text);
@@ -67,6 +67,7 @@ public sealed partial class PreparedExecutionTests : IDisposable
         parameterBinding[] activators = family switch {
             "SimpleR" => [Bind("AMax", "2"), Bind("AInitial", "-1")],
             "SimpleS" => [Bind("ActivationProbability", "0.5", parameterValueType.Floating)],
+            "MaxPaths" => [Bind("MinPathCount", "44")],
             _ => [] };
         var source = Project("Source", new projectConfiguration("Source", branch || multipleOutputs
             ? Results($"sorter-sgd-gen_inputs.standard.{model}.{suffix}", [.. models, .. activators, .. initial, format])
@@ -228,6 +229,7 @@ public sealed partial class PreparedExecutionTests : IDisposable
     [InlineData(true, "Simple")]
     [InlineData(true, "SimpleR")]
     [InlineData(true, "SimpleS")]
+    [InlineData(true, "MaxPaths")]
     public void Model_specific_evaluation_inputs_keep_weights_and_reuse_tests_in_portable_execution(bool branch, string family)
     {
         var (world, project) = Create(branch, multipleOutputs: !branch, model: "msuf6", family: family);
@@ -253,8 +255,14 @@ public sealed partial class PreparedExecutionTests : IDisposable
                 Assert.Empty(Sortopia.Models.Sorting.SorterModel.getPrefix(model));
                 var simple = family switch {
                     "SimpleR" => Assert.IsType<Sortopia.Models.Sorting.sorterModel.SimpleR>(model).Item.Model,
-                    "SimpleS" => Assert.IsType<Sortopia.Models.Sorting.sorterModel.SimpleS>(model).Item.Model,
+                    "SimpleS" or "MaxPaths" => Assert.IsType<Sortopia.Models.Sorting.sorterModel.SimpleS>(model).Item.Model,
                     _ => Assert.IsType<Sortopia.Models.Sorting.sorterModel.Simple>(model).Item };
+                if (family == "MaxPaths")
+                {
+                    var selected = Assert.IsType<Sortopia.Models.Sorting.sorterModel.SimpleS>(model).Item;
+                    Assert.Equal(44, selected.MinPathCount.Value);
+                    Assert.Equal(Sortopia.Models.Sorting.Simple.simpleSorterModelS.createWithMinPathCount(simple, 44).Activators, selected.Activators);
+                }
                 if (model is Sortopia.Models.Sorting.sorterModel.SimpleR activated)
                 {
                     Assert.Equal(2, activated.Item.AMax);

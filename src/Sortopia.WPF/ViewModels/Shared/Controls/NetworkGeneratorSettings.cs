@@ -176,13 +176,17 @@ internal sealed record NetworkRecipe(string Method, int Width, int Size, int See
         ? PrefixSelection?.Comparators ?? [] : SimpleSorterModelGen.getPrefix(ConfiguredGenerator);
     internal string PrefixName => PrefixSelection?.Name ?? "None";
     internal string Label => $"{Method} · {Width} channels" + (Prefix.Length == 0 ? "" : $" · {PrefixName}");
-    internal simpleSorterModel CreateModel()
+    internal Guid ModelId
     {
-        Span<byte> bytes = stackalloc byte[16];
-        bytes.Clear();
-        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bytes, Seed);
-        var id = new Guid(bytes);
-        return ConfiguredGenerator is null ? SimpleSorterModel.withPrefix(Prefix, RandomNetwork.generateModel(Method, Width, Size, id))
-            : SimpleSorterModelGen.makeSorterModelFromId(id, ConfiguredGenerator);
+        get
+        {
+            Span<byte> bytes = stackalloc byte[16];
+            bytes.Clear();
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bytes, Seed);
+            return new Guid(bytes);
+        }
     }
+    internal simpleSorterModel CreateModel() =>
+        ConfiguredGenerator is null ? SimpleSorterModel.withPrefix(Prefix, RandomNetwork.generateModel(Method, Width, Size, ModelId))
+            : SimpleSorterModelGen.makeSorterModelFromId(ModelId, ConfiguredGenerator);
 }
