@@ -19,6 +19,12 @@ An empty comparator sequence returns a single initial snapshot. An empty stage s
 
 `stageSequence.createFromCes ces channelCount` reads comparators in order and yields stages lazily. A comparator that reuses either channel in the current stage starts the next stage. Later comparators never move back into a completed stage. Each stage stores its comparators in canonical order. The viewer groups a fixed prefix and its suffix separately to preserve their boundary.
 
+`StageSequence.getPathCount sequence` counts distinct input–output channel pairs reachable through all stages in order. At each comparator a path may stay on its channel or cross to the other channel. Multiple routes between the same endpoints count once. With three channels, `[(0,1)] [(0,2)]` has eight reachable pairs. Appending `[(0,1)]` makes all nine pairs reachable. An empty sequence has one pair per channel.
+
+For a raw `stage seq`, use `Stage.getPathCountForSequence stages channelCount`. The explicit width also covers empty input. The two-stage call `Stage.getPathCount pfx sfx` remains available.
+
+`Stage.getMaxPairPathCount channels` gives the largest possible two-stage count for a positive width `n`. Each input can reach at most four outputs. For even widths of at least four, two complete stages with no repeated CE reach `4n` pairs. For odd widths of at least five, leave the same channel idle in both stages to reach `4(n − 1) + 1` pairs. The maxima for widths 1, 2 and 3 are 1, 4 and 8 respectively.
+
 ```fsharp
 open Sortopia.Sorting
 open Sortopia.Sorting.Networks

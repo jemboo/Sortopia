@@ -17,6 +17,7 @@ module ChannelIndex =
 [<Measure>] type ceLength
 [<Measure>] type isReflectionSymmetric
 [<Measure>] type stageCrossings
+[<Measure>] type stagePathCount
 [<Measure>] type ceIndex
 [<Measure>] type symbolSetSize
 [<Measure>] type sortableCount
