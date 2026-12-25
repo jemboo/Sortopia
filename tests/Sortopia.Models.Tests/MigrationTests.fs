@@ -138,6 +138,7 @@ let prefix_input_factories_return_matching_scalar_and_simd_datasets () =
     let prefixes =
         [ prefixLibId.create 8<channelCount> 1<stageLength> Prefix1
           prefixLibId.create 9<channelCount> 1<stageLength> Prefix1
+          prefixLibId.create 8<channelCount> 2<stageLength> Prefix2
           prefixLibId.create 8<channelCount> 3<stageLength> PrefixA ]
     for prefix in prefixes do
         let model = msasPfx.create prefix

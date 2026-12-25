@@ -6,7 +6,11 @@
 
 The library preserves all 49 complete networks, covering widths 2–32, and all 10 prefixes from GeneSort. Dispatch's editor enumerates these catalogs dynamically, so the migration includes every entry. The catalog also includes Batcher odd–even mergesort (variant `Batcher`) and bitonic sort (variant `BatcherBitonic`) at 8, 16 and 32 channels, for 55 networks total. There are 4,702 comparators in the complete networks. The embedded tables preserve the original comparator order and stage boundaries.
 
-`Prefix1` adds a one-stage prefix for every channel count from 8 through 24. Its comparators are adjacent disjoint pairs `(0,1), (2,3), (4,5), …`; odd widths leave the final channel untouched. All `Prefix1` entries have `1<stageLength>`. Together with the original prefixes, the catalog contains 27 prefixes with 517 comparators across 49 stages.
+`Prefix1` adds a one-stage prefix for every channel count from 8 through 24. Its comparators are adjacent disjoint pairs `(0,1), (2,3), (4,5), …`. Odd widths leave the final channel untouched.
+
+`Prefix2` starts with `Prefix1` at 8, 12, 16, 20 and 24 channels. The second stage compares channels two apart within each block of four. At 8 channels it is `[(0,2),(1,3),(4,6),(5,7)]`. At 24 channels the two-stage `PrefixB` entry has the same comparators and retains its original identifier.
+
+The catalog contains 32 prefix identifiers with 597 comparators across 59 stages.
 
 | File | Responsibility |
 | --- | --- |

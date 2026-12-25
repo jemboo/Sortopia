@@ -105,6 +105,11 @@ public sealed class LibraryParameterTests
         {
             fields.StageLength = "0"; Assert.Contains("Stage length", row.Error);
             fields.StageLength = "1"; Assert.Empty(row.Error);
+            Assert.Contains("Prefix2", fields.Variants);
+            fields.Variant = "Prefix2";
+            fields.StageLength = "2";
+            Assert.Empty(row.Error);
+            Assert.Equal("PrefixLibId(channelCount=16, stageLength=2, Variant=Prefix2)", fields.SelectedCatalogId);
         }
         var id = fields.CatalogChoices.First(); fields.SelectedCatalogId = id;
         Assert.Equal(id, row.Value.Text); Assert.Empty(row.Error);

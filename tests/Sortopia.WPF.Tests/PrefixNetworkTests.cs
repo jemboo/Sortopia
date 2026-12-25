@@ -175,7 +175,11 @@ public sealed class PrefixNetworkTests
     public void CatalogSelectionFollowsWidthAndSnapshotsRetainTheirChosenPrefix()
     {
         var settings = new NetworkGeneratorSettings(configureSimpleGenerator: true);
-        Assert.Equal(new[] { "None", "Prefix1 · 1 stage", "PrefixA · 3 stages" }, settings.Prefix.Choices.Select(choice => choice.Name));
+        Assert.Equal(new[] { "None", "Prefix1 · 1 stage", "Prefix2 · 2 stages", "PrefixA · 3 stages" }, settings.Prefix.Choices.Select(choice => choice.Name));
+        settings.Prefix.Selected = settings.Prefix.Choices.Single(choice => choice.Key == "Prefix2/2");
+        ce[] expected = [ce.create(0, 1), ce.create(2, 3), ce.create(4, 5), ce.create(6, 7),
+                         ce.create(0, 2), ce.create(1, 3), ce.create(4, 6), ce.create(5, 7)];
+        Assert.Equal(expected, SimpleSorterModel.getPrefix(settings.Snapshot().CreateModel()));
         settings.Prefix.Selected = settings.Prefix.Choices.Single(choice => choice.Key == "Prefix1/1");
         var recipe = settings.Snapshot();
         settings.ChannelCount = 9;

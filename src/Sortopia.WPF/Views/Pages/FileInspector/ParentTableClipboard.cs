@@ -30,7 +30,9 @@ internal static class ParentTableClipboard
                     csv.Append('"').Append(text.Replace("\"", "\"\"")).Append('"');
                 else
                     csv.Append(text);
-                html.Append('<').Append(tag).Append('>').Append(WebUtility.HtmlEncode(text)).Append("</").Append(tag).Append('>');
+                // Keep the stages of a multiline network together in one Excel cell.
+                var encoded = WebUtility.HtmlEncode(text).ReplaceLineEndings("<br style='mso-data-placement:same-cell' />");
+                html.Append('<').Append(tag).Append('>').Append(encoded).Append("</").Append(tag).Append('>');
             }
             csv.Append("\r\n");
             html.Append("</tr>");

@@ -88,7 +88,7 @@ module StageBuilderSequence =
     let toStageSequence (channelCount: int<channelCount>) (ces: ce array) : stageSequence =
         let stageBuilderSeq = fromCes channelCount ces
         let stages = stageBuilderSeq.StageBuilders |> Array.map(fun st -> stage.create st.Ces channelCount)
-        stageSequence.create stages channelCount
+        stageSequence.createFromStages stages channelCount
 
     /// Returns (stageSequence, movedStages)
     /// 
@@ -151,7 +151,7 @@ module StageBuilderSequence =
             stageBuilderSeq.StageBuilders 
             |> Array.map (fun sb -> stage.create sb.Ces channelCount)
 
-        let stageSeq = stageSequence.create stages channelCount
+        let stageSeq = stageSequence.createFromStages stages channelCount
 
         // Build movedStages array-of-arrays aligned with final sorted stages
         let movedStages =

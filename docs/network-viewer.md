@@ -17,6 +17,8 @@ Both operations leave the input untouched and return independently owned arrays.
 
 An empty comparator sequence returns a single initial snapshot. An empty stage sequence returns no snapshots. An empty stage produces one unchanged snapshot. Stage execution copies only at stage boundaries, without allocating all intermediate comparator snapshots.
 
+`stageSequence.createFromCes ces channelCount` reads comparators in order and yields stages lazily. A comparator that reuses either channel in the current stage starts the next stage. Later comparators never move back into a completed stage. Each stage stores its comparators in canonical order. The viewer groups a fixed prefix and its suffix separately to preserve their boundary.
+
 ```fsharp
 open Sortopia.Sorting
 open Sortopia.Sorting.Networks
@@ -26,7 +28,7 @@ let stages =
     [| stage.create [|ce.create 0 1; ce.create 2 3|] 4<channelCount>
        stage.create [|ce.create 0 2; ce.create 1 3|] 4<channelCount>
        stage.create [|ce.create 1 2|] 4<channelCount> |]
-let sequence = stageSequence.create stages 4<channelCount>
+let sequence = stageSequence.createFromStages stages 4<channelCount>
 let ces = stages |> Array.collect (fun stage -> stage.Ces)
 let input = sortableIntArray.create([|3; 2; 1; 0|], 4<channelCount>, 4<symbolSetSize>)
 let comparatorHistory = input.SortByCesWithHistory ces (Array.zeroCreate ces.Length) // 6 snapshots

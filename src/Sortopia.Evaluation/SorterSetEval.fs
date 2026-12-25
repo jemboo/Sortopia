@@ -69,17 +69,29 @@ module SorterSetEval =
                 )
 
 
+    let private modelSuffixes options (models: sorterModel array) maxCeCount =
+        models |> EvaluationParallel.map options (fun model ->
+            let complete = SorterModel.makeSorter model maxCeCount
+            sorter.create complete.SorterId complete.ChannelCount (complete.Ces |> Array.skip (SorterModel.getPrefix model).Length))
+
+    let inline private evaluateModelV1 options models maxCeCount tests collect create =
+        let sorters = modelSuffixes options models maxCeCount
+        let blocks = evaluateSorters options sorters tests collect
+        Array.mapi (fun index model ->
+            create sorters[index].SorterId (SorterModel.getPrefix model) blocks[index]) models
+
+    /// Keep the exact stages passed to EvaluationHash for this batch only.
+    let internal evaluateBatchWithStages (options: ParallelOptions) models maxCeCount tests =
+        options.CancellationToken.ThrowIfCancellationRequested()
+        evaluateModelV1 options models maxCeCount tests (UMX.tag false) SorterEval.createV1WithPrefixAndStages
+
     /// Evaluate only the suffix against prepared inputs. Retain the already-applied
     /// model prefix with -1 usage markers; the CE limit applies to suffixes only.
     let makeSorterModelEvalsWithOptions options (models: sorterModel array) maxCeCount tests evalType collect =
-        let sorters = models |> EvaluationParallel.map options (fun model ->
-            let complete = SorterModel.makeSorter model maxCeCount
-            sorter.create complete.SorterId complete.ChannelCount (complete.Ces |> Array.skip (SorterModel.getPrefix model).Length))
         if evalType = sorterEvalType.V1 then
-            let blocks = evaluateSorters options sorters tests collect
-            Array.mapi (fun index model ->
-                SorterEval.createV1WithPrefix sorters[index].SorterId (SorterModel.getPrefix model) blocks[index]) models
+            evaluateModelV1 options models maxCeCount tests collect SorterEval.createV1WithPrefix
         else
+            let sorters = modelSuffixes options models maxCeCount
             let evaluations = makeSorterEvalsWithOptions options sorters tests evalType collect
             Array.map2 SorterEval.withModelPrefix models evaluations
 

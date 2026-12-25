@@ -70,7 +70,7 @@ let all_identifier_readers_reject_null_wrong_labels_overflow_and_extra_fields ()
     Assert.Throws<FormatException>(fun () -> PrefixLibVariant.fromString "PrefixD" |> ignore) |> ignore
     for variant in [VariantA; VariantB; VariantC; Batcher; BatcherBitonic] do
         Assert.Equal(variant, variant |> SorterLibVariant.toString |> SorterLibVariant.fromString)
-    for variant in [Prefix1; PrefixA; PrefixB; PrefixC] do
+    for variant in [Prefix1; Prefix2; PrefixA; PrefixB; PrefixC] do
         Assert.Equal(variant, variant |> PrefixLibVariant.toString |> PrefixLibVariant.fromString)
 
 [<Fact>]
@@ -90,7 +90,7 @@ let equality_and_stable_identity_include_all_fields () =
                 yield box (sorterLibId.create (UMX.tag width) variant)
                 for dimension in [1; 2; 4] do
                     yield box (mergeLibId.create (UMX.tag width) (UMX.tag dimension) variant)
-            for variant in [Prefix1; PrefixA; PrefixB; PrefixC] do
+            for variant in [Prefix1; Prefix2; PrefixA; PrefixB; PrefixC] do
                 for stages in [1; 2; 3; 4] do
                     yield box (prefixLibId.create (UMX.tag width) (UMX.tag stages) variant) ]
     Assert.Equal(values.Length, HashSet<obj>(values).Count)

@@ -14,7 +14,7 @@ public sealed class WorkspaceLibraryIdValue : ViewModelBase
     private bool editingFields;
     private string[] catalogChoices = [];
     private static readonly string[] sorterVariants = ["VariantA", "VariantB", "VariantC", "Batcher", "BatcherBitonic"];
-    private static readonly string[] prefixVariants = ["Prefix1", "PrefixA", "PrefixB", "PrefixC"];
+    private static readonly string[] prefixVariants = ["Prefix1", "Prefix2", "PrefixA", "PrefixB", "PrefixC"];
     private static readonly Lazy<string[]> sorterChoices = new(() => SorterLib.ids().Select(SorterLibId.toString).ToArray());
     private static readonly Lazy<string[]> prefixChoices = new(() => PrefixLib.ids().Select(PrefixLibId.toString).ToArray());
 

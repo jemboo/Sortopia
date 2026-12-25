@@ -40,6 +40,7 @@ public sealed class QueryMetadataTests : IDisposable
     [InlineData(parameterValueType.Guid, "c245f2b9-f8f6-420b-8494-b5379a4ca41d")]
     [InlineData(parameterValueType.SorterLibId, "SorterLibId(channelCount=16, Variant=VariantB)")]
     [InlineData(parameterValueType.PrefixLibId, "PrefixLibId(channelCount=16, stageLength=1, Variant=Prefix1)")]
+    [InlineData(parameterValueType.PrefixLibId, "PrefixLibId(channelCount=20, stageLength=2, Variant=Prefix2)")]
     [InlineData(parameterValueType.MergeLibId, "MergeLibId(channelCount=16, mergeDimension=2, Variant=VariantA)")]
     [InlineData(parameterValueType.OpsWeights, "1,2,3")]
     [InlineData(parameterValueType.Seed6Weights, "1,1,1,1,1,1,1")]

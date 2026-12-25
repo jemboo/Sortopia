@@ -12,24 +12,12 @@ public class NetworkDefinition
     {
         var ces = sorter.Ces;
         if (prefixLength < 0 || prefixLength > ces.Length) throw new ArgumentOutOfRangeException(nameof(prefixLength));
-        var stages = new List<stage>();
-        var current = new List<ce>();
-        var occupied = new bool[sorter.ChannelCount];
-        void Flush()
-        {
-            if (current.Count > 0) stages.Add(stage.create(current.ToArray(), sorter.ChannelCount));
-            current.Clear();
-            Array.Clear(occupied);
-        }
-        for (var i = 0; i < ces.Length; i++)
-        {
-            var comparator = ces[i];
-            if (i == prefixLength || occupied[comparator.LowChannel] || occupied[comparator.HighChannel]) Flush();
-            current.Add(comparator);
-            occupied[comparator.LowChannel] = occupied[comparator.HighChannel] = true;
-        }
-        Flush();
-        return new(label, stageSequence.create(stages.ToArray(), sorter.ChannelCount));
+        // A fixed prefix ends its own stage even when the suffix starts on unused channels.
+        var stages = prefixLength == 0 || prefixLength == ces.Length
+            ? stageSequence.createFromCes(ces, sorter.ChannelCount)
+            : stageSequence.createFromCes(ces.Take(prefixLength), sorter.ChannelCount)
+                .Concat(stageSequence.createFromCes(ces.Skip(prefixLength), sorter.ChannelCount));
+        return new(label, stageSequence.createFromStages(stages.ToArray(), sorter.ChannelCount));
     }
 
     public NetworkDefinition(string label, stageSequence sequence)

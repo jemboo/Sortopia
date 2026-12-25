@@ -33,7 +33,7 @@ let private validateStages width (stages: ce[][]) =
 let complete_catalog_inventory_and_stage_invariants_are_preserved () =
     let sorters, prefixes = SorterLib.ids (), PrefixLib.ids ()
     Assert.Equal(55, sorters.Length)
-    Assert.Equal(27, prefixes.Length)
+    Assert.Equal(32, prefixes.Length)
     Assert.True(sorters |> Array.map (fun id -> int id.ChannelCount) |> Array.distinct = [|2..32|])
     let mutable sorterCes, sorterStages, prefixCes, prefixStages = 0, 0, 0, 0
     for id in sorters do
@@ -49,7 +49,7 @@ let complete_catalog_inventory_and_stage_invariants_are_preserved () =
         prefixCes <- prefixCes + (stages |> Array.sumBy Array.length)
         prefixStages <- prefixStages + stages.Length
         Assert.True(Array.concat stages = (SorterDataParse.getCeArrayFromPrefixLib id |> Option.get))
-    Assert.Equal((4702, 580, 517, 49), (sorterCes, sorterStages, prefixCes, prefixStages))
+    Assert.Equal((4702, 580, 597, 59), (sorterCes, sorterStages, prefixCes, prefixStages))
 
 [<Fact>]
 let prefix1_sorts_adjacent_pairs_in_one_stage_at_every_width_from_eight_to_twenty_four () =
@@ -65,6 +65,25 @@ let prefix1_sorts_adjacent_pairs_in_one_stage_at_every_width_from_eight_to_twent
         let expected = input |> Array.chunkBySize 2 |> Array.collect Array.sort
         Assert.True(apply stage input = expected)
         if width % 2 = 1 then Assert.Equal(input.[width - 1], (apply stage input).[width - 1])
+
+[<Fact>]
+let prefix2_extends_prefix1_with_distance_two_pairs_in_each_block_of_four () =
+    let ids = PrefixLib.ids () |> Array.filter (fun id -> id.PrefixLibVariant = Prefix2)
+    Assert.True((ids |> Array.map (fun id -> int id.ChannelCount)) = [|8; 12; 16; 20; 24|])
+    for id in ids do
+        Assert.Equal(2<stageLength>, id.StageLength)
+        let stages = PrefixLib.tryGet id |> Option.get |> SorterDataParse.parseTo2dCeArray
+        let first = prefixLibId.create id.ChannelCount 1<stageLength> Prefix1
+        Assert.True(stages.[0] = (SorterDataParse.getCeArrayFromPrefixLib first |> Option.get))
+        let expected =
+            [| for offset in 0 .. 4 .. int id.ChannelCount - 4 do
+                yield ce.create offset (offset + 2)
+                yield ce.create (offset + 1) (offset + 3) |]
+        Assert.True((stages.[1] = expected))
+    let read24 variant =
+        prefixLibId.create 24<channelCount> 2<stageLength> variant
+        |> SorterDataParse.getCeArrayFromPrefixLib |> Option.get
+    Assert.True(read24 Prefix2 = read24 PrefixB)
 
 [<Fact>]
 let networks_up_to_sixteen_channels_sort_every_binary_input () =

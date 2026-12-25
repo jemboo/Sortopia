@@ -19,6 +19,12 @@ public partial class GradientLegend : UserControl
 
     public GradientLegend() => InitializeComponent();
 
+    private void EndpointSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // Keep the end marks centered on the bar as the number of digits changes.
+        Scale.Margin = new Thickness(FirstTick.ActualWidth / 2, 0, LastTick.ActualWidth / 2, 0);
+    }
+
     private void ResetThumb(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton != MouseButton.Left || sender is not Slider { DataContext: LegendColorScale scale }) return;
@@ -58,15 +64,20 @@ public sealed class LegendTickPanel : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        double nextLeft = 0;
+        // Each end label extends halfway into the bar. Leave space for both before
+        // deciding which intermediate labels fit.
+        const double gap = 8;
+        var ends = ItemsControl.GetItemsOwner(this).Margin;
+        var nextLeft = ends.Left + gap;
+        var rightLimit = finalSize.Width - ends.Right - gap;
         foreach (ContentPresenter child in InternalChildren)
         {
             var tick = (LegendTick)child.Content;
             var width = child.DesiredSize.Width;
             var left = tick.Position * finalSize.Width - width / 2;
-            var fits = left >= nextLeft && left + width <= finalSize.Width;
+            var fits = left >= nextLeft && left + width <= rightLimit;
             child.Visibility = fits ? Visibility.Visible : Visibility.Hidden;
-            if (fits) nextLeft = left + width + 8;
+            if (fits) nextLeft = left + width + gap;
             child.Arrange(new Rect(left, 0, width, finalSize.Height));
         }
         return finalSize;

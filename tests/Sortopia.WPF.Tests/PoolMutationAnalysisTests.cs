@@ -1,7 +1,10 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -14,6 +17,8 @@ using Sortopia.Functions;
 using Sortopia.Models.Sorting;
 using Sortopia.Models.Sorting.Simple;
 using Sortopia.Runs;
+using Sortopia.Sorting.Catalog;
+using Sortopia.Sorting.Networks;
 using Sortopia.WPF.ViewModels.Pages.FileInspector;
 using Sortopia.WPF.Views.Pages.FileInspector;
 using Xunit;
@@ -33,14 +38,16 @@ public sealed partial class ToroidalLatticeTests
         ParameterBinding.create(ParamKeys.sorterChildCountKey, 3)]);
 
     [Theory]
-    [InlineData("SGD cutoff", 0)]
-    [InlineData("Full length", 0)]
-    [InlineData("Custom CE limit", 1)]
-    [InlineData("Custom CE limit", 10)]
-    public void Regional_mutation_matches_independent_parent_and_mutant_evaluations_across_batches(string mode, int custom)
+    [InlineData("SGD cutoff", 0, false)]
+    [InlineData("Full length", 0, false)]
+    [InlineData("Full length", 0, true)]
+    [InlineData("Custom CE limit", 1, false)]
+    [InlineData("Custom CE limit", 10, true)]
+    [InlineData("Custom CE limit", 10, false)]
+    public void Regional_mutation_matches_independent_parent_and_mutant_evaluations_across_batches(string mode, int custom, bool prefixed)
     {
         var settings = AnalysisSettings();
-        var fixture = NetworkFixture(mutationSettings: settings);
+        var fixture = NetworkFixture(prefixed, settings);
         var tests = FileInspection.loadPoolTests(fixture.Snapshots[0], fixture.Population, Token);
         var mutator = SgdFunctions.snapshotMutator(settings, fixture.Population);
         var length = mode switch
@@ -59,7 +66,7 @@ public sealed partial class ToroidalLatticeTests
         var parents = PoolMutationAnalysis.merge(snapshot, ids, Token);
         Assert.Equal(8, parents.Pool.Members.Length);
         Assert.Equal(pools[0].Members.Concat(pools[1].Members).Select(m => m.Id), parents.Pool.Members.Select(m => m.Id));
-        var parentResults = new List<(int Hash, bool Sorted, double Score, double? BestSuccessfulScore)>();
+        var parentResults = new List<(int Hash, bool Sorted, double Score, sorterEval? Winner)>();
         const int count = 35;
         var measure = SorterEvalMeasure.stageBiased_UnsortedCount;
         var score = SorterEvalFunctions.getFunctionForMeasure(measure);
@@ -78,7 +85,7 @@ public sealed partial class ToroidalLatticeTests
             var parentHash = SorterEval.getSequenceHash(evaluations[0]);
             var parentSorted = SorterEval.getIsSorted(evaluations[0]);
             var parentScore = score.Invoke(evaluations[0]);
-            var best = evaluations.Skip(1).Where(SorterEval.getIsSorted).Select(e => (double?)score.Invoke(e)).Min();
+            var best = evaluations.Skip(1).Where(SorterEval.getIsSorted).MinBy(score.Invoke);
             parentResults.Add((parentHash, parentSorted, parentScore, best));
             foreach (var evaluation in evaluations.Skip(1))
                 children.Add((SorterEval.getSequenceHash(evaluation), parentHash, SorterEval.getIsSorted(evaluation), parentSorted,
@@ -88,6 +95,26 @@ public sealed partial class ToroidalLatticeTests
         var results = PoolMutationAnalysis.evaluateProfilesWithMeasure(options, tests, mutator, parents, length,
             FSharpOption<sorterEvalMeasure>.Some(measure), count, new Progress<long>());
         Assert.Equal(parents.Pool.Members.Length, results.ByParent.Length);
+        if (prefixed) Assert.Contains(parentResults, p => p.Winner is not null);
+        for (var index = 0; index < results.ByParent.Length; index++)
+        {
+            var row = new ParentMutationRow(results.ByParent[index], false);
+            if (parentResults[index].Winner is not { } winner)
+            {
+                Assert.Null(row.BestSuccessfulScore);
+                Assert.Null(row.BestMutant);
+                continue;
+            }
+            Assert.Equal(score.Invoke(winner), row.BestSuccessfulScore);
+            // Repack the exported stages and hash every retained CE, including the prefix.
+            var ces = NetworkText.parse(row.BestMutant!).SelectMany(stage => stage).ToArray();
+            Assert.Equal(SorterEval.getCeLength(winner), ces.Length);
+            var block = ceBlock.create(Guid.NewGuid(), SorterEval.getChannelCount(winner), ces);
+            var used = ceUseCounts.CreateFromArray(Enumerable.Repeat(1, ces.Length).ToArray());
+            var replay = SorterEval.createV1(Guid.NewGuid(), ceBlockEval.create(block, used, 0, null));
+            Assert.Equal(SorterEval.getSequenceHash(winner), SorterEval.getSequenceHash(replay));
+            Assert.Equal(NetworkText.format(StageBuilderSequence.toStageSequence(block.ChannelCount, ces)), row.BestMutant);
+        }
         foreach (var (profile, onlySuccessful) in new[] { (results.All, false), (results.SuccessfulOnly, true) })
         {
             var hashes = parentResults.Where(p => !onlySuccessful || p.Sorted).Select(p => p.Hash).ToHashSet();
@@ -104,10 +131,6 @@ public sealed partial class ToroidalLatticeTests
             Assert.Equal(groups.Count(g => hashes.Contains(g.Key)), profile.SharedHashes);
             Assert.Equal(groups.Count(g => !hashes.Contains(g.Key)), profile.NovelHashes);
             Assert.Equal(expected.Count - groups.Length, profile.Duplicates);
-            Assert.Equal(profile.Duplicates, profile.Frequencies.Sum(row => row.ExtraCopies));
-            Assert.Equal(profile.Mutants, profile.Frequencies.Sum(row => row.Mutants));
-            Assert.Equal(groups.GroupBy(g => g.Count()).OrderBy(g => g.Key).Select(g => ((long)g.Key, g.Count(), g.Count(h => hashes.Contains(h.Key)))),
-                profile.Frequencies.Select(row => (row.Copies, row.Hashes, row.SharedHashes)));
             // 35 per parent splits the fourth parent's children across two 128-model batches.
             for (var index = 0; index < results.ByParent.Length; index++)
             {
@@ -116,7 +139,6 @@ public sealed partial class ToroidalLatticeTests
                 Assert.Equal(parents.Pool.Members[index].Id, row.Origin.MemberId);
                 Assert.Equal(parentResults[index].Sorted, row.ParentSuccessful);
                 Assert.Equal(parentResults[index].Score, row.ParentScore.Value);
-                Assert.Equal(parentResults[index].BestSuccessfulScore, row.BestSuccessfulScore?.Value);
                 Assert.Equal(new[] { index / 4, 0 }, row.Origin.Position.Value.Coords);
                 var metrics = onlySuccessful ? row.SuccessfulOnly : row.All;
                 var siblings = children.Skip(index * count).Take(count).Where(c => !onlySuccessful || c.Sorted).ToArray();
@@ -170,6 +192,18 @@ public sealed partial class ToroidalLatticeTests
         Assert.All(byStage, row => Assert.Equal(0, row.ImprovedSuccessful.Value));
         Assert.All(byStage.Take(2), row => Assert.Equal(3.0, row.ParentScore.Value));
         Assert.All(byStage.Take(2), row => Assert.Equal(3.0, row.BestSuccessfulScore.Value));
+
+        // The stage measure ties for this family. The first passing mutation must
+        // win even after later batches introduce different three-stage networks.
+        var parent = parents.Pool.Members[1];
+        var models = Enumerable.Range(parent.MutationIndex, 260).Select(index =>
+            SorterModelMutator.makeMutantSorterModelFromIndexAndMod(mutator, parent.Model, index, parent.MutationMod)).ToArray();
+        var passing = SorterSetEval.makeSorterModelEvalsWithOptions(new ParallelOptions { CancellationToken = Token },
+            models, null, tests, sorterEvalType.V2, false).Where(SorterEval.getIsSorted).ToArray();
+        var tied = passing.Where(e => SorterEval.getStageLength(e) == 3).ToArray();
+        Assert.True(tied.Select(SorterEval.getSequenceHash).Distinct().Count() > 1);
+        var first = SorterEval.getCeUseArray(tied.First()).Select(use => use.Ce).ToArray();
+        Assert.Equal(StageBuilderSequence.toStageSequence(4, first), byStage[1].BestMutant.Value);
     }
 
     [Fact]
@@ -202,6 +236,7 @@ public sealed partial class ToroidalLatticeTests
             Assert.Null(row.ImprovedSuccessful);
             Assert.Null(row.ParentScore);
             Assert.Null(row.BestSuccessfulScore);
+            Assert.Null(row.BestMutant);
         });
         Assert.Equal(copies[0].All, copies[1].All);
     }
@@ -270,7 +305,7 @@ public sealed partial class ToroidalLatticeTests
             var origin = new mutationParentOrigin(index, null, Guid.NewGuid());
             return new ParentMutationRow(new parentMutationProfile(origin, true,
                 index == 0 ? null : FSharpOption<double>.Some(1234.567890123),
-                index == 0 ? null : FSharpOption<double>.Some(1230.456789012), counts, counts,
+                index == 0 ? null : FSharpOption<double>.Some(1230.456789012), null, counts, counts,
                 FSharpOption<int>.Some(1000)), false);
         }).ToArray();
         table.ItemsSource = rows;
@@ -279,7 +314,7 @@ public sealed partial class ToroidalLatticeTests
         var lines = data.GetText().Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(rows.Length + 1, lines.Length);
         Assert.StartsWith($"0,—,{rows[0].MemberId},Pass,—,—,", lines[1]);
-        Assert.Equal($"63,—,{rows[^1].MemberId},Pass,1234.567890123,1230.456789012,12345,3000,2000,1000,3000,2000,9345,4000,2345,6000", lines[^1]);
+        Assert.Equal($"63,—,{rows[^1].MemberId},Pass,1234.567890123,1230.456789012,12345,3000,2000,1000,4000,2345,—", lines[^1]);
         Assert.Equal(rows.Length + 1, ClipboardTableRows(data).Length);
         return Task.CompletedTask;
     });
@@ -294,7 +329,56 @@ public sealed partial class ToroidalLatticeTests
         return System.Xml.Linq.XElement.Parse(fragment).Elements("tr").ToArray();
     }
 
-    private static void CheckParentClipboard(PoolAnalysisPage view, DataGrid table, bool successfulOnly)
+    private static void CheckHeaderHelp(DataGrid table)
+    {
+        var headers = Descendants(table).OfType<DataGridColumnHeader>().ToArray();
+        var descriptions = new HashSet<string>();
+        foreach (var column in table.Columns.Where(c => c.Visibility == Visibility.Visible))
+        {
+            var header = Assert.Single(headers, h => h.Column == column);
+            var description = Assert.IsType<string>(header.ToolTip);
+            Assert.False(string.IsNullOrWhiteSpace(description));
+            Assert.True(descriptions.Add(description), $"Repeated help for {column.Header}");
+            Assert.Equal(AutomationProperties.GetHelpText(column), description);
+            Assert.Equal(description, AutomationProperties.GetHelpText(header));
+            Assert.True(ToolTipService.GetIsEnabled(header));
+        }
+    }
+
+    private static void CheckBestMutantClick(PoolAnalysisPage view, DataGrid table)
+    {
+        table.UpdateLayout();
+        var status = (TextBlock)view.FindName("CopyParentsStatus");
+        var cells = Descendants(table).OfType<DataGridCell>().Where(c => c.Column.SortMemberPath == nameof(ParentMutationRow.BestMutant)).ToArray();
+        var populated = cells.First(c => c.DataContext is ParentMutationRow { BestMutant: not null });
+        var row = (ParentMutationRow)populated.DataContext;
+        var empty = cells.First(c => c.DataContext is ParentMutationRow { BestMutant: null });
+        var other = Descendants(table).OfType<DataGridCell>().First(c => c.Column.SortMemberPath == nameof(ParentMutationRow.ParentScore));
+        static void Click(UIElement target, MouseButton button = MouseButton.Left) =>
+            target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, button) { RoutedEvent = Mouse.PreviewMouseDownEvent });
+
+        var writes = new List<DataObject>();
+        view.WriteClipboard = writes.Add;
+        Click(empty);
+        Click(other);
+        Click(populated, MouseButton.Right);
+        Assert.Empty(writes);
+
+        view.WriteClipboard = _ => throw new System.Runtime.InteropServices.COMException();
+        Click(populated);
+        Assert.Contains("unavailable", status.Text);
+        view.WriteClipboard = writes.Add;
+        Click(Assert.IsType<TextBlock>(populated.Content));
+        var data = Assert.Single(writes);
+        Assert.Equal(row.BestMutant, data.GetText());
+        Assert.Contains(Environment.NewLine, data.GetText());
+        Assert.False(data.GetDataPresent(DataFormats.CommaSeparatedValue));
+        Assert.Contains(row.ShortId, status.Text);
+        Click(empty);
+        Assert.Single(writes);
+    }
+
+    private static void CheckParentClipboard(PoolAnalysisPage view, DataGrid table)
     {
         var button = (Button)view.FindName("CopyParentsButton");
         var status = (TextBlock)view.FindName("CopyParentsStatus");
@@ -311,28 +395,29 @@ public sealed partial class ToroidalLatticeTests
         Assert.NotNull(clipboard);
         var csv = clipboard.GetText(TextDataFormat.CommaSeparatedValue);
         Assert.Equal(csv, clipboard.GetText());
-        var lines = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(table.Items.Count + 1, lines.Length);
-        Assert.Equal("Pool,Cell,Member ID,Parent,Parent score,Best successful score,Successful mutants,Distinct successful,New successful,Beat parent," +
-            (successfulOnly ? "" : "Distinct hashes,New hashes,") +
-            "Duplicate mutants,Own parent,Other parent,Novel mutants", lines[0]);
+        const string header = "Pool,Cell,Member ID,Parent,Parent score,Best successful score,Successful mutants,Distinct successful,New successful,Beat parent,Own parent,Other parent,Best mutant";
+        var expected = new System.Text.StringBuilder(header + "\r\n");
         for (var i = 0; i < table.Items.Count; i++)
         {
             var row = (ParentMutationRow)table.Items[i];
             var metrics = row.Included;
             var score = row.ParentScore?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—";
             var best = row.BestSuccessfulScore?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—";
-            Assert.Equal($"{row.PoolIndex},\"{row.Cell}\",{row.MemberId},{row.ParentStatus},{score},{best},{row.Successful}," +
+            var network = row.BestMutant is { } text ? $"\"{text}\"" : "—";
+            expected.Append($"{row.PoolIndex},\"{row.Cell}\",{row.MemberId},{row.ParentStatus},{score},{best},{row.Successful}," +
                 $"{row.DistinctSuccessful},{row.NewSuccessful},{row.ImprovedSuccessful}," +
-                (successfulOnly ? "" : $"{metrics.DistinctHashes},{metrics.NovelHashes},") +
-                $"{metrics.Duplicates},{metrics.OwnParentMatches},{metrics.OtherParentMatches},{metrics.NovelMutants}", lines[i + 1]);
+                $"{metrics.OwnParentMatches},{metrics.OtherParentMatches},{network}\r\n");
         }
+        Assert.Equal(expected.ToString(), csv);
 
         var rows = ClipboardTableRows(clipboard);
-        Assert.Equal(lines.Length, rows.Length);
-        Assert.Equal(lines[0].Split(','), rows[0].Elements("th").Select(cell => cell.Value));
+        Assert.Equal(table.Items.Count + 1, rows.Length);
+        Assert.Equal(header.Split(','), rows[0].Elements("th").Select(cell => cell.Value));
         Assert.Equal(table.Items.Cast<ParentMutationRow>().Select(row => row.Cell),
             rows.Skip(1).Select(row => row.Elements("td").ElementAt(1).Value));
+        Assert.Equal(table.Items.Cast<ParentMutationRow>().Select(row => row.BestMutant ?? "—"),
+            rows.Skip(1).Select(row => string.Concat(row.Elements("td").Last().Nodes().Select(node =>
+                node is System.Xml.Linq.XElement { Name.LocalName: "br" } ? Environment.NewLine : node.ToString()))));
     }
 
     [Fact]
@@ -399,10 +484,10 @@ public sealed partial class ToroidalLatticeTests
             window.UpdateLayout();
             Assert.True(page.HasProfile, page.Error);
             Assert.Equal(total, page.Profile!.Mutants);
-            var table = (DataGrid)view.FindName("Frequencies");
             var byParent = (DataGrid)view.FindName("ParentTable");
+            Assert.Same(byParent, Assert.Single(Descendants(view).OfType<DataGrid>()));
             Assert.Equal(8, byParent.Items.Count);
-            Assert.Equal(Visibility.Visible, ((DataGridColumn)view.FindName("AllDistinctColumn")).Visibility);
+            CheckHeaderHelp(byParent);
             Assert.Equal(System.ComponentModel.ListSortDirection.Descending,
                 ((DataGridColumn)view.FindName("DistinctSuccessfulColumn")).SortDirection);
             Assert.All(byParent.Columns, column => Assert.True(column.CanUserSort));
@@ -415,6 +500,9 @@ public sealed partial class ToroidalLatticeTests
             var rows = byParent.Items.Cast<ParentMutationRow>().ToArray();
             Assert.All(rows, row => Assert.NotNull(row.ParentScore));
             Assert.All(rows, row => Assert.Equal(row.Successful > 0, row.BestSuccessfulScore.HasValue));
+            Assert.All(rows, row => Assert.Equal(row.Successful > 0, row.BestMutant is not null));
+            Assert.Contains(rows, row => row.BestMutant?.Contains(Environment.NewLine) == true);
+            Assert.All(rows, row => Assert.Equal(row.BestMutant?.ReplaceLineEndings(" "), row.BestMutantPreview));
             Assert.Contains(rows, row => row.BestSuccessfulScore < row.ParentScore);
             Assert.Equal(page.Profile.Duplicates, Assert.Single(page.MutantStats, row => row.Label == "Duplicate mutants").Count);
             Assert.All(rows, row => Assert.InRange(row.ImprovedSuccessful ?? -1, 0, row.NewSuccessful));
@@ -435,7 +523,8 @@ public sealed partial class ToroidalLatticeTests
             byParent.Items.SortDescriptions.Clear();
             byParent.Items.SortDescriptions.Add(new(bestScore.SortMemberPath, System.ComponentModel.ListSortDirection.Ascending));
             Assert.Equal(rows.Select(row => row.BestSuccessfulScore).Order(), byParent.Items.Cast<ParentMutationRow>().Select(row => row.BestSuccessfulScore));
-            CheckParentClipboard(view, byParent, false);
+            CheckParentClipboard(view, byParent);
+            CheckBestMutantClick(view, byParent);
             byParent.Items.SortDescriptions.Clear();
             var original = page.Profile;
             var completed = page.Pending;
@@ -450,10 +539,8 @@ public sealed partial class ToroidalLatticeTests
             Assert.Equal(page.Profile.NovelMutants, Assert.Single(page.ParentStats, row => row.Label == "Novel mutants").Count);
             Assert.Equal(original.Successful, page.MutantStats[0].Total);
             Assert.Equal(original.Mutants, page.MutantStats[2].Total);
-            Assert.Equal(original.Successful, table.Items.Cast<mutationFrequency>().Sum(row => row.Mutants));
             var filtered = byParent.Items.Cast<ParentMutationRow>().ToArray();
-            Assert.Equal(Visibility.Collapsed, ((DataGridColumn)view.FindName("AllDistinctColumn")).Visibility);
-            Assert.Equal(Visibility.Collapsed, ((DataGridColumn)view.FindName("AllNovelColumn")).Visibility);
+            Assert.Equal(rows.Select(r => r.BestMutant), filtered.Select(r => r.BestMutant));
             Assert.Equal(rows.Select(r => r.MemberId), filtered.Select(r => r.MemberId));
             Assert.Equal(rows.Select(r => r.DistinctSuccessful), filtered.Select(r => r.Included.DistinctHashes));
             Assert.Equal(rows.Select(r => r.NewSuccessful), filtered.Select(r => r.Included.NovelHashes));
@@ -466,8 +553,6 @@ public sealed partial class ToroidalLatticeTests
             Assert.Equal(page.Profile.Mutants, filtered.Sum(r => (long)r.Included.Mutants));
             Assert.Equal(page.Profile.OwnParentMatches, filtered.Sum(r => (long)r.Included.OwnParentMatches));
             Assert.Equal(page.Profile.OtherParentMatches, filtered.Sum(r => (long)r.Included.OtherParentMatches));
-            Assert.NotEmpty(table.Items);
-            Assert.All(table.Columns, column => Assert.True(column.ActualWidth > 100));
             Assert.Equal(0, ((ScrollViewer)view.FindName("Body")).ScrollableWidth);
             if (Environment.GetEnvironmentVariable("SORTOPIA_ANALYSIS_SCREENSHOT") is { Length: > 0 } path)
             {
@@ -478,8 +563,11 @@ public sealed partial class ToroidalLatticeTests
                 var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
                 using var file = File.Create(path); encoder.Save(file);
             }
-            CheckParentClipboard(view, byParent, true);
+            CheckParentClipboard(view, byParent);
+            CheckBestMutantClick(view, byParent);
             byParent.Columns[1].DisplayIndex = 0;
+            window.UpdateLayout();
+            CheckHeaderHelp(byParent);
             Assert.StartsWith("Cell,Pool,Member ID,", ParentTableClipboard.Create(byParent).GetText());
             filter.IsChecked = false;
             Assert.Same(original, page.Profile);
@@ -511,10 +599,11 @@ public sealed partial class ToroidalLatticeTests
             Assert.Equal(total, page.Profile.OwnParentMatches);
             Assert.Contains("0 successful", page.ParentSummary);
             filter.IsChecked = true;
-            Assert.Empty(page.Profile!.Frequencies);
+            Assert.Equal(0, page.Profile!.Mutants);
             Assert.Equal(8, page.ParentRows.Length);
             Assert.All(page.ParentRows, row => Assert.Equal(0, row.DistinctSuccessful));
             Assert.All(page.ParentRows, row => Assert.Null(row.BestSuccessfulScore));
+            Assert.All(page.ParentRows, row => Assert.Null(row.BestMutant));
             Assert.All(page.ParentRows, row => Assert.Equal(0, row.ImprovedSuccessful));
             Assert.Contains("No mutants passed", page.DuplicateScope);
             Assert.All(page.ParentStats, row => { Assert.Equal(0, row.Fraction); Assert.Equal("—", row.Value); });

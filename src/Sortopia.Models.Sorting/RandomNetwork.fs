@@ -76,7 +76,7 @@ module RandomNetwork =
             | simpleSorterModel.Msuf6 model -> model.TwoOrbitUnfolder6s |> Array.map (fun p -> fromPermutation p.MakePerm_Si)
             | simpleSorterModel.MsufK model -> model.SelectedStages (fun _ -> true) |> Array.map (fun ces -> stage.create ces channels)
         let prefixStages = StageBuilderSequence.toStageSequence channels (SimpleSorterModel.getPrefix model)
-        stageSequence.create (Array.append prefixStages.Stages suffixStages) channels
+        stageSequence.createFromStages (Array.append prefixStages.Stages suffixStages) channels
 
     let generate kind width size id = generateModel kind width size id |> toStages
 

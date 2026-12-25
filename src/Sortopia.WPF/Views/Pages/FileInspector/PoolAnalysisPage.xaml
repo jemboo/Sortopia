@@ -8,6 +8,11 @@
                 <ResourceDictionary Source="/Sortopia.WPF;component/Styles/WorkspaceTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="Visible" />
+            <Style x:Key="AnalysisColumnHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                <Setter Property="ToolTip" Value="{Binding Column.(AutomationProperties.HelpText), RelativeSource={RelativeSource Self}}" />
+                <Setter Property="AutomationProperties.HelpText" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
+                <Setter Property="ToolTipService.ShowDuration" Value="30000" />
+            </Style>
             <Style x:Key="Section" TargetType="Border">
                 <Setter Property="Background" Value="{StaticResource Workspace.Surface}" />
                 <Setter Property="BorderBrush" Value="{StaticResource Workspace.StrokeSubtle}" />
@@ -132,16 +137,23 @@
                             <StackPanel>
                                 <TextBlock Text="Within the mutant pool" Style="{StaticResource Heading}" />
                                 <ItemsControl ItemsSource="{Binding MutantStats}" ItemTemplate="{StaticResource Statistic}" />
+                                <TextBlock Style="{StaticResource Detail}" Margin="0,9,0,0" TextWrapping="Wrap">
+                                    Shared hashes <Run Text="{Binding Profile.SharedHashes, Mode=OneWay, StringFormat=N0}" />   ·
+                                    New hashes <Run Text="{Binding Profile.NovelHashes, Mode=OneWay, StringFormat=N0}" />
+                                </TextBlock>
                             </StackPanel>
                         </Border>
                         <Border Grid.Column="2" Style="{StaticResource Section}">
                             <StackPanel>
                                 <TextBlock Text="Compared with the parent pool" Style="{StaticResource Heading}" />
                                 <ItemsControl ItemsSource="{Binding ParentStats}" ItemTemplate="{StaticResource Statistic}" />
+                                <TextBlock Style="{StaticResource Detail}" Margin="0,9,0,0" TextWrapping="Wrap">
+                                    Mutants matching parents <Run Text="{Binding Profile.ParentMatches, Mode=OneWay, StringFormat=N0}" />
+                                </TextBlock>
                             </StackPanel>
                         </Border>
                     </Grid>
-                    <Border Style="{StaticResource Section}" Margin="0,0,0,12">
+                    <Border Style="{StaticResource Section}">
                         <StackPanel>
                             <DockPanel>
                                 <Button x:Name="CopyParentsButton" DockPanel.Dock="Right" Content="Copy CSV" Margin="12,0,0,0"
@@ -164,31 +176,39 @@
                                 CanUserAddRows="False" CanUserSortColumns="True" IsReadOnly="True" HeadersVisibility="Column"
                                 EnableRowVirtualization="True" VirtualizingPanel.VirtualizationMode="Recycling"
                                 GridLinesVisibility="Horizontal" MaxHeight="336" FrozenColumnCount="3"
-                                MinColumnWidth="54" ColumnWidth="*" ColumnHeaderHeight="48">
+                                MinColumnWidth="54" ColumnWidth="*" ColumnHeaderHeight="48" ColumnHeaderStyle="{StaticResource AnalysisColumnHeader}">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Pool" Binding="{Binding PoolIndex}" Width="58" MinWidth="58" />
-                                    <DataGridTextColumn Header="Cell" Binding="{Binding Cell}" Width="76" MinWidth="76" />
+                                    <DataGridTextColumn Header="Pool" Binding="{Binding PoolIndex}" Width="58" MinWidth="58"
+                                        AutomationProperties.HelpText="The zero-based index of the parent’s pool in the source snapshot.&#10;Selecting a region preserves the original pool numbers.&#10;Parents from the same pool share this number." />
+                                    <DataGridTextColumn Header="Cell" Binding="{Binding Cell}" Width="76" MinWidth="76"
+                                        AutomationProperties.HelpText="The pool’s (X, Y) coordinates on the original heat map.&#10;X is the column and Y is the row, both starting at zero.&#10;A dash means the snapshot has no two-dimensional position for this pool." />
                                     <DataGridTextColumn Header="Member ID" Binding="{Binding ShortId}" SortMemberPath="MemberId"
+                                        AutomationProperties.HelpText="The first eight characters of the parent’s original member ID.&#10;Hover over a value or use Copy CSV to see the full ID.&#10;Copies of the same member in different pools have separate rows."
                                         ClipboardContentBinding="{Binding MemberId}" Width="84" MinWidth="84">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding MemberId}" /></Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="Parent" Binding="{Binding ParentStatus}" />
+                                    <DataGridTextColumn Header="Parent" Binding="{Binding ParentStatus}"
+                                        AutomationProperties.HelpText="Pass means this parent sorted every test input at the selected length.&#10;Fail means at least one input remained unsorted.&#10;A failing parent can still produce successful mutants." />
                                     <DataGridTextColumn Header="Parent&#10;score" Binding="{Binding ParentScore, StringFormat=G8, TargetNullValue=—}"
+                                        AutomationProperties.HelpText="The parent’s score using the source run’s measure and the selected length.&#10;Lower scores are better. This is the reference for Beat parent.&#10;A dash means the snapshot has no usable scoring measure."
                                         ClipboardContentBinding="{Binding ParentScore, TargetNullValue=—}" MinWidth="80">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding ParentScore}" /></Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
                                     <DataGridTextColumn Header="Best successful&#10;score" Binding="{Binding BestSuccessfulScore, StringFormat=G8, TargetNullValue=—}"
+                                        AutomationProperties.HelpText="The lowest score among this parent’s passing mutants at the selected length.&#10;All passing mutants qualify, even repeats and matches to a parent.&#10;The best score can tie or be worse than the parent’s score.&#10;A dash means no mutant passed or no scoring measure was available."
                                         ClipboardContentBinding="{Binding BestSuccessfulScore, TargetNullValue=—}" MinWidth="106">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding BestSuccessfulScore}" /></Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="Successful&#10;mutants" Binding="{Binding Successful, StringFormat=N0}" MinWidth="76" />
+                                    <DataGridTextColumn Header="Successful&#10;mutants" Binding="{Binding Successful, StringFormat=N0}" MinWidth="76"
+                                        AutomationProperties.HelpText="How many of this parent’s mutants sorted every test input at the selected length.&#10;Each passing mutant counts, including repeated hashes and parent matches.&#10;This count stays the same when you change the successful-only filter." />
                                     <DataGridTextColumn x:Name="DistinctSuccessfulColumn" Header="Distinct&#10;successful"
+                                        AutomationProperties.HelpText="How many different sequence hashes this parent’s passing mutants produced.&#10;Each hash counts once in this row, even if a parent also has it.&#10;For example, five passing mutants with the same hash contribute one."
                                         Binding="{Binding DistinctSuccessful, StringFormat=N0}" SortDirection="Descending" MinWidth="88">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock">
@@ -197,47 +217,46 @@
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="New&#10;successful" Binding="{Binding NewSuccessful, StringFormat=N0}" MinWidth="76" />
-                                    <DataGridTextColumn Header="Beat&#10;parent" Binding="{Binding ImprovedSuccessful, StringFormat=N0, TargetNullValue=—}" MinWidth="56" />
-                                    <DataGridTextColumn x:Name="AllDistinctColumn" Header="Distinct&#10;hashes" Binding="{Binding Included.DistinctHashes, StringFormat=N0}" MinWidth="70" />
-                                    <DataGridTextColumn x:Name="AllNovelColumn" Header="New&#10;hashes" Binding="{Binding Included.NovelHashes, StringFormat=N0}" />
-                                    <DataGridTextColumn Header="Duplicate&#10;mutants" Binding="{Binding Included.Duplicates, StringFormat=N0}" MinWidth="74" />
-                                    <DataGridTextColumn Header="Own&#10;parent" Binding="{Binding Included.OwnParentMatches, StringFormat=N0}" />
-                                    <DataGridTextColumn Header="Other&#10;parent" Binding="{Binding Included.OtherParentMatches, StringFormat=N0}" />
-                                    <DataGridTextColumn Header="Novel&#10;mutants" Binding="{Binding Included.NovelMutants, StringFormat=N0}" MinWidth="64" />
+                                    <DataGridTextColumn Header="New&#10;successful" Binding="{Binding NewSuccessful, StringFormat=N0}" MinWidth="76"
+                                        AutomationProperties.HelpText="Distinct passing mutant hashes absent from every passing parent in the region.&#10;Each hash counts once per row, even if other parents’ mutants also produce it.&#10;A new hash can count here without improving the parent’s score." />
+                                    <DataGridTextColumn Header="Beat&#10;parent" Binding="{Binding ImprovedSuccessful, StringFormat=N0, TargetNullValue=—}" MinWidth="56"
+                                        AutomationProperties.HelpText="Of the New successful hashes, how many beat this parent’s score?&#10;A hash counts once if any passing copy scores strictly lower than its parent.&#10;Ties do not count. A dash means no scoring measure was available." />
+                                    <DataGridTextColumn Header="Own&#10;parent" Binding="{Binding Included.OwnParentMatches, StringFormat=N0}"
+                                        AutomationProperties.HelpText="Mutants whose sequence hash matches their own parent’s hash.&#10;Each copy counts here, even if another parent also has that hash.&#10;With the successful-only filter on, both the mutant and its parent must pass." />
+                                    <DataGridTextColumn Header="Other&#10;parent" Binding="{Binding Included.OtherParentMatches, StringFormat=N0}"
+                                        AutomationProperties.HelpText="Mutants matching another parent in the region after excluding Own parent matches.&#10;Each mutant counts once even if several parents share its hash.&#10;With the successful-only filter on, only passing mutants and parents participate." />
+                                    <DataGridTextColumn Header="Best mutant" Binding="{Binding BestMutantPreview, TargetNullValue=—}"
+                                        ClipboardContentBinding="{Binding BestMutant, TargetNullValue=—}" SortMemberPath="BestMutant" Width="3*" MinWidth="124"
+                                        AutomationProperties.HelpText="The CE stages hashed for the mutant with the best successful score.&#10;The sequence includes the fixed prefix and only the suffix CEs used in evaluation.&#10;Ties go to the first mutant generated. A dash means no winner was available.&#10;Hover to preview the full sequence or click the cell to copy it.">
+                                        <DataGridTextColumn.CellStyle>
+                                            <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                                <EventSetter Event="PreviewMouseLeftButtonDown" Handler="CopyBestMutantClicked" />
+                                                <Setter Property="Background" Value="Transparent" />
+                                                <Setter Property="Cursor" Value="Hand" />
+                                                <Setter Property="ToolTip" Value="{Binding BestMutant}" />
+                                                <Setter Property="ToolTipService.ShowDuration" Value="30000" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding BestMutant}" Value="{x:Null}">
+                                                        <Setter Property="Cursor" Value="Arrow" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </DataGridTextColumn.CellStyle>
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
                             <TextBlock Style="{StaticResource Detail}" Margin="0,6,0,0" TextWrapping="Wrap"
-                                Text="Duplicate mutants repeat an earlier sibling’s hash. Novel mutants match no included parent." />
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Section}">
-                        <StackPanel>
-                            <WrapPanel>
-                                <TextBlock Text="Mutant hash frequencies" Style="{StaticResource Heading}" />
-                                <TextBlock Margin="18,0,0,0" Style="{StaticResource Detail}">
-                                    Shared hashes <Run Text="{Binding Profile.SharedHashes, Mode=OneWay, StringFormat=N0}" />   ·
-                                    New hashes <Run Text="{Binding Profile.NovelHashes, Mode=OneWay, StringFormat=N0}" />   ·
-                                    Mutants matching parents <Run Text="{Binding Profile.ParentMatches, Mode=OneWay, StringFormat=N0}" />
-                                </TextBlock>
-                            </WrapPanel>
-                            <DataGrid x:Name="Frequencies" Margin="0,10,0,0" ItemsSource="{Binding Profile.Frequencies}"
-                                AutomationProperties.Name="Mutant hash frequencies" AutoGenerateColumns="False" IsReadOnly="True"
-                                CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" MaxHeight="280" MinColumnWidth="108" ColumnWidth="*">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Copies per hash" Binding="{Binding Copies, StringFormat=N0}" />
-                                    <DataGridTextColumn Header="Distinct hashes" Binding="{Binding Hashes, StringFormat=N0}" />
-                                    <DataGridTextColumn Header="Shared hashes" Binding="{Binding SharedHashes, StringFormat=N0}" />
-                                    <DataGridTextColumn Header="New hashes" Binding="{Binding NovelHashes, StringFormat=N0}" />
-                                    <DataGridTextColumn Header="Mutants" Binding="{Binding Mutants, StringFormat=N0}" />
-                                    <DataGridTextColumn Header="Extra copies" Binding="{Binding ExtraCopies, StringFormat=N0}" />
-                                </DataGrid.Columns>
-                            </DataGrid>
+                                Text="Click a Best mutant cell to copy the full CE sequence, one stage per line. Hover to preview it." />
                         </StackPanel>
                     </Border>
                 </StackPanel>
                 <TextBlock Style="{StaticResource Detail}" Margin="2,10,0,0" TextWrapping="Wrap"
-                    Text="Duplicate checks use the same sequence hash as SGD. Extra copies count occurrences after the first. Duplicate percentages use the included mutants. Overall success always uses all attempts." />
+                    Text="Duplicate checks use the same sequence hash as SGD. Each occurrence after the first counts as a duplicate. Duplicate percentages use the included mutants. Overall success always uses all attempts." />
             </StackPanel>
         </ScrollViewer>
     </DockPanel>

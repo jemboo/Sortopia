@@ -712,8 +712,10 @@ public sealed partial class ToroidalLatticeTests
 
     private static void AssertLegendTicks(GradientLegend legend, params (string Label, double Position)[] expected)
     {
-        var bar = Assert.Single(Descendants(legend).OfType<Border>(), b => b.Height == 10);
-        var labels = VisibleTickLabels(legend);
+        var bar = (Border)legend.FindName("ColorBar");
+        TextBlock Endpoint(string name) => Assert.Single(Descendants((ContentPresenter)legend.FindName(name)).OfType<TextBlock>());
+        TextBlock[] labels = [Endpoint("FirstTick"), .. VisibleTickLabels(legend), Endpoint("LastTick")];
+        expected = [(legend.MinimumLabel, 0), .. expected, (legend.MaximumLabel, 1)];
         Assert.Equal(expected.Select(tick => tick.Label), labels.Select(label => label.Text));
         for (var i = 0; i < labels.Length; i++)
         {
@@ -721,6 +723,10 @@ public sealed partial class ToroidalLatticeTests
             var center = label.TranslatePoint(new Point(label.ActualWidth / 2, 0), bar);
             Assert.True(center.Y >= bar.ActualHeight);
             Assert.InRange(Math.Abs(center.X - bar.ActualWidth * expected[i].Position), 0, 1.5);
+            Assert.InRange(Math.Abs(label.TranslatePoint(new Point(), labels[0]).Y), 0, 1);
+            Assert.InRange(label.TranslatePoint(new Point(), legend).X, -1, legend.ActualWidth - label.ActualWidth + 1);
+            if (i > 0)
+                Assert.True(labels[i - 1].TranslatePoint(new Point(labels[i - 1].ActualWidth, 0), label).X < 0);
         }
     }
 
@@ -858,8 +864,7 @@ public sealed partial class ToroidalLatticeTests
         Layout(100);
         var labels = VisibleTickLabels(legend);
         Assert.InRange(labels.Length, 1, 2);
-        for (var i = 1; i < labels.Length; i++)
-            Assert.True(labels[i - 1].TranslatePoint(new Point(labels[i - 1].ActualWidth, 0), labels[i]).X < 0);
+        AssertLegendTicks(legend, labels.Select(label => (label.Text, (int.Parse(label.Text) - 10) / 20d)).ToArray());
         Layout(360);
         AssertLegendTicks(legend, expected);
         Layout(720);
@@ -876,6 +881,14 @@ public sealed partial class ToroidalLatticeTests
         scale.SetRange(10, 11, integers: false);
         Layout(360);
         AssertDecimalTicks(legend, 10, 11);
+        legend.MinimumLabel = "9";
+        legend.MaximumLabel = "123456";
+        scale.SetRange(9, 123456, integers: true);
+        Layout(90);
+        AssertLegendTicks(legend);
+        legend.DataContext = new { LegendScale = new LegendColorScale(false) };
+        Layout(360);
+        AssertLegendTicks(legend);
     });
 
     [Theory]

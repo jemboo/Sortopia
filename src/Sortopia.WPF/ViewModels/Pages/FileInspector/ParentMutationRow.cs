@@ -1,4 +1,5 @@
 using Sortopia.Evaluation.Sgd;
+using Sortopia.Sorting.Catalog;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
@@ -12,6 +13,10 @@ public sealed class ParentMutationRow(parentMutationProfile parent, bool success
     public string ParentStatus => parent.ParentSuccessful ? "Pass" : "Fail";
     public double? ParentScore => parent.ParentScore?.Value;
     public double? BestSuccessfulScore => parent.BestSuccessfulScore?.Value;
+    // Format on demand so virtualized rows do not all allocate network text up front.
+    private string? bestMutant;
+    public string? BestMutant => parent.BestMutant is { } stages ? bestMutant ??= NetworkText.format(stages.Value) : null;
+    public string? BestMutantPreview => BestMutant?.ReplaceLineEndings(" ");
     public int Successful => parent.SuccessfulOnly.Mutants;
     public int DistinctSuccessful => parent.SuccessfulOnly.DistinctHashes;
     public int NewSuccessful => parent.SuccessfulOnly.NovelHashes;

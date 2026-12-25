@@ -38,16 +38,6 @@ type mergedSorterPool internal (pool: sorterPool, testsId, ranges: (int * int * 
     member internal _.Ranges = ranges
     member internal _.Origins = origins
 
-type mutationFrequency = {
-    Copies: int64
-    Hashes: int
-    SharedHashes: int
-}
-with
-    member this.NovelHashes = this.Hashes - this.SharedHashes
-    member this.Mutants = this.Copies * int64 this.Hashes
-    member this.ExtraCopies = this.Mutants - int64 this.Hashes
-
 type mutationProfile = {
     SuccessfulParents: int
     DistinctParents: int
@@ -57,7 +47,6 @@ type mutationProfile = {
     SharedHashes: int
     OwnParentMatches: int64
     OtherParentMatches: int64
-    Frequencies: mutationFrequency array
 }
 with
     member this.Duplicates = this.Mutants - int64 this.DistinctHashes
@@ -84,6 +73,8 @@ type parentMutationProfile = {
     ParentScore: float<sorterEvalScore> option
     /// Minimum score among all passing mutants, including hashes already seen in the parent pool.
     BestSuccessfulScore: float<sorterEvalScore> option
+    /// The exact sequence used for the winning mutant's hash, including the fixed prefix.
+    BestMutant: stageSequence option
     All: parentMutationCounts
     SuccessfulOnly: parentMutationCounts
     /// Distinct new passing hashes that beat this parent's score, if a measure is available.
@@ -219,7 +210,7 @@ module PoolMutationAnalysis =
         let allChildren = ParentCounter(parentHashes)
         let successfulChildren = ParentCounter(successfulParentHashes)
         let improvedHashes = HashSet<int<sequenceHash>>()
-        let mutable bestSuccessfulScore = None
+        let mutable bestMutant = None
         let mutable completed, successful, own, successfulOwn = 0L, 0L, 0L, 0L
         let n = int64 childrenPerParent
         for start, length, limit in ranges do
@@ -233,9 +224,9 @@ module PoolMutationAnalysis =
                     Array.init count id
                     |> EvaluationParallel.map options (fun index ->
                         StandardSgd.mutateChild mutator parents[parentIndex index] (int ((offset + int64 index) % n)))
-                let evaluations = StandardSgd.evaluateBatch options tests limit children
+                let evaluations = SorterSetEval.evaluateBatchWithStages options children limit tests
                 for i = 0 to count - 1 do
-                    let evaluation = evaluations[i]
+                    let struct (evaluation, stages) = evaluations[i]
                     let hash = SorterEval.getSequenceHash evaluation
                     let passed = SorterEval.getIsSorted evaluation
                     let struct (all, successes) = counts.GetValueOrDefault(hash)
@@ -251,9 +242,10 @@ module PoolMutationAnalysis =
                         match scoring with
                         | Some (score, parentScores) ->
                             let childScore = score evaluation
-                            match bestSuccessfulScore with
-                            | Some best when best <= childScore -> ()
-                            | _ -> bestSuccessfulScore <- Some childScore
+                            // Keep the first minimum in mutation order, even across batch boundaries.
+                            match bestMutant with
+                            | Some (best, _) when best <= childScore -> ()
+                            | _ -> bestMutant <- Some (childScore, stages)
                             if childScore < parentScores[index] && not (successfulParentHashes.Contains hash) then
                                 improvedHashes.Add hash |> ignore
                         | None -> ()
@@ -265,36 +257,29 @@ module PoolMutationAnalysis =
                         byParent[index] <-
                             { Origin = source.Origins[index]; ParentSuccessful = parentPassed
                               ParentScore = scoring |> Option.map (fun (_, parentScores) -> parentScores[index])
-                              BestSuccessfulScore = bestSuccessfulScore
+                              BestSuccessfulScore = bestMutant |> Option.map fst
+                              BestMutant = bestMutant |> Option.map snd
                               All = all; SuccessfulOnly = successes
                               ImprovedSuccessful = if scoring.IsSome then Some improvedHashes.Count else None }
                         improvedHashes.Clear()
-                        bestSuccessfulScore <- None
+                        bestMutant <- None
                 offset <- offset + int64 count
                 completed <- completed + int64 count
                 report (int64 parents.Length + completed)
 
         let profile (includedParents: HashSet<int<sequenceHash>>) total ownMatches onlySuccessful =
-            let frequencies = Dictionary<int64, struct (int * int)>()
             let mutable distinct, shared, matches = 0, 0, 0L
             for KeyValue(hash, struct (all, successes)) in counts do
                 token.ThrowIfCancellationRequested()
                 let copies = if onlySuccessful then successes else all
                 if copies > 0L then
                     distinct <- distinct + 1
-                    let hit = includedParents.Contains hash
-                    if hit then
+                    if includedParents.Contains hash then
                         shared <- shared + 1
                         matches <- matches + copies
-                    let struct (groups, matched) = frequencies.GetValueOrDefault(copies)
-                    frequencies[copies] <- struct (groups + 1, if hit then matched + 1 else matched)
-            let rows =
-                frequencies |> Seq.map (fun (KeyValue(copies, struct (groups, matched))) ->
-                    { Copies = copies; Hashes = groups; SharedHashes = matched })
-                |> Seq.sortBy _.Copies |> Seq.toArray
             { SuccessfulParents = successfulParents; DistinctParents = includedParents.Count
               Mutants = total; Successful = successful; DistinctHashes = distinct; SharedHashes = shared
-              OwnParentMatches = ownMatches; OtherParentMatches = matches - ownMatches; Frequencies = rows }
+              OwnParentMatches = ownMatches; OtherParentMatches = matches - ownMatches }
         { All = profile parentHashes completed own false
           SuccessfulOnly = profile successfulParentHashes successful successfulOwn true
           ByParent = byParent }

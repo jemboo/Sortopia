@@ -505,10 +505,10 @@ module SorterEval =
         | sorterEvalType.V2 -> toV2 eval
         | sorterEvalType.V3 -> eval
 
-    let createV1WithPrefix
+    let internal createV1WithPrefixAndStages
             (sorterId: Guid<sorterId>)
             (prefix: ce array)
-            (ceBlockEval: ceBlockEval) : sorterEval =
+            (ceBlockEval: ceBlockEval) =
         let used = ceBlockEval.UsedCes
         let retained = if prefix.Length = 0 then used else Array.append prefix used
         let stageSequence, moves =
@@ -523,19 +523,25 @@ module SorterEval =
 
         let reflectiveCount =  stageSequence.GetReflectiveCount()
 
-        sorterEvalV1.create
-            sorterId
-            SortableTestsSubsetId.Default
-            ceBlockEval.CeBlock.ChannelCount
-            ceBlockEval.UnsortedCount
-            (EvaluationHash.stageSequence stageSequence |> UMX.tag<sequenceHash>)
-            (UMX.tag (Checked.(+) prefix.Length (int ceBlockEval.LastUsedIndex)))
-            stageSequence.StageLength
-            (UMX.tag retained.Length)
-            isReflectionSymmetric
-            stageCrossingsCount
-            reflectiveCount
-        |> V1
+        let evaluation =
+            sorterEvalV1.create
+                sorterId
+                SortableTestsSubsetId.Default
+                ceBlockEval.CeBlock.ChannelCount
+                ceBlockEval.UnsortedCount
+                (EvaluationHash.stageSequence stageSequence |> UMX.tag<sequenceHash>)
+                (UMX.tag (Checked.(+) prefix.Length (int ceBlockEval.LastUsedIndex)))
+                stageSequence.StageLength
+                (UMX.tag retained.Length)
+                isReflectionSymmetric
+                stageCrossingsCount
+                reflectiveCount
+            |> V1
+        struct (evaluation, stageSequence)
+
+    let createV1WithPrefix sorterId prefix ceBlockEval =
+        let struct (evaluation, _) = createV1WithPrefixAndStages sorterId prefix ceBlockEval
+        evaluation
 
     let createV1 sorterId ceBlockEval = createV1WithPrefix sorterId [||] ceBlockEval
 
