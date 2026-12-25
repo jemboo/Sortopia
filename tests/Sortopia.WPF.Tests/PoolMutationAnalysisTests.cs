@@ -265,7 +265,7 @@ public sealed partial class ToroidalLatticeTests
     });
 
     [Fact]
-    public void MaxPaths_analysis_keeps_the_parents_threshold_when_mutating_msuf_k()
+    public void MaxPaths_analysis_uses_the_runs_threshold_for_children_and_inherits_for_old_snapshots()
     {
         var generator = SimpleSorterModelGen.makeUniform(rngFactory.SmxFactory, 20, [], 24, simpleSorterModelType.MsufK, true);
         var parent = sorterModel.NewSimpleS(simpleSorterModelSGen.createWithMinPathCount(generator, 76).MakeSorterModelFromIndex(0));
@@ -277,6 +277,15 @@ public sealed partial class ToroidalLatticeTests
         var activated = Assert.IsType<sorterModel.SimpleS>(child).Item;
         Assert.Equal(76, activated.MinPathCount.Value);
         Assert.Equal(simpleSorterModelS.createWithMinPathCount(activated.Model, 76).Activators, activated.Activators);
+        var edited = settings.WithBinding(ParameterBinding.create(ParamKeys.minPathCountKey, 80));
+        var configured = SgdFunctions.modelMutator(edited, parent);
+        var mutant = SorterModelMutator.makeMutantSorterModelFromIndexAndMod(configured, parent, 0, 0);
+        var selected = Assert.IsType<sorterModel.SimpleS>(mutant).Item;
+        Assert.Equal(80, selected.MinPathCount.Value);
+        Assert.Equal(simpleSorterModelS.createWithMaxPaths(selected.Model).Activators, selected.Activators);
+        Assert.Equal(76, SorterModel.asSimpleSorterModelS(parent).MinPathCount.Value);
+        Assert.Throws<ArgumentException>(() => SgdFunctions.modelMutator(
+            settings.WithBinding(ParameterBinding.create(ParamKeys.minPathCountKey, 81)), parent));
         var independent = sorterModel.NewSimpleS(simpleSorterModelSGen.create(generator, 0.5).MakeSorterModelFromIndex(0));
         Assert.Throws<ArgumentException>(() => SgdFunctions.modelMutator(settings, independent));
     }

@@ -21,8 +21,8 @@ public sealed partial class PreparedExecutionTests
     [Theory]
     [InlineData("Standard", 48)]
     [InlineData("Scan", 44)]
-    [InlineData("Diffuse", 48)]
-    public void MsufK_MaxPaths_inherits_threshold_through_resume_and_lineage_replay(string mode, int minimum)
+    [InlineData("Diffuse", 0)]
+    public void MsufK_MaxPaths_applies_threshold_only_to_new_mutants_through_resume_and_lineage_replay(string mode, int minimum)
         => CheckToroidalBranch(false, mode == "Scan", mode == "Diffuse", unified: true, msufK: true, minPathCount: minimum);
 
     [Theory]

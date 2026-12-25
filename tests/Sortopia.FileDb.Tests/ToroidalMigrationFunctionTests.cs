@@ -17,7 +17,8 @@ public sealed partial class PreparedExecutionTests
     private (string Folder, string Path) ToroidalBranch(bool msrs, bool scan, bool diffuse = false, bool unified = false,
         int migrationInterval = 1, int migrationCount = 1, bool msufK = false, int? minPathCount = null)
     {
-        var (world, original) = SgdWorkspace(msrs: msrs, sourceCount: 8, width: msufK ? 12 : 8, msufK: msufK, minPathCount: minPathCount);
+        var (world, original) = SgdWorkspace(msrs: msrs, sourceCount: 8, width: msufK ? 12 : 8, msufK: msufK,
+            minPathCount: minPathCount.HasValue ? 48 : null);
         var originalRun = original.ResolvedRuns()[0];
         var setupSpans = originalRun.SetupParameterSpans.Value.Select(span => new parameterSpanDto { keyName = span.KeyName, values = span.Values.ToArray() }).ToArray();
         var initializer = Project("Lattice", new("Initial lattice", Results(ResultsFunctionNames.toroidal2dSorterPools,
@@ -56,6 +57,8 @@ public sealed partial class PreparedExecutionTests
             .Append(ParameterBinding.create(ParamKeys.lifespanKey, 2))
             .Append(ParameterBinding.create(ParamKeys.toroidalModeKey, diffuse ? toroidalMode.NewDiffuse(31)
                 : scan ? toroidalMode.NewScan(new(2)) : toroidalMode.NewStandard(new(migrationInterval, migrationCount)))).ToArray();
+        if (minPathCount is int minimum)
+            defaults = [.. defaults, ParameterBinding.create(ParamKeys.minPathCountKey, minimum)];
         var consumer = Project("Migration", new("Migration", Results(name, defaults), FSharpOption<setupConfig>.Some(setup)));
         var run = RunDto.fromDomain(consumer.ResolvedRuns()[0]);
         run.sgd = FSharpOption<sgdRunConfig>.Some(new(2, 2, FSharpOption<int>.Some(1)));
@@ -185,21 +188,27 @@ public sealed partial class PreparedExecutionTests
                 File.ReadAllBytes(new SortopiaFileDb(folder, item.ProjectId).GetPath(key.Reference)));
         var initial = RunOutputFiles.loadSnapshot(folder, item, 0, Token);
         var final = RunOutputFiles.loadSnapshot(folder, item, 6, Token);
-        foreach (var snapshot in new[] { initial, final })
+        if (minPathCount is int minimum)
         {
-            if (minPathCount is int minimum)
+            var originalIds = initial.Pools.SelectMany(pool => pool.Members).Select(member => member.Id).ToHashSet();
+            // The first children and the starting members both have birthday zero.
+            foreach (var snapshot in new[] { initial, RunOutputFiles.loadSnapshot(folder, item, 2, Token), final })
             {
                 var members = snapshot.Pools.SelectMany(pool => pool.Members).ToArray();
                 Assert.NotEmpty(members);
                 Assert.All(members, member =>
                 {
                     var selected = Assert.IsType<sorterModel.SimpleS>(member.Model).Item;
-                    Assert.Equal(minimum, selected.MinPathCount.Value);
+                    var expected = originalIds.Contains(member.Id) ? 48 : minimum;
+                    Assert.Equal(expected, selected.MinPathCount.Value);
                     Assert.NotEmpty(selected.Prefix);
-                    Assert.Equal(Sortopia.Models.Sorting.Simple.simpleSorterModelS.createWithMinPathCount(selected.Model, minimum).Activators,
+                    Assert.Equal(Sortopia.Models.Sorting.Simple.simpleSorterModelS.createWithMinPathCount(selected.Model, expected).Activators,
                         selected.Activators);
                 });
             }
+        }
+        foreach (var snapshot in new[] { initial, final })
+        {
             Assert.All(snapshot.Pools.SelectMany(pool => pool.Members), member => Assert.Equal(2, member.Lifespan));
             var hashes = snapshot.Pools.SelectMany(pool => pool.Members).Select(member => Sortopia.Evaluation.SorterEval.getSequenceHash(member.Evaluation)).ToArray();
             Assert.Equal(hashes.Length, hashes.Distinct().Count());
@@ -219,6 +228,12 @@ public sealed partial class PreparedExecutionTests
                 var lineage = FileInspection.loadAllPoolLineage(snapshotPath, final, poolIndex, member.Id, Token);
                 Assert.Equal(7, lineage.Length);
                 Assert.Null(lineage[0].ParentId);
+                if (minPathCount is int threshold)
+                {
+                    Assert.Equal(48, SorterModel.asSimpleSorterModelS(lineage[0].Model).MinPathCount.Value);
+                    Assert.All(lineage.Skip(1), ancestor =>
+                        Assert.Equal(threshold, SorterModel.asSimpleSorterModelS(ancestor.Model).MinPathCount.Value));
+                }
                 Assert.Equal(member.Id, lineage[^1].Id);
                 Assert.Equal(SorterModel.getId(member.Model), SorterModel.getId(lineage[^1].Model));
             }

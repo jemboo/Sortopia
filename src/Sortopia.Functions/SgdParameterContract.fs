@@ -198,6 +198,27 @@ module internal SgdParameterContract =
                 ParameterRules.minimum ParamKeys.sorterPoolCountKey 1 ]] }
 
     let toroidalSupport original = modeSupport None original
+
+    let mutantPathGuidance =
+        "MinPathCount applies only to new mutants. Starting members and surviving parents keep their current activation. " +
+        "Each mutant compares suffix stages with the last active stage, starting at the final prefix stage. Zero enables every stage."
+
+    let withMutantPaths (original: functionParameterSupport) =
+        let paths = ModelGenerators.maxPaths
+        { original with
+            Defaults = ParameterDefaults.combine [original.Defaults; paths.Defaults]
+            Guidance = fun defaults spans -> mutantPathGuidance + " " + original.Guidance defaults spans
+            CombinationError = fun defaults spans ->
+                match original.CombinationError defaults spans with
+                | "" ->
+                    try
+                        paths.ValidateCombinations defaults spans
+                        ""
+                    with :? ArgumentException as error -> error.Message
+                | error -> error }
+        |> ParameterRules.withRules (Map.ofList [
+            ParameterRules.create ParamKeys.minPathCountKey [] mutantPathGuidance (fun n -> n >= 0) ])
+
     let migrationParameters parameters = toroidalParameters parameters
     let scanParameters parameters = toroidalParameters parameters
     let diffuseParameters parameters = toroidalParameters parameters

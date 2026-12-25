@@ -124,6 +124,26 @@ public sealed class PrefixSorterModelFunctionTests
     }
 
     [Fact]
+    public void Toroidal_MaxPaths_supports_a_mutant_threshold_default_and_span_while_version_one_inherits()
+    {
+        var name = ResultsFunctionNames.toroidalMsufKSimpleSMaxPathsSgd;
+        var previous = ResultsFunctionCatalog.forSavedVersion(name, "1");
+        Assert.Equal("1", previous.Version);
+        Assert.DoesNotContain(previous.RequiredParameters, key => key.Name == "MinPathCount");
+        var current = ResultsFunctionCatalog.require(name);
+        Assert.Equal("2", current.Version);
+        var descriptor = Assert.Single(current.RequiredParameters, key => key.Name == "MinPathCount");
+        var prefix = ParameterBinding.create(ParamKeys.prefixLibIdKey, prefixLibId.create(20, 1, prefixLibVariant.Prefix1));
+        var suggested = Assert.Single(current.ParameterSupport.Defaults.Invoke(new([], [prefix], [descriptor])));
+        Assert.Equal("80", suggested.FormattedValue);
+        Assert.Contains("only to new mutants", current.ParameterSupport.Guidance.Invoke([]).Invoke([]));
+        string Error(params string[] entries) => current.InputError.Invoke([]).Invoke(
+            [ParameterSpan.fromTexts("MinPathCount", parameterValueType.Integer, ListModule.OfArray(entries))]);
+        Assert.Empty(Error("0", "76", "80"));
+        Assert.NotEmpty(Error("76", "-1"));
+    }
+
+    [Fact]
     public void Prefixed_MaxPaths_uses_a_sweepable_absolute_threshold_and_checks_the_prefix_width()
     {
         var definition = ResultsFunctionCatalog.require(Function("msuf_k", "SimpleS MaxPaths"));

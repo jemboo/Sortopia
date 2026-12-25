@@ -47,6 +47,7 @@ module ResultsFunctionCatalog =
         ResultsFunctionNames.standardMsufKSimpleSgd, SgdFunctions.legacyStandardMsufK
         ResultsFunctionNames.fromPoolsMsufKSimpleSgd, SgdFunctions.legacyFromPoolsMsufK
         ResultsFunctionNames.toroidalMsufKSimpleSgd, SgdFunctions.legacyToroidalMsufK
+        ResultsFunctionNames.toroidalMsufKSimpleSMaxPathsSgd, SgdFunctions.legacyToroidalMsufKSimpleSMaxPaths
         yield! ModelGenerationCatalog.results ModelGenerationCatalog.previous |> List.map (fun (name, definition) -> UMX.tag name, definition) ]
 
     let forSavedVersion name version =

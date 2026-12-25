@@ -4,6 +4,7 @@ open System
 open FSharp.UMX
 open Sortopia.Core
 open Sortopia.Permutations
+open Sortopia.Sorting
 open Sortopia.Sorting.Networks
 open Sortopia.Models.Sorting
 open Sortopia.Models.Sorting.Simple
@@ -14,6 +15,7 @@ type simpleSorterModelSMutator =
     private {
         modelMutator: simpleSorterModelMutator
         activatorMutationRate: float
+        minPathCount: int<stagePathCount> option
         id: Guid<sorterModelMutatorId>
     }
 
@@ -25,10 +27,23 @@ type simpleSorterModelSMutator =
             [box "simpleSorterModelSMutator"; box (SimpleSorterModelMutator.getId modelMutator)
              box (BitConverter.DoubleToInt64Bits(if activatorMutationRate = 0.0 then 0.0 else activatorMutationRate))]
             |> GuidUtils.guidFromObjs |> UMX.tag<sorterModelMutatorId>
-        { modelMutator = modelMutator; activatorMutationRate = activatorMutationRate; id = id }
+        { modelMutator = modelMutator; activatorMutationRate = activatorMutationRate; minPathCount = None; id = id }
+
+    static member private pathId modelMutator (minimum: int<stagePathCount>) =
+        [box "simpleSorterModelSMutator/minPathCount/v1"; box (SimpleSorterModelMutator.getId modelMutator)
+         box (int minimum)]
+        |> GuidUtils.guidFromObjs |> UMX.tag<sorterModelMutatorId>
+
+    /// Override the threshold for newly mutated stages only. Retained parents keep their own activation.
+    static member createWithMinPathCount (modelMutator: simpleSorterModelMutator) (minimum: int<stagePathCount>) =
+        if obj.ReferenceEquals(modelMutator, null) then nullArg "modelMutator"
+        if minimum < 0<stagePathCount> then invalidArg "MinPathCount" "MinPathCount must be nonnegative."
+        { modelMutator = modelMutator; activatorMutationRate = 0.0; minPathCount = Some minimum
+          id = simpleSorterModelSMutator.pathId modelMutator minimum }
 
     member this.ModelMutator = this.modelMutator
     member this.ActivatorMutationRate = this.activatorMutationRate
+    member this.MinPathCount = this.minPathCount
     member this.Id = this.id
 
     member private this.RngFactory =
@@ -41,13 +56,10 @@ type simpleSorterModelSMutator =
         | SmmMsufKRandMutate m -> m.RngFactory
 
     member internal this.MutatorIdFor (parent: simpleSorterModelS) =
-        match parent.MinPathCount with
-        | None -> this.Id
-        | Some minimum ->
-            // The unused flip rate must not change the child's ID or mutation RNG.
-            [box "simpleSorterModelSMutator/minPathCount/v1"; box (SimpleSorterModelMutator.getId this.ModelMutator)
-             box (int minimum)]
-            |> GuidUtils.guidFromObjs |> UMX.tag<sorterModelMutatorId>
+        match this.minPathCount, parent.MinPathCount with
+        // Legacy MaxPaths mutations derive the identity from the parent's threshold, ignoring the flip rate.
+        | None, Some minimum -> simpleSorterModelSMutator.pathId this.ModelMutator minimum
+        | _ -> this.Id
 
     member this.MakeSorterModelId (parent: simpleSorterModelS) index modd =
         CommonMutator.makeSorterModelId (SimpleSorterModelS.getId parent) (this.MutatorIdFor parent) index modd
@@ -76,7 +88,7 @@ type simpleSorterModelSMutator =
         simpleSorterModelS.create model values
 
     member this.MakeSorterModelFromId (parent: simpleSorterModelS) (id: Guid<sorterModelId>) =
-        match parent.MinPathCount with
+        match this.minPathCount |> Option.orElse parent.MinPathCount with
         | None -> this.MutateIndependentActivators parent id
         | Some minimum ->
             let child = SimpleSorterModelMutator.makeMutantSorterModelFromId this.ModelMutator parent.Model id

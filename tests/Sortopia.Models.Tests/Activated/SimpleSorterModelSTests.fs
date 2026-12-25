@@ -268,6 +268,59 @@ let ``Path threshold generation replays by index and id through MessagePack`` (c
             Assert.Equal<bool>(expected.Activators, (SorterModel.asSimpleSorterModelS model).Activators)
             Assert.Equal<ce>((expected.MakeSorter None).Ces, (SorterModel.makeSorter model None).Ces)
 
+type LegacySimpleSMutatorDto = { ModelMutator: simpleSorterModelMutateDto; ActivatorMutationRate: float }
+
+[<Theory>]
+[<InlineData(false)>]
+[<InlineData(true)>]
+let ``An inactive MSUF_K stage can mutate and become active under both MaxPaths contracts`` explicitThreshold =
+    let source = RandomNetwork.generateModel "msuf_k" 20 36 (Guid.Parse "02b1ab2c-b80e-4bf2-9283-8604cb16fb21")
+    let parent = simpleSorterModelS.createWithMaxPaths source
+    let original = parent.Activators
+    let stages = (RandomNetwork.toStages source).Stages
+    let underlying = mutator "MsufK" 1.
+    let changes =
+        if explicitThreshold then simpleSorterModelSMutator.createWithMinPathCount underlying 80<stagePathCount>
+        else simpleSorterModelSMutator.create underlying 0.
+    let child = changes.MakeSorterModelFromIndexAndMod parent (UMX.tag 0) (UMX.tag 1)
+    let after = (RandomNetwork.toStages child.Model).Stages
+    let mask = child.Activators
+    let reactivated =
+        [|1 .. mask.Length - 1|]
+        |> Array.filter (fun i -> not original[i] && mask[i] && stages[i].Ces <> after[i].Ces)
+    Assert.NotEmpty(reactivated)
+    for i in reactivated do
+        let previous = Array.findIndexBack id mask[..i-1]
+        Assert.Equal(80<stagePathCount>, Stage.getPathCount after[previous] after[i])
+    Assert.Equal<bool>(original, parent.Activators)
+
+[<Fact>]
+let ``A mutant threshold overrides only new stages and replays after serialization`` () =
+    let source = RandomNetwork.generateModel "msuf_k" 20 24 (Guid.Parse "02b1ab2c-b80e-4bf2-9283-8604cb16fb21")
+    let parent = simpleSorterModelS.createWithMaxPaths source
+    let original = parent.Activators
+    let underlying = mutator "MsufK" 0.
+    let legacy = { ModelMutator = SimpleSorterModelMutateDto.fromDomain underlying; ActivatorMutationRate = 0.0 }
+    let restore bytes = MessagePackSerializer.Deserialize<simpleSorterModelSMutatorDto>(ReadOnlyMemory<byte>(bytes), options)
+                        |> SimpleSorterModelSMutatorDto.toDomain
+    let inherited = restore (MessagePackSerializer.Serialize(legacy, options))
+    let configured = simpleSorterModelSMutator.createWithMinPathCount underlying 0<stagePathCount>
+    let restored = restore (MessagePackSerializer.Serialize(SimpleSorterModelSMutatorDto.fromDomain configured, options))
+    let mutate (m: simpleSorterModelSMutator) = m.MakeSorterModelFromIndexAndMod parent (UMX.tag 0) (UMX.tag 1)
+    Assert.Equal(Some 80<stagePathCount>, (mutate inherited).MinPathCount)
+    Assert.Equal(configured.Id, restored.Id)
+    Assert.NotEqual(configured.Id, (simpleSorterModelSMutator.createWithMinPathCount underlying 76<stagePathCount>).Id)
+    let child = mutate restored
+    Assert.Equal(Some 0<stagePathCount>, child.MinPathCount)
+    Assert.All(child.Activators, fun active -> Assert.True(active))
+    Assert.Equal(Some 80<stagePathCount>, parent.MinPathCount)
+    Assert.Equal<bool>(original, parent.Activators)
+    let childId = SimpleSorterModelS.getId child
+    Assert.NotEqual(SimpleSorterModelS.getId (mutate inherited), childId)
+    Assert.Equal(child, configured.MakeSorterModelFromId parent childId)
+    let map = SorterModelMutator.makeMutantIdToParentIdMap (sorterModelMutator.SimpleS restored) [|sorterModel.SimpleS parent|] 1 (UMX.tag 1)
+    Assert.Equal(SimpleSorterModelS.getId parent, map[childId])
+
 [<Theory>]
 [<InlineData("Msce", 8, 16)>]
 [<InlineData("Mssi", 9, 29)>]
@@ -370,7 +423,7 @@ let ``Probability endpoints and invalid settings are handled explicitly`` () =
             let bytes = MessagePackSerializer.Serialize(genDto, options)
             let decoded = MessagePackSerializer.Deserialize<simpleSorterModelSGenDto>(bytes, options)
             Assert.Throws<ArgumentException>(fun () -> SimpleSorterModelSGenDto.toDomain decoded |> ignore) |> ignore
-            let mutDto = { ModelMutator = SimpleSorterModelMutateDto.fromDomain (mutator "Msrs" 0.0); ActivatorMutationRate = invalid }
+            let mutDto = { ModelMutator = SimpleSorterModelMutateDto.fromDomain (mutator "Msrs" 0.0); ActivatorMutationRate = invalid; MinPathCount = None }
             let bytes = MessagePackSerializer.Serialize(mutDto, options)
             let decoded = MessagePackSerializer.Deserialize<simpleSorterModelSMutatorDto>(bytes, options)
             Assert.Throws<ArgumentException>(fun () -> SimpleSorterModelSMutatorDto.toDomain decoded |> ignore) |> ignore

@@ -210,8 +210,13 @@ module SgdFunctions =
         |> fun underlying ->
             match family with
             | MsufKMaxPaths ->
-                // The parent supplies MinPathCount. Recompute activation after mutating the underlying stages.
-                simpleSorterModelSMutator.create underlying 0.0 |> sorterModelMutator.SimpleS
+                match parameters.TryFind ParamKeys.minPathCountKey with
+                | Some count ->
+                    let minimum = UMX.tag count
+                    simpleSorterModelS.validateMinPathCount channels minimum
+                    simpleSorterModelSMutator.createWithMinPathCount underlying minimum |> sorterModelMutator.SimpleS
+                // Version 1 runs and their saved snapshots inherited the parent's threshold.
+                | None -> simpleSorterModelSMutator.create underlying 0.0 |> sorterModelMutator.SimpleS
             | _ -> sorterModelMutator.Simple underlying
 
     let private evolve family sourceMode (host: runHost) (sampler: EvolutionSampler) (plan: evolutionSamplingPlan) =
@@ -369,13 +374,16 @@ module SgdFunctions =
 
     let private toroidalDefinition family version parameters support =
         let parameters = SgdParameterContract.toroidalParameters parameters
+        let support = SgdParameterContract.toroidalSupport support
+        let explicitMinimum = parameters |> List.exists (fun key -> key.Name = ParamKeys.minPathCountKey.Name)
         let activation =
-            if family = MsufKMaxPaths then
+            if explicitMinimum then SgdParameterContract.mutantPathGuidance + " "
+            elif family = MsufKMaxPaths then
                 "Each child inherits MinPathCount from its parent and reselects suffix stages after mutation, starting with the final prefix stage. "
             else ""
         FunctionDefinition.results version parameters
             [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
-            (SgdParameterContract.toroidalSupport support) (execute family UnifiedToroidalSource)
+            (if explicitMinimum then SgdParameterContract.withMutantPaths support else support) (execute family UnifiedToroidalSource)
         |> fun definition -> { definition with Prepare = prepare family UnifiedToroidalSource; SupportsEvolutionReporting = true }
         |> FunctionDefinition.describe ($"Evolve the entire toroidal pool set using {modelName family} models and the exact source SortableTests. " + activation +
             "Standard supports sparse lattices. Set MigrationInterval or MigrationCount to zero to disable migration. " +
@@ -389,8 +397,11 @@ module SgdFunctions =
     let standardMsufKSimple = definition MsufK "2" SgdParameterContract.msufKParameters SgdParameterContract.msufKSupport
     let fromPoolsMsufKSimple = poolDefinition MsufK "3" SgdParameterContract.msufKParameters SgdParameterContract.msufKSupport
     let toroidalMsufKSimple = toroidalDefinition MsufK "3" SgdParameterContract.msufKParameters SgdParameterContract.msufKSupport
-    let toroidalMsufKSimpleSMaxPaths = toroidalDefinition MsufKMaxPaths "1" SgdParameterContract.msufKParameters SgdParameterContract.msufKSupport
+    let toroidalMsufKSimpleSMaxPaths =
+        toroidalDefinition MsufKMaxPaths "2"
+            (SgdParameterContract.msufKParameters @ [ParamKey.describe ParamKeys.minPathCountKey]) SgdParameterContract.msufKSupport
 
+    let legacyToroidalMsufKSimpleSMaxPaths = toroidalDefinition MsufKMaxPaths "1" SgdParameterContract.msufKParameters SgdParameterContract.msufKSupport
     let legacyStandardMsufK = definition MsufK "1" SgdParameterContract.requiredParameters SgdParameterContract.msufKSupport
     let legacyFromPoolsMsufK = poolDefinition MsufK "2" SgdParameterContract.requiredParameters SgdParameterContract.msufKSupport
     let legacyToroidalMsufK = toroidalDefinition MsufK "2" SgdParameterContract.requiredParameters SgdParameterContract.msufKSupport

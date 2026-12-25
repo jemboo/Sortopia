@@ -128,7 +128,7 @@ All prefix stages stay active. The last prefix stage is the starting point for `
 
 The prefix and the MSCE suffix are grouped separately in source order with `stageSequence.createFromCes`. All CEs in an MSCE suffix group receive the same Boolean activator. The other models use one activator per native suffix stage. The returned model retains the original suffix and stores the selection in `Activators`.
 
-Children inherit `MinPathCount`. The SimpleS mutator changes the underlying model first, then recomputes all stage decisions, including MSCE grouping. The flip rate has no effect on the child or its ID. Saved path-based models store the threshold and derive the flags on load. Older saved models contain only flags and retain their original independent activation behavior. Ordinary `.simple-s` models still use `ActivationProbability` and independent flips.
+By default, children inherit `MinPathCount`. Use `simpleSorterModelSMutator.createWithMinPathCount` to set a threshold for new mutants. This leaves the source model and its activation unchanged. The SimpleS mutator changes the underlying model first, then recomputes all stage decisions, including MSCE grouping. The effective threshold participates in the child's identity. The flip rate has no effect on the child or its ID. Saved path-based models store the threshold and derive the flags on load. Older saved models contain only flags and retain their original independent activation behavior. Ordinary `.simple-s` models still use `ActivationProbability` and independent flips.
 
 ## Fixed prefixes
 

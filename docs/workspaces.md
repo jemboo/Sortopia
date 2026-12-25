@@ -503,7 +503,9 @@ In the Workspace function selector, choose the algorithm and one of four endings
 
 For example, choose `sorter-model-set.prefix.msuf_k.simple-s-max-paths` for prefixed MSUF_K models with [path-based activation](models.md#selecting-suffix-stages-by-path-count). With 20 channels, set `MinPathCount` to `76` to accept pairs with at least 76 of the 80 possible paths. The suggested default uses the maximum for the channel count or prefix available when you add the field. The threshold is an absolute count. If you later change the width, check the new maximum in the input guidance. A threshold of zero activates every stage.
 
-To evolve those models, initialize the lattice with `sorter-pool-set.toroidal` and use `sorter-sgd.toroidal.msuf_k.simple-s-max-paths` with the same SortableTests. Standard, Scan, and Diffuse share the MSUF_K mutation settings. Each child inherits its parent's `MinPathCount` and recalculates activation after mutation. Set the threshold in the model generator only.
+To evolve those models, initialize the lattice with `sorter-pool-set.toroidal` and use `sorter-sgd.toroidal.msuf_k.simple-s-max-paths` with the same SortableTests. Standard, Scan, and Diffuse share the MSUF_K mutation settings. Set the evolution `MinPathCount` as a results default or include it in the results query keys and supply a run span.
+
+The evolution threshold applies **only to new mutants**. For example, with a source threshold of 80 and an evolution threshold of 76, generation zero retains the original activation and scores. Each mutant selects its stages using 76 after mutation. Surviving parents retain their own thresholds, even when they migrate or resume from a checkpoint. Each sweep value has separate results. Version 1 runs without the evolution parameter continue to inherit the threshold from each parent.
 
 | Catalog | Name | Function and required inputs |
 | --- | --- | --- |
