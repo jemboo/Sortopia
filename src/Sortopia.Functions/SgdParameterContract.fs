@@ -95,8 +95,11 @@ module internal SgdParameterContract =
             "Local keeps the oldest representative of each evaluated sorter hash in each pool. Global keeps one across all pools, including migrant copies and generation-zero seeds. When Global rejects a replacement, an eligible resident with an unused hash can return. None allows duplicates." (fun _ -> true)
         ParameterRules.create ParamKeys.trackGenealogyKey ["True"; "False"]
             "Record survivor ancestry back to the previous permanent snapshot. False skips history tracking; snapshots still support continuation and member inspection." (fun _ -> true)
-        for key in [ParamKeys.sorterPoolCountKey; ParamKeys.sorterCountPerPoolKey; ParamKeys.sorterChildCountKey; ParamKeys.adjustCeLengthFrequencyKey] do
+        for key in [ParamKeys.sorterPoolCountKey; ParamKeys.sorterCountPerPoolKey; ParamKeys.sorterChildCountKey] do
             ParameterRules.minimum key 1
+        ParameterRules.create ParamKeys.adjustCeLengthFrequencyKey []
+            "Number of generations between shared CE cutoff adjustments. The first adjustment uses the generation-zero residents before breeding. Enter a positive integer."
+            (fun value -> value >= 1)
         ParameterRules.create ParamKeys.initialSorterModelCountKey []
             "Number of distinct source models selected for generation zero. Must be at least SorterPoolCount and at most SorterPoolCount * SorterCountPerPool. Smaller populations are distributed round-robin across pools."
             (fun value -> value >= 1)
@@ -106,7 +109,7 @@ module internal SgdParameterContract =
         for key in [ParamKeys.seedModificationRateKey; ParamKeys.modificationRateKey] do
             ParameterRules.create key [] "Must be finite and between 0 and 1." (fun n -> Double.IsFinite n && n >= 0. && n <= 1.)
         ParameterRules.create ParamKeys.sortedFractionForSizeCutoffKey []
-            "Set the size cutoff to cover this fraction of successful pool members, ranked by their last used comparator. Enter a finite value greater than 0 and at most 1."
+            "Use one CE cutoff covering this fraction of all successful residents across the SorterPoolSet, ranked by last used comparator. Enter a finite value greater than 0 and at most 1."
             (fun n -> Double.IsFinite n && n > 0. && n <= 1.)
         ParameterRules.create ParamKeys.mutatorVariantKey ["V1"; "V2"] "MSUF4 supports V1 and V2." (fun value -> value = "V1" || value = "V2")
         ParameterRules.create ParamKeys.sorterEvalMeasureKey [] "Enter a valid sorter evaluation measure."

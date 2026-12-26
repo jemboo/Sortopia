@@ -265,7 +265,7 @@ module ToroidalMigrationTests =
         Assert.Empty((ToroidalMigration.neighborIndices singleton)[0])
 
     [<Fact>]
-    let ``incoming evaluations use the destination comparator limit`` () =
+    let ``migration uses the shared comparator limit after adjustment`` () =
         let source = fixture [|2<latticeDistance>; 1<latticeDistance>|] [|[|0<latticeDistance>; 0<latticeDistance>|]; [|1<latticeDistance>; 0<latticeDistance>|]|] 1
         let migrantId = UMX.tag<sorterPoolMemberId> (Guid "00000000-0000-0000-0000-000000000001")
         let pools = Array.copy source.Pools
@@ -276,8 +276,9 @@ module ToroidalMigrationTests =
         let value = run { Interval = 1<generation>; Count = 1<sorterCount> } (settings source 1<generation> false) source
         let migrant = Assert.Single value.Pools[1].Members
         Assert.Equal(migrantId, migrant.Id)
-        Assert.True(int (SorterEval.getUnsortedCount migrant.Evaluation) > 0)
-        Assert.Equal((StandardSgd.evaluateModels options tests 0<ceIndex> [|migrant.Model|])[0], migrant.Evaluation)
+        Assert.All(value.Pools, fun pool -> Assert.Equal(4<ceIndex>, pool.RawCeLength))
+        Assert.True(SorterEval.getIsSorted migrant.Evaluation)
+        Assert.Equal((StandardSgd.evaluateModels options tests 4<ceIndex> [|migrant.Model|])[0], migrant.Evaluation)
 
     [<Theory>]
     [<InlineData(false, 0)>]

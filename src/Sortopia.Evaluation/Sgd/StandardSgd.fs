@@ -115,11 +115,17 @@ module StandardSgd =
         Array.init (min count ranked.Length) (fun index -> transform ranked[index].Member)
 
     /// GeneSort retains the oldest representative of a duplicate network before ranking survivors.
-    let private prunePool allowEmpty settings (pool: sorterPool) =
+    let private prunePool allowEmpty residentCount settings (pool: sorterPool) =
         let filter = %(SorterEvalFunctions.getFilterUnsortedFlag settings.SelectionMeasure)
-        let eligible (m: sorterPoolMember) =
-            not filter || (SorterEval.getIsSorted m.Evaluation && SorterEval.getLastCeIndex m.Evaluation <= pool.RawCeLength)
-        let recovering = not (pool.Members |> Array.exists eligible)
+        // Residents are first. A shorter population cutoff must not disqualify
+        // an already successful resident, but it still competes on score.
+        let eligible i =
+            let evaluation = pool.Members[i].Evaluation
+            not filter || (SorterEval.getIsSorted evaluation &&
+                           (i < residentCount || SorterEval.getLastCeIndex evaluation <= pool.RawCeLength))
+        let mutable first = 0
+        while first < pool.Members.Length && not (eligible first) do first <- first + 1
+        let recovering = first = pool.Members.Length
         let distinct = settings.DistinctSorterHashes <> distinctSorterHashes.None
         let evaluate = SorterEvalFunctions.getFunctionForMeasure settings.SelectionMeasure
         let candidates = Array.zeroCreate<rankedMember> pool.Members.Length
@@ -129,7 +135,7 @@ module StandardSgd =
         let mutable count = 0
         for position = 0 to pool.Members.Length - 1 do
             let memberValue = pool.Members[position]
-            if recovering || eligible memberValue then
+            if recovering || eligible position then
                 let hash = SorterEval.getSequenceHash memberValue.Evaluation
                 let mutable slot = -1
                 if distinct then
@@ -155,7 +161,7 @@ module StandardSgd =
         if not allowEmpty && Array.isEmpty members then invalidOp "SGD cannot continue with an empty pool."
         { pool with Members = members }
 
-    let prune settings pool = prunePool false settings pool
+    let prune settings pool = prunePool false 0 settings pool
 
     /// Extend the local oldest-representative rule across the surviving population.
     /// Pool IDs break ties between copies of the same member.
@@ -177,7 +183,8 @@ module StandardSgd =
                 else
                     // The winners keep their ranks. Reuse local selection so
                     // recovery applies if the last successful candidate lost.
-                    let retry = prunePool true settings { pool with Members = Array.append kept available }
+                    let members = Array.append kept available
+                    let retry = prunePool true members.Length settings { pool with Members = members }
                     Array.truncate pool.Members.Length retry.Members
         let rec resolve (pools: sorterPool array) =
             winners.Clear()
@@ -224,21 +231,56 @@ module StandardSgd =
         // Local hash filtering begins with the first survivor selection.
         | distinctSorterHashes.Local -> pools
 
-    let adjustCeLength sortedFractionForSizeCutoff (pool: sorterPool) =
-        let lengths = Array.zeroCreate<int<ceIndex>> pool.Members.Length
-        let mutable count = 0
-        for memberValue in pool.Members do
-            if SorterEval.getIsSorted memberValue.Evaluation then
-                lengths[count] <- SorterEval.getLastCeIndex memberValue.Evaluation
-                count <- count + 1
-        if count = 0 then pool
-        else
-            Array.Sort(lengths, 0, count)
-            let index = max 0 (min (count - 1) (int (Math.Ceiling(float count * sortedFractionForSizeCutoff)) - 1))
-            // Preserve GeneSort's raw cutoff convention (last CE index, not used CE count).
-            let cutoff = lengths[index] |> max 0<ceIndex>
-            { pool with RawCeLength = cutoff
-                        Members = pool.Members |> Array.filter (fun m -> SorterEval.getLastCeIndex m.Evaluation <= cutoff) }
+    let private fullSuccess evaluation =
+        SorterEval.getIsSorted evaluation &&
+        SorterEval.getSortableTestsSubsetId evaluation = SortableTestsSubsetId.Default
+
+    /// One histogram per evolution, used only between parallel pool phases.
+    /// The sparse tail keeps an unusually large last index from sizing the array.
+    let private cutoffHistogram (token: System.Threading.CancellationToken) fraction =
+        let mutable bins = Array.empty<int>
+        let tail = SortedDictionary<int, int>()
+        fun (pools: sorterPool array) ->
+            Array.Clear bins
+            tail.Clear()
+            let mutable count = 0
+            for pool in pools do
+                token.ThrowIfCancellationRequested()
+                for m in pool.Members do
+                    token.ThrowIfCancellationRequested()
+                    if fullSuccess m.Evaluation then
+                        let index = max 0 (int (SorterEval.getLastCeIndex m.Evaluation))
+                        if index < 65536 then
+                            if index >= bins.Length then
+                                Array.Resize(&bins, max (index + 1) (min 65536 (max 256 (2 * bins.Length))))
+                            bins[index] <- bins[index] + 1
+                        else
+                            match tail.TryGetValue index with
+                            | true, n -> tail[index] <- n + 1
+                            | _ -> tail.Add(index, 1)
+                        count <- count + 1
+            if count = 0 then ValueNone else
+            let mutable remaining = int (Math.Ceiling(float count * fraction))
+            let mutable index = -1
+            while remaining > 0 && index + 1 < bins.Length do
+                index <- index + 1
+                remaining <- remaining - bins[index]
+            if remaining > 0 then
+                for KeyValue(length, frequency) in tail do
+                    if remaining > 0 then
+                        index <- length
+                        remaining <- remaining - frequency
+            ValueSome (UMX.tag<ceIndex> index)
+
+    /// Calculate the inclusive cutoff from the current residents, before breeding.
+    /// A population without successful evaluations keeps its existing limits.
+    let adjustCeLength fraction (population: sorterPoolSet) =
+        if not (Double.IsFinite fraction) || fraction <= 0.0 || fraction > 1.0 then
+            invalidArg "fraction" "The successful fraction must be greater than zero and at most one."
+        match cutoffHistogram System.Threading.CancellationToken.None fraction population.Pools with
+        | ValueNone -> population
+        | ValueSome cutoff ->
+            { population with Pools = population.Pools |> Array.map (fun pool -> { pool with RawCeLength = cutoff }) }
 
     // Bound materialized networks, CE blocks and evaluation scratch independently
     // of population size. Keep all candidate results for the existing selection rules.
@@ -249,7 +291,10 @@ module StandardSgd =
         SorterModelMutator.makeMutantSorterModelFromIndexAndMod mutator parent.Model cursor parent.MutationMod
 
     let internal paddedCeLength (rawCeLength: int<ceIndex>) =
-        min (float Int32.MaxValue) (float rawCeLength * 1.1) |> int |> UMX.tag<ceLength>
+        // The raw boundary is inclusive. On short networks the usual 10%
+        // allowance can round down to fewer CEs than the boundary requires.
+        max (float rawCeLength + 1.0) (float rawCeLength * 1.1)
+        |> min (float Int32.MaxValue) |> int |> UMX.tag<ceLength>
 
     let internal evaluateBatch (options: ParallelOptions) tests limit models =
         options.CancellationToken.ThrowIfCancellationRequested()
@@ -267,20 +312,20 @@ module StandardSgd =
                 Array.blit evaluated 0 results offset count
             results
 
-    let private reevaluateRetained (options: ParallelOptions) tests rawCeLength (members: sorterPoolMember array) =
+    let private reevaluateRetained (options: ParallelOptions) tests rawCeLength residentCount (members: sorterPoolMember array) =
         let results = Array.copy members
         let pending = ResizeArray<int>()
         for index = 0 to members.Length - 1 do
             options.CancellationToken.ThrowIfCancellationRequested()
             let memberValue = members[index]
-            let materialized = SorterModel.makeSorter memberValue.Model (Some (paddedCeLength rawCeLength))
             let saved = memberValue.Evaluation
-            // The materialized ID includes the model, prefix and ordered suffix.
-            // A changed cutoff may still produce exactly the same network.
-            // Reevaluate any changed sequence or named test-subset evaluation.
-            if materialized.SorterId <> SorterEval.getSorterId saved
-               || SorterEval.getSortableTestsSubsetId saved <> SortableTestsSubsetId.Default then
-                pending.Add index
+            if not (index < residentCount && fullSuccess saved && SorterEval.getLastCeIndex saved > rawCeLength) then
+                // The materialized ID includes the model, prefix and ordered suffix.
+                // A changed cutoff may still produce exactly the same network.
+                let materialized = SorterModel.makeSorter memberValue.Model (Some (paddedCeLength rawCeLength))
+                if materialized.SorterId <> SorterEval.getSorterId saved
+                   || SorterEval.getSortableTestsSubsetId saved <> SortableTestsSubsetId.Default then
+                    pending.Add index
         if pending.Count > 0 then
             let evaluations = pending |> Seq.map (fun index -> members[index].Model) |> Seq.toArray
                               |> evaluateModels options tests rawCeLength
@@ -380,7 +425,7 @@ module StandardSgd =
         let reserves =
             if settings.DistinctSorterHashes = distinctSorterHashes.Global then Array.create snapshot.Pools.Length Array.empty
             else [||]
-        let prune = prunePool true settings
+        let populationCutoff = cutoffHistogram options.CancellationToken settings.SortedFractionForSizeCutoff
         let distinct =
             if settings.DistinctSorterHashes = distinctSorterHashes.Global then
                 globalHashFilter options.CancellationToken (snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length)) settings reserves
@@ -445,12 +490,16 @@ module StandardSgd =
                 incomingIndices <- incoming.Value axis step
                 previousDirection <- direction
             let adjust = int generation % int settings.AdjustCeLengthFrequency = 0
+            // All destinations, including empty ones, use the same boundary
+            // for this transition. Never buffer the population's children.
+            let cutoff = if adjust then populationCutoff pools else ValueNone
             // Read only the previous generation while building the next. Each
             // destination owns one incoming family. Parallel neighbor workers retain
             // one pool's candidates each, never all mutants across the lattice.
             let previousPools = pools
             let evolvePool (options: ParallelOptions) destination (pool: sorterPool) =
                 options.CancellationToken.ThrowIfCancellationRequested()
+                let rawCeLength = ValueOption.defaultValue pool.RawCeLength cutoff
                 let breedingPool = if neighborBreeding then previousPools[incomingIndices[destination]] else pool
                 let parents = Array.copy breedingPool.Members
                 Array.Sort(parents, memberIdOrder)
@@ -463,7 +512,7 @@ module StandardSgd =
                         |> EvaluationParallel.map options (fun index ->
                             let parent = parents[index / int settings.ChildrenPerParent]
                             mutateChild mutator parent (index % int settings.ChildrenPerParent))
-                    let evaluations = evaluateModels options evaluationTests pool.RawCeLength childModels
+                    let evaluations = evaluateModels options evaluationTests rawCeLength childModels
                     for index in 0 .. count - 1 do
                         let childIndex = offset + index
                         let parent = parents[childIndex / int settings.ChildrenPerParent]
@@ -484,19 +533,33 @@ module StandardSgd =
                     else pool.Members |> Array.filter (fun m -> not (m.HasExpired(generation + 1<generation>)))
                 let parentCandidates = residents |> bestMembers parentCandidateCount settings
                                             (fun m -> { m with MutationIndex = m.MutationIndex + UMX.tag (int settings.ChildrenPerParent) })
+                let withinLimit (m: sorterPoolMember) = SorterEval.getLastCeIndex m.Evaluation <= rawCeLength
                 let parentCandidates =
                     if adjust then
-                        reevaluateRetained options evaluationTests pool.RawCeLength parentCandidates
+                        let evaluated = reevaluateRetained options evaluationTests rawCeLength parentCandidates.Length parentCandidates
+                        // A shorter replay must not turn a disqualified, unsuccessful
+                        // resident into a reserve with an artificially short network.
+                        if cutoff.IsNone then evaluated else
+                        let keep i (m: sorterPoolMember) =
+                            let previous = parentCandidates[i].Evaluation
+                            fullSuccess m.Evaluation ||
+                            (withinLimit m && (SorterEval.getSortableTestsSubsetId previous <> SortableTestsSubsetId.Default
+                                               || SorterEval.getLastCeIndex previous <= rawCeLength))
+                        let mutable kept = 0
+                        for i = 0 to evaluated.Length - 1 do
+                            if keep i evaluated[i] then
+                                evaluated[kept] <- evaluated[i]
+                                kept <- kept + 1
+                        if kept = evaluated.Length then evaluated else Array.take kept evaluated
                     else parentCandidates
-                let expanded = { pool with Members = Array.append parentCandidates childMembers }
-                let candidates = if adjust then adjustCeLength settings.SortedFractionForSizeCutoff expanded else expanded
+                let children =
+                    match cutoff with
+                    | ValueSome _ when not (Array.forall withinLimit childMembers) -> Array.filter withinLimit childMembers
+                    | _ -> childMembers
+                let candidates = { pool with RawCeLength = rawCeLength; Members = Array.append parentCandidates children }
                 if reserves.Length > 0 then
-                    // Reuse the advanced, unexpired parent candidates. Never
-                    // restore a member removed by the explicit CE adjustment.
-                    reserves[destination] <-
-                        if candidates.Members.Length = expanded.Members.Length then parentCandidates
-                        else parentCandidates |> Array.filter (fun m -> SorterEval.getLastCeIndex m.Evaluation <= candidates.RawCeLength)
-                let selected = prune candidates
+                    reserves[destination] <- parentCandidates
+                let selected = prunePool true parentCandidates.Length settings candidates
                 if settings.TrackGenealogy then
                     let survivors = System.Collections.Generic.Dictionary<_, int>()
                     selected.Members |> Array.iteri (fun index memberValue -> survivors.Add(memberValue.Id, index))
@@ -530,10 +593,10 @@ module StandardSgd =
                     let candidates = Array.append pool.Members incoming |> Array.distinctBy _.Id
                     // The receiving pool owns the CE limit. Refresh evaluations
                     // where necessary before comparing local and incoming models.
-                    let evaluated = reevaluateRetained poolOptions evaluationTests pool.RawCeLength candidates
+                    let evaluated = reevaluateRetained poolOptions evaluationTests pool.RawCeLength pool.Members.Length candidates
                     // Residents precede incoming copies and have already advanced this turn.
                     if reserves.Length > 0 then reserves[destination] <- Array.take pool.Members.Length evaluated
-                    prune { pool with Members = evaluated }) |> distinct
+                    prunePool true pool.Members.Length settings { pool with Members = evaluated }) |> distinct
             | _ -> ()
             report (generation + 1<generation>)
         options.CancellationToken.ThrowIfCancellationRequested()

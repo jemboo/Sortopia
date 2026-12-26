@@ -452,7 +452,9 @@ module StandardSgdTests =
         let unsorted = memberFor "unsorted" [|ce.create 0 1|]
         let pool: sorterPool = { Id = UMX.tag (guid "boundary-pool"); RawCeLength = 20<ceIndex>; Members = [|boundaryA; boundaryB|]; Genealogy = None }
         let limits = { settings with SortersPerPool = 2<sorterCount>; InitialSorterModelCount = int settings.PoolCount * 2<sorterCount>; ParentSorterFraction = 1.0; DistinctSorterHashes = distinctSorterHashes.Local }
-        let adjusted = StandardSgd.adjustCeLength 1.0 pool
+        let population =
+            { Generation = 0<generation>; TestsId = SortableTests.getId (inputs [||]); Lattice = None; Pools = [|pool|] }
+        let adjusted = (StandardSgd.adjustCeLength 1.0 population).Pools[0]
         Assert.Equal(5<ceIndex>, adjusted.RawCeLength)
         Assert.NotEqual(SorterEval.getSequenceHash boundaryA.Evaluation, SorterEval.getSequenceHash boundaryB.Evaluation)
         Assert.All(adjusted.Members, fun m -> Assert.Equal(5, int (SorterEval.getLastCeIndex m.Evaluation)))
@@ -701,8 +703,13 @@ module StandardSgdTests =
                     let configuration = { settings with Generations = 2<generation>; SortersPerPool = 1<sorterCount>; InitialSorterModelCount = 1<sorterCount>; ParentSorterFraction = 1.0
                                                         AdjustCeLengthFrequency = 1<adjustCeLengthFrequency>; DistinctSorterHashes = distinctSorterHashes.Local
                                                         SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount }
-                    let expected = evaluate tests (int (float rawLimit * 1.1))
+                    // A subset result must not set the population boundary.
+                    let raw =
+                        if not partial && SorterEval.getIsSorted saved then max 0 (int (SorterEval.getLastCeIndex saved))
+                        else rawLimit
+                    let expected = evaluate tests (max (raw + 1) (int (float raw * 1.1)))
                     let actual = StandardSgd.resumeObserved ignore options configuration mutator snapshot tests
+                    Assert.Equal(raw, int actual.Pools[0].RawCeLength)
                     let retained = Assert.Single(actual.Pools[0].Members)
                     Assert.Equal(parent.Id, retained.Id)
                     Assert.Equal(expected, retained.Evaluation)

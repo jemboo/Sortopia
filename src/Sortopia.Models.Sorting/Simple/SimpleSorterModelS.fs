@@ -33,18 +33,28 @@ type simpleSorterModelS =
     static member createWithMinPathCount (model: simpleSorterModel) (minimum: int<stagePathCount>) : simpleSorterModelS =
         if obj.ReferenceEquals(model, null) then nullArg "model"
         simpleSorterModelS.validateMinPathCount (SimpleSorterModel.getChannelCount model) minimum
-        let activators = Array.zeroCreate<bool> (SimpleSorterModel.getLength model)
-        let mutable lastActive = SimpleSorterModel.prefixStages model |> Seq.tryLast
-        let mutable offset = 0
-        for candidate in SimpleSorterModel.suffixStages model do
-            // MSCE has one activator per CE. All other models have one per stage.
-            let entries = match model with Msce _ -> int candidate.CeLength | _ -> 1
-            match lastActive with
-            | Some previous when Stage.getPathCount previous candidate < minimum -> ()
-            | _ ->
-                Array.fill activators offset entries true
-                lastActive <- Some candidate
-            offset <- offset + entries
+        let prefix = SimpleSorterModel.prefixStages model |> Seq.tryLast
+        let packed =
+            match model with
+            | MsufK m -> m.TryPathActivators(prefix, minimum)
+            | _ -> ValueNone
+        let activators =
+            match packed with
+            | ValueSome values -> values
+            | ValueNone ->
+                let values = Array.zeroCreate<bool> (SimpleSorterModel.getLength model)
+                let mutable lastActive = prefix
+                let mutable offset = 0
+                for candidate in SimpleSorterModel.suffixStages model do
+                    // MSCE has one activator per CE. All other models have one per stage.
+                    let entries = match model with Msce _ -> int candidate.CeLength | _ -> 1
+                    match lastActive with
+                    | Some previous when Stage.getPathCount previous candidate < minimum -> ()
+                    | _ ->
+                        Array.fill values offset entries true
+                        lastActive <- Some candidate
+                    offset <- offset + entries
+                values
         { model = model; activators = activators; minPathCount = Some minimum }
 
     static member createWithMaxPaths (model: simpleSorterModel) : simpleSorterModelS =
@@ -64,15 +74,14 @@ type simpleSorterModelS =
         let active entries =
             entries |> Array.indexed
             |> Array.choose (fun (index, entry) -> if this.activators.[index] then Some entry else None)
-        let allCes =
-            match this.model with
-            | Msce model -> model.CeCodes |> active |> Array.map Ce.fromIndex
-            | Mssi model -> model.Perm_Sis |> active |> Array.collect ModelPrefix.expandPermutation
-            | Msrs model -> model.Perm_Rss |> active |> Array.collect (fun entry -> Ce.fromPermSi entry.PermSi)
-            | Msuf4 model -> model.SelectedStages (fun i -> this.activators[i]) |> Array.concat
-            | Msuf6 model -> model.TwoOrbitUnfolder6s |> active |> Array.collect (fun entry -> Ce.fromPermSi entry.MakePerm_Si)
-            | MsufK model -> model.SelectedStages (fun i -> this.activators[i]) |> Array.concat
-        ModelPrefix.truncate maxCeLength allCes
+        let truncate ces = ModelPrefix.truncate maxCeLength ces
+        match this.model with
+        | Msce model -> model.CeCodes |> active |> Array.map Ce.fromIndex |> truncate
+        | Mssi model -> model.Perm_Sis |> active |> Array.collect ModelPrefix.expandPermutation |> truncate
+        | Msrs model -> model.Perm_Rss |> active |> Array.collect (fun entry -> Ce.fromPermSi entry.PermSi) |> truncate
+        | Msuf4 model -> model.SelectedStages (fun i -> this.activators[i]) |> Array.concat |> truncate
+        | Msuf6 model -> model.TwoOrbitUnfolder6s |> active |> Array.collect (fun entry -> Ce.fromPermSi entry.MakePerm_Si) |> truncate
+        | MsufK model -> model.SelectedSuffix(this.activators, maxCeLength)
 
     member this.MakeSorter (maxCeLength: int<ceLength> option) : sorter =
         let suffix = this.MakeSuffix maxCeLength

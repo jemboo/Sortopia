@@ -115,7 +115,8 @@ let main args =
                 let retained = parents |> Array.sortBy (fun m -> float (SorterEvalFunctions.getFunctionForMeasure config.SelectionMeasure m.Evaluation), m.Id)
                                        |> Array.truncate size
                 GC.KeepAlive retained
-                pool |> StandardSgd.adjustCeLength config.SortedFractionForSizeCutoff |> StandardSgd.prune config |> ignore
+                let adjusted = StandardSgd.adjustCeLength config.SortedFractionForSizeCutoff { final with Pools = [|pool|]; Lattice = None }
+                StandardSgd.prune config adjusted.Pools[0] |> ignore
             choose ()
             let before = GC.GetAllocatedBytesForCurrentThread()
             for trial = 1 to 100 do choose ()

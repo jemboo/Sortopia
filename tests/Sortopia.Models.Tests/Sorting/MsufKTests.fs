@@ -51,6 +51,47 @@ let ``all 19683 packed stages round trip and expand in original comparator order
     Assert.Throws<ArgumentException>(fun () -> model.MakeSorter(Some -1<ceLength>) |> ignore) |> ignore
 
 [<Fact>]
+let ``packed path activation agrees with Stage for every stage code and partial or complete prefixes`` () =
+    // Visit every code once, interleaving unrelated seeds and unfolding decisions.
+    let codes = [| for i in 0 .. 19682 do
+                       let code = i * 7919 % 19683
+                       yield byte (code / 243)
+                       yield byte (code % 243) |]
+    let stages =
+        (msuf_k.fromPacked20 seedId [||] codes).Stages
+        |> Array.map (fun s -> stage.create (Ce.fromPermSi s.MakePerm_Si) 20<channelCount>)
+    let check prefix (minimum: int) =
+        let model = msuf_k.fromPacked20 seedId prefix codes |> simpleSorterModel.MsufK
+        let actual = simpleSorterModelS.createWithMinPathCount model (UMX.tag minimum)
+        let mutable previous = stageSequence.createFromCes prefix 20<channelCount> |> Seq.tryLast
+        let expected = stages |> Array.map (fun candidate ->
+            let keep = previous |> Option.forall (fun p -> int (Stage.getPathCount p candidate) >= minimum)
+            if keep then previous <- Some candidate
+            keep)
+        Assert.Equal<bool>(expected, actual.Activators)
+    let complete = stages[0].Ces
+    let partial = Array.append complete [|ce.create 0 0; ce.create 18 19|]
+    for minimum in [0; 40; 41; 44; 45; 72; 76; 77; 80] do
+        check [||] minimum
+        check complete minimum
+        check partial minimum
+
+[<Theory>]
+[<InlineData(20)>]
+[<InlineData(24)>]
+let ``selected MSUF_K suffixes preserve order and prefix at every cutoff`` width =
+    let model = (generator width).MakeSorterModelFromId seedId
+    let stages = model.Stages |> Array.map (fun s -> Ce.fromPermSi s.MakePerm_Si)
+    for active in [Array.create stages.Length false; Array.init stages.Length (fun i -> i % 3 = 2); Array.create stages.Length true] do
+        let selected = simpleSorterModelS.create (simpleSorterModel.MsufK model) active
+        let expected = Array.zip active stages |> Array.filter fst |> Array.collect snd
+        Assert.Equal<ce>(Array.append prefix expected, (selected.MakeSorter None).Ces)
+        for limit in 0 .. expected.Length + 1 do
+            let result = selected.MakeSorter (Some (UMX.tag limit))
+            Assert.Equal<ce>(Array.append prefix (Array.truncate limit expected), result.Ces)
+        Assert.Throws<ArgumentException>(fun () -> selected.MakeSorter (Some -1<ceLength>) |> ignore) |> ignore
+
+[<Fact>]
 let ``packing preserves seed and unfolding draws across generators and both mutation variants`` () =
     let seedRates = opsGenRates.create (0.15, 0.25, 0.60)
     let stepRates = opsGenRates.create (0.55, 0.40, 0.05)

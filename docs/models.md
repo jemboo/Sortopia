@@ -111,6 +111,18 @@ original order. Two different encodings can produce the same comparators.
 Keeping both codes preserves the seed and unfolding choices for later mutation,
 including those beyond the current CE cutoff. The table itself is never saved.
 
+For MaxPaths, a second shared table records which of the 190 possible
+non-self CEs each packed stage contains. With a complete candidate stage
+and a preceding stage containing `m` non-self CEs, the path count is
+`40 + 4m − 4s`, where `s` counts the CEs shared by both stages.
+This also handles a partial final prefix stage. For two complete stages
+the formula reduces to `80 − 4s`.
+
+Mutation still rechecks the entire suffix, including inactive stages.
+When building the sorter for evaluation, SimpleS copies only the active
+MSUF_K comparators up to the requested suffix limit. A limit can end
+partway through a stage and always leaves the fixed prefix intact.
+
 The updated reader loads earlier expanded models and checkpoints directly.
 New compact files require an updated reader. Other MSUF_K widths keep the
 expanded representation. No configuration or parameter changes are required.

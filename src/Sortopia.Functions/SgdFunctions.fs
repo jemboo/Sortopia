@@ -33,8 +33,11 @@ module SgdFunctions =
         | MsufKMaxPaths -> "SimpleS MaxPaths MSUF_K"
         | family -> $"Simple {familyName family}"
 
-    let private distinctDescription =
-        " Lifespan sets the maximum number of generations each member can participate in. Zero means unlimited. Members breed on their last turn and then leave before survivor selection. Migration preserves age." +
+    let private evolutionDescription =
+        " Every AdjustCeLengthFrequency generations, starting at zero, one histogram of successful residents across the entire SorterPoolSet sets the CE cutoff before mutation. " +
+        "SortedFractionForSizeCutoff sets the fraction covered. Empty pools receive the same cutoff. With no successful members the previous limits remain in effect. " +
+        "Longer successful residents keep their evaluations and compete normally. " +
+        "Lifespan sets the maximum number of generations each member can participate in. Zero means unlimited. Members breed on their last turn and then leave before survivor selection. Migration preserves age." +
         " DistinctSorterHashes=Local retains one representative per evaluated sorter hash within each pool; Global retains one across all pools, including migrant copies; None allows duplicates (default). " +
         "Keep the oldest birthday, then lowest member ID, then lowest pool ID. Apply hash filtering after survivor selection and migration. Global also filters generation-zero seeds; Local preserves initial selection as in legacy per-pool SGD. " +
         "When Global removes a duplicate, an eligible resident with an unused hash can reclaim the vacant slot. Interacting pools can refill from incoming mutants or migrants. Independent empty pools remain empty."
@@ -289,15 +292,13 @@ module SgdFunctions =
             "Pools use disjoint initial models."
             "InitialSorterModelCount selects the total starting models. It must be between SorterPoolCount and SorterPoolCount * SorterCountPerPool. Smaller initial populations are distributed round-robin; SorterCountPerPool remains the evolution capacity."
             "ParentSorterFraction is a finite fraction from 0 to 1, defaulting to 1. Each generation admits floor(ParentSorterFraction * SorterCountPerPool) existing parents, or all available parents if fewer, to compete alongside children. Parents are ranked by SorterEvalMeasure. Every member produces children, and parent candidates are not guaranteed to survive final selection. Zero admits only children; one admits all existing parents."
-            "Mutate, evaluate, adjust CE limits, and select survivors."
-            "SortedFractionForSizeCutoff sets the fraction of successful pool members covered by the comparator size cutoff at each adjustment."
             "Channel count comes from the tests."
             "Evolution and checkpoints retain compact V1 evaluations; fixed prefixes remain included in their metrics."
             "TrackGenealogy (default true) retains compact survivor genealogy back to the previous permanent snapshot; ancestor models can be replayed with the original mutator. Set false to skip ancestry tracking."
             "SnapshotInterval and SnapshotCount are run properties: the target is their product, with generation zero saved separately."
             "SnapshotInterval is fixed after parameter generation; increase SnapshotCount to continue from the latest complete checkpoint."
             "Temp snapshot controls the interval of replaceable resume checkpoints, including pending pool summaries; its default is 10 generations."
-            "Pool summaries use an independent schedule."; distinctDescription ])
+            "Pool summaries use an independent schedule."; evolutionDescription ])
 
     // Persisted contract versions participate in output identities.
     let standardMsuf4Simple =
@@ -317,7 +318,7 @@ module SgdFunctions =
             "Use the exact source SortableTests. Preserve member models, evaluations, mutation cursors and each pool's comparator cutoff. SorterCountPerPool must accommodate every selected member. " +
             "Generation and birthdays start at zero, parent links and genealogy are rebased, and this run's mutation settings apply. " +
             "The frozen setup dependency identifies the source snapshot; pool and starting member IDs identify their source counterparts. " +
-            "Snapshots, summaries, temporary checkpoints and extensions use this run's own generation count." + distinctDescription)
+            "Snapshots, summaries, temporary checkpoints and extensions use this run's own generation count." + evolutionDescription)
 
     let fromPoolsMsuf4Simple = poolDefinition Msuf4 "2" SgdParameterContract.requiredParameters SgdParameterContract.support
     let fromPoolsMsrsSimple = poolDefinition Msrs "2" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
@@ -332,7 +333,7 @@ module SgdFunctions =
             "SorterPoolCount must match the entire source and SorterCountPerPool must accommodate its members. " +
             "Every MigrationInterval completed generations (default 10), synchronously copy up to MigrationCount best members (default 1) to each occupied one-step axis neighbor, including wraparound. " +
             "Rank exports by SorterEvalMeasure with member-ID ties; reevaluate candidates at each destination's CE limit and apply normal survivor selection. Empty sites and self-neighbors are skipped; duplicate member identities are merged. " +
-            "Set MigrationInterval or MigrationCount to zero to disable migration. Copies retain their model, identity, mutation cursor and ancestry." + distinctDescription)
+            "Set MigrationInterval or MigrationCount to zero to disable migration. Copies retain their model, identity, mutation cursor and ancestry." + evolutionDescription)
 
     let toroidalStandardMsuf4Simple = migrationDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
     let toroidalStandardMsrsSimple = migrationDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
@@ -347,10 +348,10 @@ module SgdFunctions =
             "SorterPoolCount must match the source and SorterCountPerPool must accommodate its members. Axis lengths may differ. " +
             "DwellTime (positive, default 10 generations) starts on dimension zero, advances through the dimensions in order, then repeats. " +
             "Each generation is synchronous: every starting member breeds mutants which compete at the +1 neighbor along the active axis, with wraparound. " +
-            "The receiving pool's ParentSorterFraction admits its existing members; incoming children are evaluated at its CE limit before normal cutoff adjustment and survivor selection. " +
+            "ParentSorterFraction admits residents of each receiving pool to compete with incoming children evaluated at the shared CE limit. " +
             "Singleton axes send children to the same pool. Pool positions and identities stay fixed. " +
             "Generation zero begins a new scan; checkpoints and extensions preserve the scan phase. Cross-pool genealogy and ordinary snapshots, summaries and heat maps are supported. " +
-            "Scan destinations run in parallel within the shared CPU budget. Each worker processes one pool's bounded mutation/evaluation batches sequentially; all workers finish before global survivor selection. Directional neighbor indices are prepared once per run." + distinctDescription)
+            "Scan destinations run in parallel within the shared CPU budget. Each worker processes one pool's bounded mutation/evaluation batches sequentially; all workers finish before global survivor selection. Directional neighbor indices are prepared once per run." + evolutionDescription)
 
     let toroidalScanMsuf4Simple = scanDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
     let toroidalScanMsrsSimple = scanDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
@@ -365,9 +366,9 @@ module SgdFunctions =
             "SorterPoolCount must match the source and SorterCountPerPool must accommodate its members. Axis lengths may differ. " +
             "Each generation chooses one shared direction uniformly from +x, -x, +y and -y, using RngType and GridDiffusionSeed (nonnegative, default 0). There is no DwellTime or separate migration phase. " +
             "Every starting member breeds mutants which compete at the chosen neighbor, with wraparound and synchronous updates. " +
-            "The receiving pool's ParentSorterFraction admits its existing members; incoming children use its CE limit before normal cutoff adjustment and survivor selection. Singleton axes send children to the same pool. " +
+            "ParentSorterFraction admits residents of each receiving pool to compete with incoming children evaluated at the shared CE limit. Singleton axes send children to the same pool. " +
             "Grid randomness is independent of mutation randomness. Directions derive from the seed and completed generation count; checkpoints and extensions preserve the sequence without replaying RNG state. " +
-            "Pool-level parallelism, CPU budgets, cross-pool genealogy, snapshots, summaries and heat maps work as for toroidal scan. Pool identities and positions stay fixed." + distinctDescription)
+            "Pool-level parallelism, CPU budgets, cross-pool genealogy, snapshots, summaries and heat maps work as for toroidal scan. Pool identities and positions stay fixed." + evolutionDescription)
 
     let toroidalDiffuseMsuf4Simple = diffuseDefinition Msuf4 SgdParameterContract.requiredParameters SgdParameterContract.support
     let toroidalDiffuseMsrsSimple = diffuseDefinition Msrs SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport
@@ -389,7 +390,7 @@ module SgdFunctions =
             "Standard supports sparse lattices. Set MigrationInterval or MigrationCount to zero to disable migration. " +
             "Scan uses dwell time and requires a full lattice. Diffuse uses a grid diffusion seed and requires a full 2D lattice. " +
             "RngType is shared with mutation. Each sweep value contains a complete mode and its case settings. " +
-            "Checkpoints and extensions retain that complete mode configuration and direction phase. Changing it creates a separate run." + distinctDescription)
+            "Checkpoints and extensions retain that complete mode configuration and direction phase. Changing it creates a separate run." + evolutionDescription)
 
     let toroidalMsuf4Simple = toroidalDefinition Msuf4 "2" SgdParameterContract.requiredParameters SgdParameterContract.support
     let toroidalMsrsSimple = toroidalDefinition Msrs "2" SgdParameterContract.msrsParameters SgdParameterContract.msrsSupport

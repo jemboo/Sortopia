@@ -2,6 +2,49 @@
 
 For WPF memory and playback measurements, see the [Grid viewer benchmark](GridPlayback/README.md).
 
+## MaxPaths on the 20-channel MSUF_K grid at generation 500
+
+The Diffuse replay used `Ls_cc-20 / Evo-MaxPaths / GridSize_128-c / pramsA`,
+work item `94a37807-8645-9603-cb9d-24275d4ac555`. The saved generation-500
+snapshot had 16,371 members in 16,384 pools. The run used Repl 0, one child
+per parent, Lifespan 0, 329 suffix stages and MinPathCount 80.
+
+Each trial ran in a fresh .NET 10 Release process with eight workers and
+workstation GC. Both builds used the same dependencies and saved inputs.
+The control used the model sources at `0a6c6a1`. The optimized build used
+cached CE masks and copied active CEs only up to the evaluation cutoff.
+Three pairs ran serially, alternating which build went first. Each process
+resumed the saved snapshot through generation 506 without writing checkpoints.
+
+| Measurement | Before | After | Reduction |
+| --- | ---: | ---: | ---: |
+| Wall time per generation | 15.24 s | 8.01 s | 47.4% |
+| Wall time per parent | 931 µs | 489 µs | 47.4% |
+| GC pauses per generation | 2.49 s | 0.39 s | 84.5% |
+| Managed allocations per generation | 8.51 GB | 3.05 GB | 64.1% |
+| Peak working set including load | 210.7 MiB | 189.0 MiB | 10.3% |
+
+Per-generation measurements are the median of three trial averages for
+generations 502–506. Generation 501 includes warm-up and the scheduled CE
+cutoff adjustment. Including that step, median time for all six transitions
+was 96.96 s before and 50.12 s after. Peak working set is the median process
+high-water mark through generation 506. Allocation totals include memory
+reclaimed during the generation.
+
+| Pair | Before (s/generation) | After (s/generation) | Before peak (MiB) | After peak (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 15.24 | 8.01 | 209.9 | 189.0 |
+| 2 | 14.67 | 11.00 | 210.7 | 189.2 |
+| 3 | 15.67 | 7.71 | 210.8 | 188.6 |
+
+The optimized build was faster in each pair. Absolute times varied
+substantially across sessions, so use these numbers for the paired comparison.
+In separate verification runs the serialized populations and summaries
+matched byte for byte at each generation from 501 through 504. Both builds
+wrote identical temporary checkpoints at generation 502. The optimized
+build resumed both checkpoints and reproduced the uninterrupted output
+at generations 503 and 504.
+
 ## MSUF_K at generation 5,000 on Ls_cc-20
 
 The mature-grid test uses the same work item and evolution settings as

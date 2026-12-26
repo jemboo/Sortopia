@@ -68,6 +68,80 @@ module ToroidalDistinctHashesTests =
             ParentSorterFraction = 1.0
             SelectionMeasure = sorterEvalMeasure.CeLength (ceLengthMeasure.create true false) }
 
+    let private delayed n = Array.append (Array.create n (ce.create 0 0)) sorted
+
+    [<Fact>]
+    let ``cutoff is the exact member percentile across unequal pools with ties failures and empty sites`` () =
+        let original = source [|sorted; delayed 1; delayed 1; delayed 4; unsorted|]
+        let pools = Array.copy original.Pools
+        pools[0] <- { pools[0] with Members = [|for i in 0..2 -> pools[i].Members[0]|] }
+        pools[1] <- { pools[1] with Members = [||] }
+        pools[2] <- { pools[2] with Members = [||] }
+        let population = { original with Pools = pools }
+        for fraction, expected in [0.01,4; 0.25,4; 0.251,5; 0.75,5; 0.751,8; 1.0,8] do
+            let adjusted = StandardSgd.adjustCeLength fraction population
+            Assert.All(adjusted.Pools, fun pool -> Assert.Equal(expected, int pool.RawCeLength))
+            Array.iter2 (fun (a: sorterPool) (b: sorterPool) -> Assert.Same(a.Members, b.Members)) pools adjusted.Pools
+        Assert.All(pools, fun pool -> Assert.Equal(10<ceIndex>, pool.RawCeLength))
+        let failures = source [|unsorted; unsorted|]
+        Assert.Same(failures, StandardSgd.adjustCeLength 0.99 failures)
+
+    [<Fact>]
+    let ``histogram includes zero-use sorters and sparse high indices without allocating through the largest index`` () =
+        let value = source [|sorted|]
+        let prototype = value.Pools[0].Members[0]
+        let members =
+            [|-1; 65535; Int32.MaxValue; 65536|]
+            |> Array.mapi (fun i index ->
+                let evaluation =
+                    sorterEvalV1.create (UMX.tag (guid (400+i))) SortableTestsSubsetId.Default 4<channelCount>
+                        (UMX.tag 0) (UMX.tag i) (UMX.tag index) (UMX.tag 0) (UMX.tag 0)
+                        (UMX.tag false) (UMX.tag 0) (UMX.tag 0) |> sorterEval.V1
+                { prototype with Id = UMX.tag (guid (500+i)); Evaluation = evaluation })
+        let population = { value with Pools = [|{ value.Pools[0] with Members = members }|] }
+        for fraction, expected in [0.25,0; 0.5,65535; 0.75,65536; 1.0,Int32.MaxValue] do
+            let adjusted = StandardSgd.adjustCeLength fraction population
+            Assert.Equal(expected, int adjusted.Pools[0].RawCeLength)
+
+    [<Theory>]
+    [<InlineData("independent")>]
+    [<InlineData("migration")>]
+    [<InlineData("scan")>]
+    [<InlineData("diffuse")>]
+    let ``all modes adjust before breeding and retain successful long residents across checkpoint resume`` mode =
+        // Idle CEs change the last-used index but not the sequence hash.
+        // Give the long resident a distinct successful sequence as well.
+        let long = Array.append (Array.create 4 (ce.create 0 0)) otherSorted
+        let source = source [|sorted; unsorted; long; unsorted|]
+        let population = if mode = "independent" then SorterPoolSet.withoutLattice source else source
+        let diffuse = { RngType = rngType.Smx; GridDiffusionSeed = UMX.tag 42 }
+        let stationary = { Interval = 0<generation>; Count = 1<sorterCount> }
+        let start, resume =
+            match mode with
+            | "migration" -> StandardSgd.runObservedMigratingPoolsWithSnapshots stationary, StandardSgd.resumeObservedMigratingWithSnapshots stationary
+            | "scan" -> StandardSgd.runObservedScanningPoolsWithSnapshots scan, StandardSgd.resumeObservedScanningWithSnapshots scan
+            | "diffuse" -> StandardSgd.runObservedDiffusingPoolsWithSnapshots diffuse, StandardSgd.resumeObservedDiffusingWithSnapshots diffuse
+            | _ -> StandardSgd.runObservedPoolsWithSnapshots, StandardSgd.resumeObservedWithSnapshots
+        let config =
+            { fallbackSettings population with
+                SortedFractionForSizeCutoff = 0.5; TrackGenealogy = true
+                AdjustCeLengthFrequency = 2<adjustCeLengthFrequency>; Generations = 4<generation> }
+        let frames = ResizeArray<sorterPoolSet>()
+        let boundaries = set [0<generation>; 2<generation>; 4<generation>]
+        let final = start boundaries frames.Add options config mutator population tests
+        Assert.All(frames[0].Pools, fun p -> Assert.Equal(10<ceIndex>, p.RawCeLength))
+        Assert.All(frames[1].Pools, fun p -> Assert.Equal(4<ceIndex>, p.RawCeLength))
+        let original = population.Pools[2].Members[0]
+        let resident = Assert.Single(frames[1].Pools[2].Members)
+        Assert.Equal(original.Id, resident.Id)
+        Assert.Equal(original.Evaluation, resident.Evaluation)
+        Assert.Equal(8<ceIndex>, SorterEval.getLastCeIndex resident.Evaluation)
+        Assert.Equal(1<mutationIndex>, resident.MutationIndex)
+        for frame in frames do
+            assertDistinct frame
+            let parallelOptions = ParallelOptions(MaxDegreeOfParallelism = 4)
+            Assert.Equal(final, resume boundaries ignore parallelOptions config mutator (restore frame) tests)
+
     [<Theory>]
     [<InlineData("scan")>]
     [<InlineData("diffuse")>]
@@ -282,7 +356,7 @@ module ToroidalDistinctHashesTests =
         assertDistinct value
         // Saved full evaluations differ, but every newly evaluated child is
         // truncated to the same first comparator by the receiving pool's cutoff.
-        let checkpoint = { value with Generation = 1<generation>; Pools = value.Pools |> Array.map (fun p -> { p with RawCeLength = 1<ceIndex> }) }
+        let checkpoint = { value with Generation = 1<generation>; Pools = value.Pools |> Array.map (fun p -> { p with RawCeLength = 0<ceIndex> }) }
         let result = resume scanning Set.empty (settings checkpoint 2<generation> true false) checkpoint
         assertDistinct result
         Assert.Single(result.Pools |> Array.collect _.Members) |> ignore

@@ -292,10 +292,10 @@ This works for any supported lattice dimension, including unequal axis lengths.
 All exports are selected before any destination changes. A member can travel
 only one edge in an exchange. Copies retain their model, identity, birth,
 mutation cursor, and history. Each destination merges copies with its local
-survivors, removes repeated member identities, refreshes evaluations for its
-own comparator limit, and applies the usual survivor selection and capacity.
+survivors, removes repeated member identities, refreshes incoming evaluations
+at the current CE limit, and applies the usual survivor selection and capacity.
 Exported members remain candidates in their source pool, but survival is not
-guaranteed at either endpoint. Pool-local comparator limits remain in place.
+guaranteed at either endpoint. Migration leaves the shared cutoff unchanged.
 
 When there are at least as many pools as configured workers, both the local
 evolution phase and the migration destination phase run across pools under one
@@ -375,9 +375,9 @@ For example, on a 4 by 3 grid, axis zero sends `(3, 2)` to `(0, 2)`; axis one
 sends `(3, 2)` to `(3, 0)`. A singleton axis sends children back to the same pool.
 There is no separate local evolution or periodic migration phase.
 
-At each destination, incoming children are evaluated using the destination's CE
+At each destination, incoming children are evaluated using the shared CE
 limit. `ParentSorterFraction` admits the destination's existing members as parent
-candidates, and the usual cutoff adjustment, score, duplicate policy, and
+candidates, and the usual score, duplicate policy, and
 capacity choose survivors. Existing members advance their mutation cursors for
 the children they produced, regardless of where those children competed. All
 destinations update synchronously; a new child cannot breed again in the same
@@ -470,6 +470,35 @@ Library entry points are `StandardSgd.runObservedDiffusingPoolsWithSnapshots` an
 `toroidalDiffuseSettings` containing `RngType: rngType` and
 `GridDiffusionSeed: int<gridDiffusionSeed>` before the usual arguments.
 
+## Population CE cutoff
+
+Every SGD mode uses one CE cutoff for the entire `SorterPoolSet`. Before
+breeding on transitions starting at generation zero and every
+`AdjustCeLengthFrequency` generations thereafter, SGD counts the last-used
+CE indices of successful residents evaluated on the full tests. Each member
+contributes once, including members about to breed for the last time.
+The histogram excludes unsuccessful members, named test subsets and children
+that have yet to be born.
+
+For `N` successes, the cutoff is the smallest index whose cumulative count
+reaches `ceil(N * SortedFractionForSizeCutoff)`. Ties share a bin. Negative
+indices for sorters with no used CEs count at zero. With no successes,
+the previous limits remain in effect. A reusable histogram counts common
+indices directly and stores only occupied bins for indices of 65,536 or more.
+Pool workers can then process each destination independently.
+
+The resulting snapshot records the same inclusive `RawCeLength` in every
+pool, including empty sites. Evaluation allows 10% extra suffix CEs, rounded
+down, with at least enough positions to include the boundary. On adjustment
+steps, children above the raw cutoff are excluded. A successful resident
+above the cutoff keeps its original evaluation and competes on score.
+Parent admission, lifespan, hash uniqueness and capacity still apply.
+
+Generation zero keeps the original seed evaluations. Resuming an older
+snapshot retains its saved limits until the next adjustment with successful
+members. Existing files and generation numbers stay unchanged. Evolving
+further can produce different survivors from the former per-pool algorithm.
+
 ## Member lifespan
 
 `standardSgdSettings.Lifespan` sets the `int<generation>` limit for every seed
@@ -479,7 +508,7 @@ appears in generation g + 1, consistent with **Born** in the snapshot viewer.
 
 Members can breed on their last turn. Before ranking the next generation's
 parent candidates, the pool drops residents whose age would reach the limit.
-This frees their slots before cutoff adjustment and duplicate filtering. A
+This frees their slots before survivor selection and duplicate filtering. A
 lifespan of 1 allows only children to carry the population forward. Migration
 preserves each copy's birth and lifespan. A branch starts its members at age
 zero with the new run's limit. Resuming a checkpoint preserves ages and
@@ -504,7 +533,7 @@ pool ID. This extends the local oldest-representative policy and makes the
 outcome independent of array ordering and evaluation parallelism. A second pass
 after migration also removes duplicate copies; the representative may remain at
 only one destination, including the original pool. Hashes reflect each member's
-saved evaluation at its pool's CE limit. Equality is hash equality, including
+saved evaluation, including that of a longer retained resident. Equality is hash equality, including
 the existing possibility of a fingerprint collision.
 
 After either survivor selection or migration, a pool that loses a global
@@ -532,7 +561,7 @@ round-robin lattice initializer has no `DistinctSorterHashes` parameter and
 continues assigning every source model once.
 
 Deduplication may reduce pool sizes to zero. Empty pools keep their IDs, lattice
-positions, and CE limits. They generate no children, but scan/diffusion neighbors or
+positions, and participate in shared CE adjustments. They generate no children, but scan/diffusion neighbors or
 migration can provide members later. Independent empty pools remain empty.
 The fallback keeps resident references only for the current selection pass.
 It does not retain discarded mutants or add data to checkpoints.

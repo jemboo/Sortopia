@@ -1,6 +1,7 @@
 namespace Sortopia.Models.Sorting.Simple.UfK
 
 open System
+open System.Numerics
 open FSharp.UMX
 open Sortopia.Permutations
 open Sortopia.Sorting
@@ -184,14 +185,62 @@ module private Packed20 =
                 Array.Copy(ces, 0, result, (seed * StepCount + step) * 10, 10)
         result)
 
-    let inline private offset (bytes: byte[]) i =
-        (int bytes[2*i] * StepCount + int bytes[2*i+1]) * 10
+    let inline private code (bytes: byte[]) i =
+        int bytes[2*i] * StepCount + int bytes[2*i+1]
+
+    let inline private offset bytes i = code bytes i * 10
+
+    // The 190 distinct non-self CEs fit in three words. Omit the diagonal
+    // of Ce.toIndex so the last possible pair (18,19) has index 189.
+    let private pairMask (ces: ReadOnlySpan<ce>) =
+        let mutable a, b, c = 0UL, 0UL, 0UL
+        for i = 0 to ces.Length - 1 do
+            let ce = ces[i]
+            if ce.LowChannel <> ce.HighChannel then
+                let index = Ce.toIndex ce - int ce.HighChannel
+                let bit = 1UL <<< (index % 64)
+                if index < 64 then a <- a ||| bit
+                elif index < 128 then b <- b ||| bit
+                else c <- c ||| bit
+        struct (a, b, c)
+
+    let private masks = lazy (
+        let table = expansions.Value
+        Array.init (SeedCount * StepCount) (fun i -> pairMask (ReadOnlySpan(table, i * 10, 10))))
+
+    let inline private shared (struct (a, b, c)) (struct (x, y, z)) =
+        BitOperations.PopCount(a &&& x : uint64) + BitOperations.PopCount(b &&& y : uint64)
+        + BitOperations.PopCount(c &&& z : uint64)
+
+    let pathActivators (bytes: byte[]) (prefix: stage option) (minimum: int<stagePathCount>) =
+        let table = masks.Value
+        let active = Array.zeroCreate<bool> (bytes.Length / 2)
+        // A complete candidate doubles the 20 + 2m paths of a preceding
+        // stage with m non-self CEs, except that each shared CE costs four
+        // paths. An empty mask and a bound of 80 accept the first unprefixed stage.
+        let mutable previous = struct (0UL, 0UL, 0UL)
+        let mutable bound = 80
+        match prefix with
+        | Some last ->
+            previous <- pairMask (ReadOnlySpan(last.Ces))
+            bound <- 40 + 4 * shared previous previous
+        | None -> ()
+        for i = 0 to active.Length - 1 do
+            let candidate = table[code bytes i]
+            if bound - 4 * shared previous candidate >= int minimum then
+                active[i] <- true
+                previous <- candidate
+                bound <- 80
+        active
 
     let fill (bytes: byte[]) (suffix: ce[]) =
         if suffix.Length > 0 then
             let table = expansions.Value
             for start in 0 .. 10 .. suffix.Length - 1 do
                 Array.Copy(table, offset bytes (start / 10), suffix, start, min 10 (suffix.Length - start))
+
+    let copyStage bytes i (suffix: ce[]) start count =
+        Array.Copy(expansions.Value, offset bytes i, suffix, start, count)
 
     let selectedStages (bytes: byte[]) keep =
         let table = expansions.Value
@@ -272,6 +321,35 @@ type msuf_k =
         | Expanded stages ->
             [| for i = 0 to stages.Length - 1 do
                    if keep i then yield Ce.fromPermSi stages[i].MakePerm_Si |]
+
+    member internal x.TryPathActivators(prefix, minimum) =
+        match x.stages with
+        | Packed bytes -> ValueSome (Packed20.pathActivators bytes prefix minimum)
+        | Expanded _ -> ValueNone
+
+    /// Size the result from the flags alone, then copy only the requested
+    /// active CEs in expansion order, including a possible partial last stage.
+    member internal x.SelectedSuffix(active: bool[], maxCeLength: int<ceLength> option) =
+        let limit = int (defaultArg maxCeLength x.CeLength)
+        if limit < 0 then invalidArg "maxCeLength" "Suffix CE limit must be nonnegative."
+        let perStage = int x.channelCount / 2
+        let mutable length = 0
+        let mutable stop = 0
+        while stop < active.Length && length < limit do
+            if active[stop] then length <- length + perStage
+            stop <- stop + 1
+        let suffix = Array.zeroCreate<ce> (min length limit)
+        let mutable start = 0
+        for i = 0 to stop - 1 do
+            if active[i] then
+                let count = min perStage (suffix.Length - start)
+                match x.stages with
+                | Packed bytes -> Packed20.copyStage bytes i suffix start count
+                | Expanded stages ->
+                    let ces = Ce.fromPermSi stages[i].MakePerm_Si
+                    Array.Copy(ces, 0, suffix, start, count)
+                start <- start + count
+        suffix
 
     member x.MakeSorter (limit: int<ceLength> option) =
         let length = min (int x.CeLength) (int (defaultArg limit x.CeLength))

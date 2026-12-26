@@ -104,7 +104,7 @@ module ToroidalDiffuseTests =
         Assert.Equal(before, source)
 
     [<Fact>]
-    let ``residents compete locally and incoming mutants use receiving CE limits`` () =
+    let ``residents compete locally and incoming mutants use the shared CE cutoff`` () =
         let original = fixture [|3; 4|]
         let source = { original with Pools = original.Pools |> Array.mapi (fun index pool -> { pool with RawCeLength = UMX.tag (index % 6) }) }
         let configuration = { settings source 1<generation> false with SortersPerPool = 2<sorterCount>; ParentSorterFraction = 1.0 }
@@ -115,12 +115,13 @@ module ToroidalDiffuseTests =
             point[axis] <- point[axis] - step
             let incoming = (SorterPoolSet.tryGetPoolAt (latticePoint.create point) source).Value.Members[0]
             let updated = value.Pools |> Array.find (fun updated -> updated.Id = pool.Id)
+            Assert.Equal(4<ceIndex>, updated.RawCeLength)
             Assert.Equal(2, updated.Members.Length)
             let resident = updated.Members |> Array.find (fun m -> m.Id = pool.Members[0].Id)
             Assert.Equal(8<mutationIndex>, resident.MutationIndex)
             Assert.Contains(updated.Members, fun m -> m.ParentId = Some incoming.Id)
             for memberValue in updated.Members do
-                Assert.Equal((StandardSgd.evaluateModels options tests pool.RawCeLength [|memberValue.Model|])[0], memberValue.Evaluation)
+                Assert.Equal((StandardSgd.evaluateModels options tests updated.RawCeLength [|memberValue.Model|])[0], memberValue.Evaluation)
 
     [<Theory>]
     [<InlineData(false)>]

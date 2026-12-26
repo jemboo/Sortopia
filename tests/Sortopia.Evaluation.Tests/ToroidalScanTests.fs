@@ -79,7 +79,7 @@ module ToroidalScanTests =
         Assert.Equal(before, source)
 
     [<Fact>]
-    let ``residents compete locally advance their own cursors and use destination evaluations`` () =
+    let ``residents compete locally advance their own cursors and use the shared cutoff`` () =
         let source = fixture [|3|]
         let pools = Array.copy source.Pools
         pools[1] <- { pools[1] with RawCeLength = 0<ceIndex> }
@@ -90,13 +90,14 @@ module ToroidalScanTests =
             let local = source.Pools[index].Members[0]
             let incoming = source.Pools[(index + 2) % 3].Members[0]
             let pool = value.Pools[index]
+            Assert.Equal(4<ceIndex>, pool.RawCeLength)
             Assert.Equal(2, pool.Members.Length)
             let resident = pool.Members |> Array.find (fun m -> m.Id = local.Id)
             let child = pool.Members |> Array.find (fun m -> m.ParentId.IsSome)
             Assert.Equal(8<mutationIndex>, resident.MutationIndex)
             Assert.Equal(Some incoming.Id, child.ParentId)
             for memberValue in pool.Members do
-                Assert.Equal((StandardSgd.evaluateModels options tests source.Pools[index].RawCeLength [|memberValue.Model|])[0], memberValue.Evaluation)
+                Assert.Equal((StandardSgd.evaluateModels options tests pool.RawCeLength [|memberValue.Model|])[0], memberValue.Evaluation)
 
     [<Theory>]
     [<InlineData(false)>]
