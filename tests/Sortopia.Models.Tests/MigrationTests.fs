@@ -27,7 +27,7 @@ let private modelId = UMX.tag<sorterModelId> (Guid.Parse "904bc889-6df3-4d9c-b3d
 let model_arrays_are_owned_and_cannot_invalidate_activator_lengths () =
     let codes = [|1; 3|]
     let model = msce.create modelId 4<channelCount> [||] codes
-    let activated = simpleSorterModelS.create (simpleSorterModel.Msce model) [|true; true|]
+    let activated = sorterModel.independent (sorterEncodingModel.Msce model) [|true; true|]
     codes.[0] <- -1
     model.CeCodes.[1] <- -1
     Assert.Equal<int>([|1; 3|], model.CeCodes)
@@ -90,27 +90,27 @@ let mutator_ids_include_variant_and_canonical_rates () =
 [<InlineData(false)>]
 [<InlineData(true)>]
 let mutated_models_keep_owned_arrays_and_earlier_generations_immutable uf4 =
-    let kind = if uf4 then simpleSorterModelType.Msuf4 else simpleSorterModelType.Msrs
+    let kind = if uf4 then sorterEncoding.Msuf4 else sorterEncoding.Msrs
     let prefix = [|ce.create 0 1|]
-    let parent = SimpleSorterModelGen.makeUniform rngFactory.LcgFactory 16<channelCount> prefix 30<stageLength> kind (UMX.tag true)
-                 |> SimpleSorterModelGen.makeSorterModelFromId modelId
+    let parent = SorterEncodingGen.makeUniform rngFactory.LcgFactory 16<channelCount> prefix 30<stageLength> kind (UMX.tag true)
+                 |> SorterEncodingGen.makeSorterModelFromId modelId
     let mutate (rate: float) =
-        if uf4 then SimpleSorterModelMutator.getMsuf4ModelMutator 16<channelCount> rngFactory.LcgFactory (UMX.tag true)
+        if uf4 then SorterEncodingMutator.getMsuf4ModelMutator 16<channelCount> rngFactory.LcgFactory (UMX.tag true)
                         (UMX.tag rate) (UMX.tag rate) (UMX.tag 0.3) (UMX.tag 0.3) (UMX.tag 0.4) mutatorVariant.V1
-        else SimpleSorterModelMutator.getMsrsModelMutator rngFactory.LcgFactory (UMX.tag true)
+        else SorterEncodingMutator.getMsrsModelMutator rngFactory.LcgFactory (UMX.tag true)
                  (UMX.tag rate) (UMX.tag 0.3) (UMX.tag 0.3) (UMX.tag 0.4) mutatorVariant.V1
-    let child = SimpleSorterModelMutator.makeMutantSorterModelFromIndexAndMod (mutate 0.0) parent (UMX.tag 0) (UMX.tag 0)
-    let serialize model = sorterModel.Simple model |> SorterModelDto.fromDomain |> MessagePackSetup.serialize
+    let child = SorterEncodingMutator.makeMutantSorterModelFromIndexAndMod (mutate 0.0) parent (UMX.tag 0) (UMX.tag 0)
+    let serialize model = sorterModel.allActive model |> SorterModelDto.fromDomain |> MessagePackSetup.serialize
     let beforeParent, beforeChild = serialize parent, serialize child
-    SimpleSorterModelMutator.makeMutantSorterModelFromIndexAndMod (mutate 1.0) child (UMX.tag 1) (UMX.tag 0) |> ignore
+    SorterEncodingMutator.makeMutantSorterModelFromIndexAndMod (mutate 1.0) child (UMX.tag 1) (UMX.tag 0) |> ignore
     match child with
-    | simpleSorterModel.Msuf4 value ->
+    | sorterEncodingModel.Msuf4 value ->
         value.Prefix[0] <- ce.create 2 3
         let stage = value.TwoOrbitUnfolder4s[0]
         stage.TwoOrbitUnfolderSteps[0].TwoOrbitPairTypes[0] <- twoOrbitPairType.SelfRefl
         stage.TwoOrbitUnfolderSteps[0] <- twoOrbitUfStep.create (Array.create 2 twoOrbitPairType.Ortho) 4
         value.TwoOrbitUnfolder4s[0] <- twoOrbitUf4.create twoOrbitPairType.Para [||]
-    | simpleSorterModel.Msrs value ->
+    | sorterEncodingModel.Msrs value ->
         value.Prefix[0] <- ce.create 2 3
         value.Perm_Rss[0].Array[0] <- -1
         value.Perm_Rss[0] <- permRs.create [|1; 0; 3; 2|]
@@ -168,7 +168,7 @@ let models_reject_invalid_shapes_and_sets_reject_duplicate_ids () =
     Assert.Throws<ArgumentNullException>(fun () -> msce.create modelId 4<channelCount> [||] null |> ignore) |> ignore
     Assert.Throws<ArgumentException>(fun () -> mssi.create modelId 8<channelCount> [||] [|permSi.create [|1; 0; 3; 2|]|] |> ignore) |> ignore
     Assert.Throws<ArgumentException>(fun () -> msceRandGen.create rngFactory.LcgFactory 1<channelCount> [||] (UMX.tag true) 1<ceLength> |> ignore) |> ignore
-    let model = msce.create modelId 4<channelCount> [||] [|1|] |> simpleSorterModel.Msce |> sorterModel.Simple
+    let model = msce.create modelId 4<channelCount> [||] [|1|] |> sorterEncodingModel.Msce |> sorterModel.allActive
     Assert.Throws<ArgumentException>(fun () -> sorterModelSet.create (UMX.tag Guid.Empty) [|model; model|] 1<ceLength> |> ignore) |> ignore
     Assert.Throws<ArgumentException>(fun () -> sorterModelSet.create (UMX.tag Guid.Empty) [|model|] -1<ceLength> |> ignore) |> ignore
-    Assert.Equal(sorterModelType.Unknown, SorterModelType.fromString (SorterModelType.toString sorterModelType.Unknown))
+    Assert.Throws<ArgumentException>(fun () -> SorterModelKind.fromString "Unknown" |> ignore) |> ignore

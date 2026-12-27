@@ -4,22 +4,36 @@ open Sortopia.Models.Sorting
 open Sortopia.Models.Sorting.Serialization.Simple
 
 type sorterModelGenDto =
-    | Simple of simpleSorterModelGenDto
+    | Simple of sorterEncodingGenDto
     | SimpleR of simpleSorterModelRGenDto
     | SimpleS of simpleSorterModelSGenDto
     | Unknown
+    | Ranked of sorterModelGenDto
 
 module SorterModelGenDto =
-    let fromDomain (generator: sorterModelGen) =
-        match generator with
-        | sorterModelGen.Simple g -> Simple (SimpleSorterModelGenDto.fromDomain g)
-        | sorterModelGen.SimpleR g -> SimpleR (SimpleSorterModelRGenDto.fromDomain g)
-        | sorterModelGen.SimpleS g -> SimpleS (SimpleSorterModelSGenDto.fromDomain g)
-        | sorterModelGen.Unknown -> Unknown
+    // Preserve the published MessagePack union tags. No domain model can have an unknown kind.
+    let private encode (generator: sorterModelGen) : sorterModelGenDto =
+        match generator.Kind.Activation with
+        | activationKind.AllActive -> Simple (SorterEncodingGenDto.fromDomain generator.Encoding)
+        | activationKind.BoundedInteger -> SimpleR (SimpleSorterModelRGenDto.fromDomain generator)
+        | activationKind.IndependentBoolean
+        | activationKind.PathThreshold -> SimpleS (SimpleSorterModelSGenDto.fromDomain generator)
 
-    let toDomain (dto: sorterModelGenDto) =
+    let fromDomain (generator: sorterModelGen) =
+        let inner = encode generator
+        if generator.Kind.IsRanked then Ranked inner else inner
+
+    let private decode (dto: sorterModelGenDto) : sorterModelGen =
         match dto with
-        | Simple g -> SimpleSorterModelGenDto.toDomain g |> sorterModelGen.Simple
-        | SimpleR g -> SimpleSorterModelRGenDto.toDomain g |> sorterModelGen.SimpleR
-        | SimpleS g -> SimpleSorterModelSGenDto.toDomain g |> sorterModelGen.SimpleS
-        | Unknown -> sorterModelGen.Unknown
+        | Simple encoded -> SorterEncodingGenDto.toDomain encoded |> sorterModelGen.allActive
+        | SimpleR bounded -> SimpleSorterModelRGenDto.toDomain bounded
+        | SimpleS selected -> SimpleSorterModelSGenDto.toDomain selected
+        | Unknown -> invalidArg "dto" "Unknown sorter generator."
+        | Ranked _ -> invalidArg "dto" "Nested rankers are invalid."
+
+    let toDomain dto =
+        match dto with
+        | Ranked inner ->
+            let generator = decode inner
+            sorterModelGen.createRanked generator.Encoding generator.Activation
+        | _ -> decode dto

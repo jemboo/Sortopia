@@ -24,7 +24,7 @@ module ToroidalPoolSetTests =
         let network = [|ce.create 0 1; ce.create 2 3; ce.create 0 2; ce.create 1 3; ce.create 1 2|] |> Array.map Ce.toIndex
         let values = Array.init count (fun index ->
             msce.create (UMX.tag (guid (string index))) 4<channelCount> [||] network
-            |> simpleSorterModel.Msce |> sorterModel.Simple)
+            |> sorterEncodingModel.Msce |> sorterModel.allActive)
         sorterModelSet.create (UMX.tag (guid "toroidal-models")) values 5<ceLength>
 
     let private tests (width: int) =

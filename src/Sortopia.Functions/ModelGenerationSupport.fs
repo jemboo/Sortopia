@@ -22,16 +22,16 @@ module internal ModelGenerationSupport =
 
     let private rules modelType source =
         let checkWidth name width =
-            if not (SimpleSorterModelType.supportsChannelCount width modelType) then
-                invalidArg name $"The {SimpleSorterModelType.toString modelType} function is incompatible with {name} ({width} channels): it requires {SimpleSorterModelType.channelCountRequirement modelType}."
+            if not (SorterEncoding.supportsChannelCount width modelType) then
+                invalidArg name $"The {SorterEncoding.toString modelType} function is incompatible with {name} ({width} channels): it requires {SorterEncoding.channelCountRequirement modelType}."
             true
         let widthRule =
             match source with
             | modelPrefixMode.NoPrefix ->
-                ParameterRules.create ParamKeys.channelCountKey [] (SimpleSorterModelType.channelCountRequirement modelType) (checkWidth "ChannelCount")
+                ParameterRules.create ParamKeys.channelCountKey [] (SorterEncoding.channelCountRequirement modelType) (checkWidth "ChannelCount")
             | modelPrefixMode.CatalogPrefix ->
                 ParameterRules.create ParamKeys.prefixLibIdKey []
-                    $"Choose an available prefix with {SimpleSorterModelType.channelCountRequirement modelType}."
+                    $"Choose an available prefix with {SorterEncoding.channelCountRequirement modelType}."
                     (fun prefix ->
                         if PrefixLib.tryGet prefix |> Option.isNone then
                             invalidArg "PrefixLibId" $"PrefixLibId '{PrefixLibId.toString prefix}' is not available in the prefix catalog."
@@ -76,7 +76,7 @@ module internal ModelGenerationSupport =
         let needsWidth = context.Missing |> List.exists (fun key -> string key.Name = "ChannelCount" || string key.Name = "PrefixLibId")
         let width =
             match supplied with
-            | Some width when not needsWidth || SimpleSorterModelType.supportsChannelCount width modelType -> width
+            | Some width when not needsWidth || SorterEncoding.supportsChannelCount width modelType -> width
             | _ -> fallback
         ParameterDefaults.commonAtWidth width context @ algorithmDefaults width |> ParameterDefaults.select context
 

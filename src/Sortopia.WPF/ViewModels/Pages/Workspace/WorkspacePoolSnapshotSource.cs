@@ -241,7 +241,7 @@ public sealed partial class WorkspaceConfigurationViewModel
         if (!CanEditDefaults || !ShowPoolSnapshotSource) throw new InvalidOperationException("This project's source settings are locked.");
         // Resolve and validate before changing either inputs or defaults. Keep deliberately configured sweeps.
         var defaults = copyEvolutionParameters
-            ? WorkspaceSnapshotDefaults.FromInvocation(source.Invocation, ResultsFunctionName)
+            ? WorkspaceSnapshotDefaults.FromInvocation(source.Invocation, ResultsFunctionName, source.Model?.Value)
                 .Where(value => !EffectiveOutputKeys.Contains(value.keyName, StringComparer.Ordinal)).ToArray()
             : [];
         Quietly(() =>
@@ -254,6 +254,7 @@ public sealed partial class WorkspaceConfigurationViewModel
                 var value = SetupSourceConfigDto.fromDomain(SnapshotBranch.source(reference));
                 SetupSourceOverride(value.dataType).Load(value.sourceProjectId, value.sourceData);
             }
+            RememberPoolModel(source.Snapshot.ProjectId, source.Snapshot.Id, source.Model?.Value);
             var generationSweep = EffectiveSetupKeys.Contains("SourceGeneration", StringComparer.Ordinal);
             setupQueries = generationSweep
                 ? [new() { dataType = SortopiaDataTypeDto.fromDomain(source.Snapshot.DataType), queryParameterKeys = ["SourceGeneration"] }]

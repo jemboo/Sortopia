@@ -151,13 +151,9 @@ module RunParameterExecution =
                                     let output = host.Outputs.Output (sortopiaDataType.SorterModelSet "")
                                     match host.Database.Load(host.Database.Find output) with
                                     | sortopiaStorageData.SorterModelSet models ->
-                                        models.SorterModels |> Array.map (function
-                                            | Sortopia.Models.Sorting.sorterModel.Simple model -> Some model
-                                            | Sortopia.Models.Sorting.sorterModel.SimpleR model -> Some model.Model
-                                            | Sortopia.Models.Sorting.sorterModel.SimpleS model -> Some model.Model
-                                            | _ -> None)
-                                        |> Array.map (Option.map (SimpleSorterModel.getStageLength >> int))
-                                        |> Array.distinct |> function [| Some stages |] -> Some stages | _ -> None
+                                        models.SorterModels
+                                        |> Array.map (fun model -> int (SorterEncodingModel.getStageLength model.Encoding))
+                                        |> Array.distinct |> function [| stages |] -> Some stages | _ -> None
                                     | _ -> invalidOp "Expected copied sorter models."
                                 else FunctionDefinition.tryPreviewValue "SuffixStages" definition parameters[i] |> Option.bind ParameterValue.tryGet<int>
                             host.Outputs.Stored, suffixStages

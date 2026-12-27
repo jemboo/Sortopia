@@ -288,8 +288,8 @@ Open a saved evolution snapshot in the File Inspector or select a generation in
 the evolution viewer and choose **Branch from this snapshot**. The action is
 available only for generations with a saved permanent population, not summary-only
 generations. It creates a new editable branch module, project and run in Workspace.
-Standard SGD uses `sorter-sgd.from-pools.*`; toroidal SGD uses
-`sorter-sgd.toroidal.*` and retains its Standard, Scan or Diffuse mode.
+Standard SGD uses `sorter-sgd.from-pools.*`. Toroidal SGD uses
+[`sorter-sgd.toroidal`](evaluation.md#unified-toroidal-evolution) and retains its Standard, Scan or Diffuse mode.
 
 The extended `sorter-pool.source` setup records a selected snapshot and its exact
 `SortableTests` dependency by project, phase, query and data IDs. The snapshot fixes
@@ -505,7 +505,7 @@ In the Workspace function selector, choose the algorithm and one of four endings
 
 For example, choose `sorter-model-set.prefix.msuf_k.simple-s-max-paths` for prefixed MSUF_K models with [path-based activation](models.md#selecting-suffix-stages-by-path-count). With 20 channels, set `MinPathCount` to `76` to accept pairs with at least 76 of the 80 possible paths. The suggested default uses the maximum for the channel count or prefix available when you add the field. The threshold is an absolute count. If you later change the width, check the new maximum in the input guidance. A threshold of zero activates every stage.
 
-To evolve those models, initialize the lattice with `sorter-pool-set.toroidal` and use `sorter-sgd.toroidal.msuf_k.simple-s-max-paths` with the same SortableTests. Standard, Scan, and Diffuse share the MSUF_K mutation settings. Set the evolution `MinPathCount` as a results default or include it in the results query keys and supply a run span.
+To evolve those models, initialize the lattice with `sorter-pool-set.toroidal` and use `sorter-sgd.toroidal` with the same SortableTests. Standard, Scan, and Diffuse share the MSUF_K mutation settings. Set the evolution `MinPathCount` as a results default or include it in the results query keys and supply a run span.
 
 The evolution threshold applies **only to new mutants**. For example, with a source threshold of 80 and an evolution threshold of 76, generation zero retains the original activation and scores. Each mutant selects its stages using 76 after mutation. Surviving parents retain their own thresholds, even when they migrate or resume from a checkpoint. Each sweep value has separate results. Version 1 runs without the evolution parameter continue to inherit the threshold from each parent.
 
@@ -691,7 +691,7 @@ Workspace, module, project and run definitions display their stored fields, incl
 
 Stored setup/results data displays an envelope summary: data type/label, project/data/query IDs, database/function/version, typed query parameter values, dependency references, compression, payload sizes and recorded checksum. The inspector reads at most 1 MiB of the uncompressed envelope header and checks envelope length and identity hashes. Except for pool summaries, it does not decompress the data payload or validate its checksum; **Check outputs** remains the integrity check for execution data. Writer lock and temporary files have explanatory summaries, and other files show filesystem metadata.
 
-Toroidal SGD history opens the custom **SorterPoolSet Grid viewer** for `sorter-sgd.toroidal.*` and its legacy Standard, Scan, and Diffuse names. The top row lists only setup and run attributes selected under **Columns** on **Results execution**. The same choices apply when opening a summary file directly. The line below identifies the project and grid dimensions. **File name**, **Generations**, and **Executor** control which file details appear alongside them. Its full path is available in the header tooltip. The heat map occupies the left pane and the histogram the right, with a resizable divider. This page has no file browser, producing-run section, or lower metadata/details sections, and does not perform producing-run lookups. **Refresh** reloads the selected summaries; **Back** returns to the caller, or to file browsing when the file was selected there.
+Toroidal SGD history opens the custom **SorterPoolSet Grid viewer** for `sorter-sgd.toroidal` and its legacy encoding-specific and mode-specific names. The top row lists only setup and run attributes selected under **Columns** on **Results execution**. The same choices apply when opening a summary file directly. The line below identifies the project and grid dimensions. **File name**, **Generations**, and **Executor** control which file details appear alongside them. Its full path is available in the header tooltip. The heat map occupies the left pane and the histogram the right, with a resizable divider. This page has no file browser, producing-run section, or lower metadata/details sections, and does not perform producing-run lookups. **Refresh** reloads the selected summaries; **Back** returns to the caller, or to file browsing when the file was selected there.
 
 Click anywhere in a pane to select it, including an empty network pane. Press **F6** to cycle through the heat map, histogram, selected pool networks, and selected bin networks. **Shift+F6** moves in reverse. The active pane has a bright blue border that stays lit as you **Tab** through its controls.
 

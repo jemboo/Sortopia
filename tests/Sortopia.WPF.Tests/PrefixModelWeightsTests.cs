@@ -66,8 +66,8 @@ public sealed class PrefixModelWeightsTests
         var set = Assert.IsType<sortopiaStorageData.SorterModelSet>(Assert.Single(CatalogTestHost.Invoke(false, Function(model), values))).Item;
         foreach (var value in set.SorterModels)
         {
-            var simple = Assert.IsType<sorterModel.Simple>(value).Item;
-            if (simple is simpleSorterModel.Msuf6 uf6)
+            var simple = SorterModel.requireAllActive(value);
+            if (simple is sorterEncodingModel.Msuf6 uf6)
                 Assert.All(uf6.Item.TwoOrbitUnfolder6s, stage => {
                     Assert.True(stage.Seed6TwoOrbitType.IsPara4);
                     Assert.All(stage.TwoOrbitUnfolderSteps[0].TwoOrbitPairTypes, pair => Assert.True(pair.IsPara));
@@ -163,8 +163,8 @@ public sealed class PrefixModelWeightsTests
                 var saved = db.Load(output.Reference, TestContext.Current.CancellationToken); Assert.True(saved.IsOk);
                 var models = Assert.IsType<sortopiaStorageData.SorterModelSet>(saved.ResultValue.Value).Item;
                 foreach (var item in models.SorterModels) {
-                    var simple = Assert.IsType<sorterModel.Simple>(item).Item;
-                    if (simple is simpleSorterModel.Msuf4 uf4)
+                    var simple = SorterModel.requireAllActive(item);
+                    if (simple is sorterEncodingModel.Msuf4 uf4)
                     {
                         var rate = call.Parameters.TryFind(ParamKeys.orthoGenRateKey).Value;
                         var pairs = uf4.Item.TwoOrbitUnfolder4s.SelectMany(stage => stage.TwoOrbitUnfolderSteps[0].TwoOrbitPairTypes.Prepend(stage.SeedTwoOrbitPairType));
@@ -173,7 +173,7 @@ public sealed class PrefixModelWeightsTests
                     else
                     {
                         var weights = call.Parameters.TryFind(ParamKeys.unfoldingWeightsKey).Value;
-                        var pairs = ((simpleSorterModel.Msuf6)simple).Item.TwoOrbitUnfolder6s.SelectMany(stage => stage.TwoOrbitUnfolderSteps[0].TwoOrbitPairTypes);
+                        var pairs = ((sorterEncodingModel.Msuf6)simple).Item.TwoOrbitUnfolder6s.SelectMany(stage => stage.TwoOrbitUnfolderSteps[0].TwoOrbitPairTypes);
                         Assert.All(pairs, pair => Assert.Equal(weights.Levels[0].Ortho == 1, pair.IsOrtho));
                     }
                 }

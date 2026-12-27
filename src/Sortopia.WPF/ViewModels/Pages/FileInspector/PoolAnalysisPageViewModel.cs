@@ -135,8 +135,11 @@ public sealed class PoolAnalysisPageViewModel : ViewModelBase, IDisposable
             request.Token.ThrowIfCancellationRequested();
             var parents = loaded.Parents;
             var model = parents.Pool.Members[0].Model;
-            var family = PoolMutationRateGroup.Family(model);
-            string name = model.IsSimpleS ? "MSUF_K SimpleS MaxPaths" : family.IsMsufK ? "MSUF_K" : family.IsMsuf4 ? "MSUF4" : "MSRS";
+            var family = model.Kind.Encoding;
+            var name = family.IsMsufK ? "MSUF_K" : family.ToString().ToUpperInvariant();
+            if (model.Kind.IsRanked) name += " Ranked";
+            if (model.Kind.Activation.IsPathThreshold) name += model.Kind.IsRanked ? " MaxPaths" : " SimpleS MaxPaths";
+            else if (!model.Kind.Activation.IsAllActive) name += " " + model.Kind.Activation;
             var settings = loaded.Settings;
             Rates = PoolMutationRateGroup.Create(model, settings, SettingsChanged);
             MutationSummary = $"{name}  ·  {SorterModel.getChannelCount(model)} channels  ·  {settings.TryFind(ParamKeys.mutatorVariantKey).Value}  ·  {settings.TryFind(ParamKeys.rngTypeKey).Value}" +

@@ -3,9 +3,9 @@
 `SimpleSorterStageLengths` in `src/Sortopia.Models.Sorting/Simple/SimpleSorterStageLengths.fs` provides:
 
 ```fsharp
-stageLength50 (cc: int<channelCount>) (prefixStageLength: int<stageLength>) (smt: simpleSorterModelType) : int<stageLength>
-stageLength90 (cc: int<channelCount>) (prefixStageLength: int<stageLength>) (smt: simpleSorterModelType) : int<stageLength>
-stageLength99 (cc: int<channelCount>) (prefixStageLength: int<stageLength>) (smt: simpleSorterModelType) : int<stageLength>
+stageLength50 (cc: int<channelCount>) (prefixStageLength: int<stageLength>) (smt: sorterEncoding) : int<stageLength>
+stageLength90 (cc: int<channelCount>) (prefixStageLength: int<stageLength>) (smt: sorterEncoding) : int<stageLength>
+stageLength99 (cc: int<channelCount>) (prefixStageLength: int<stageLength>) (smt: sorterEncoding) : int<stageLength>
 ```
 
 The percentage targets the fraction of generated networks that sort **every input**. It is not the fraction of inputs sorted by one network. The return value is the **additional random suffix budget**, excluding the supplied prefix. These are provisional starting sizes, not calibrated guarantees. They assume uniform Simple generation, enabled entries, and exclusion of self-comparisons for Msce. Different weights, RNGs, activation settings, or prefix contents can change the success rate.
@@ -17,9 +17,9 @@ open Sortopia.Models.Sorting
 open Sortopia.Models.Sorting.Simple
 open Sortopia.Sorting
 
-let suffix = SimpleSorterStageLengths.stageLength90 24<channelCount> 3<stageLength> simpleSorterModelType.Msuf6
+let suffix = SimpleSorterStageLengths.stageLength90 24<channelCount> 3<stageLength> sorterEncoding.Msuf6
 // 329 suffix stages: reference 332 minus a provisional three-stage prefix credit.
-let info = SimpleSorterStageLengths.recommend 90 24<channelCount> 3<stageLength> simpleSorterModelType.Msuf6
+let info = SimpleSorterStageLengths.recommend 90 24<channelCount> 3<stageLength> sorterEncoding.Msuf6
 // info.Stages, info.IsEstimate, info.IsSupported, info.Source
 ```
 

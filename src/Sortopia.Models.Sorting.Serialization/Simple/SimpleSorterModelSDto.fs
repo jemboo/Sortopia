@@ -1,23 +1,28 @@
 namespace Sortopia.Models.Sorting.Serialization.Simple
 
-open Sortopia.Models.Sorting.Simple
+open Sortopia.Models.Sorting
 open Sortopia.Sorting
 
 type simpleSorterModelSDto = {
-    Model: simpleSorterModelDto
+    Model: sorterEncodingModelDto
     Activators: bool[]
     MinPathCount: int option
 }
 
 module SimpleSorterModelSDto =
-    let fromDomain (model: simpleSorterModelS) : simpleSorterModelSDto =
-        { Model = SimpleSorterModelDto.fromDomain model.Model
-          // Store only the source of truth for each kind of activation.
-          Activators = if model.MinPathCount.IsSome then [||] else model.Activators
-          MinPathCount = model.MinPathCount |> Option.map int }
+    let fromDomain (model: sorterModel) : simpleSorterModelSDto =
+        let encoding = SorterEncodingModelDto.fromDomain model.Encoding
+        match model.Activation with
+        | sorterActivation.IndependentBoolean flags ->
+            { Model = encoding; Activators = flags; MinPathCount = None }
+        | sorterActivation.PathThreshold minimum ->
+            { Model = encoding; Activators = [||]; MinPathCount = Some (int minimum) }
+        | _ -> invalidArg "model" "Expected Boolean or path activation."
 
-    let toDomain (dto: simpleSorterModelSDto) : simpleSorterModelS =
-        let model = SimpleSorterModelDto.toDomain dto.Model
+    let internal activation (dto: simpleSorterModelSDto) =
         match dto.MinPathCount with
-        | Some minimum -> simpleSorterModelS.createWithMinPathCount model (minimum * 1<stagePathCount>)
-        | None -> simpleSorterModelS.create model dto.Activators
+        | Some minimum -> sorterActivation.PathThreshold (minimum * 1<stagePathCount>)
+        | None -> sorterActivation.IndependentBoolean dto.Activators
+
+    let toDomain (dto: simpleSorterModelSDto) : sorterModel =
+        sorterModel.create (SorterEncodingModelDto.toDomain dto.Model) (activation dto)

@@ -45,9 +45,19 @@ module internal FilePoolSetup =
                 | None -> Some (FunctionParameters.required ParamKeys.sourceGenerationKey parameters)
             else None
         // The full source is validated before either input is published.
-        let pools = store.CopyPoolSource(poolKey, sourceStore.GetPath poolReference, poolReference,
+        let validateKind (metadata: poolFileValidation) =
+            if run.ResultsFunctionName = ResultsFunctionNames.toroidalSgd then
+                let info = metadata.Model |> Option.defaultWith (fun () ->
+                    invalidArg "source" "Toroidal evolution needs a nonempty SorterPoolSet with one encoding and activation kind.")
+                if metadata.Lattice.IsNone then invalidArg "source" "Toroidal evolution requires a lattice mapping."
+                let definition = SgdFunctions.toroidalForKind info.Kind
+                let keys = FunctionConfiguration.resultsSpanKeys run.ProjectConfiguration.Results
+                FunctionValidation.validateInputs definition keys run.ResultsParameterDefaults run.ResultsParameterSpans
+                for minimum in FunctionParameters.inputValues ParamKeys.minPathCountKey run.ResultsParameterDefaults run.ResultsParameterSpans do
+                    Sortopia.Models.Sorting.sorterModel.validateMinPathCount (UMX.tag info.Channels) (UMX.tag minimum)
+        let pools = store.CopyPoolSourceChecked(poolKey, sourceStore.GetPath poolReference, poolReference,
                         UMX.untag (SortableTests.getId tests), int (SortableTests.getChannelCount tests),
-                        generation, token)
+                        generation, token, validateKind)
         let savedTests, reused =
             match (store :> ISortopiaDb).GetOrCreate(testsKey, (fun () -> Ok testsData.Value), token) with
             | Ok value -> value

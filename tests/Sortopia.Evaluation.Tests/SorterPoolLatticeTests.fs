@@ -45,7 +45,7 @@ module SorterPoolLatticeTests =
     let private sourceWithPoolCount count : sorterPoolSet =
         let pools: sorterPool array = Array.init count (fun index ->
             let id = GuidUtils.guidFromObjs [box "lattice"; box index]
-            let model = msce.create (UMX.tag id) 4<channelCount> [||] [|1|] |> simpleSorterModel.Msce |> sorterModel.Simple
+            let model = msce.create (UMX.tag id) 4<channelCount> [||] [|1|] |> sorterEncodingModel.Msce |> sorterModel.allActive
             let evaluation = sorterEvalV1.create (UMX.tag id) (UMX.tag "all") 4<channelCount> 0<sortableCount> (UMX.tag 0)
                                 (UMX.tag 0) 1<stageLength> (UMX.tag 1) (UMX.tag false) 0<stageCrossings> (UMX.tag 0) |> sorterEval.V1
             { Id = UMX.tag id; RawCeLength = 1<ceIndex>; Genealogy = None

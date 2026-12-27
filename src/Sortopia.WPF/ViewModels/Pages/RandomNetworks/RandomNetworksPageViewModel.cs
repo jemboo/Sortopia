@@ -40,7 +40,7 @@ public sealed class RandomNetworksPageViewModel : NetworkPlaybackViewModel
 
     private static void ApplyRecommendedSize(NetworkGeneratorSettings generator)
     {
-        var recommended = SimpleSorterStageCounts.fullSortDefault(SimpleSorterModelType.fromString(generator.Method), generator.ChannelCount);
+        var recommended = SimpleSorterStageCounts.fullSortDefault(SorterEncoding.fromString(generator.Method), generator.ChannelCount);
         var size = generator.Method == "msce" ? Sortopia.Sorting.StageLength.toCeLength(generator.ChannelCount, recommended.Stages) : recommended.Stages;
         generator.CountText = size.ToString(CultureInfo.InvariantCulture);
     }
@@ -117,7 +117,7 @@ public sealed class RandomNetworksPageViewModel : NetworkPlaybackViewModel
     {
         get
         {
-            var recommendation = SimpleSorterStageCounts.fullSortDefault(SimpleSorterModelType.fromString(Method), ChannelCount);
+            var recommendation = SimpleSorterStageCounts.fullSortDefault(SorterEncoding.fromString(Method), ChannelCount);
             var count = Method == "msce" ? Sortopia.Sorting.StageLength.toCeLength(ChannelCount, recommendation.Stages)
                 : recommendation.Stages * (ChannelCount / 2);
             var source = recommendation.IsEstimate ? "Estimated" : "Reference";

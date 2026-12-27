@@ -192,7 +192,7 @@ public sealed class RandomNetworkTests
         tables[1].Cells[3].SliderValue = 1; // Second unfolding is entirely ortho
         Assert.True(vm.Sampling.GenerateCommand.CanExecute(null));
         var recipe = vm.Setup.Generator.Snapshot();
-        var model = Assert.IsType<Sortopia.Models.Sorting.Simple.simpleSorterModel.Msuf6>(recipe.CreateModel());
+        var model = Assert.IsType<Sortopia.Models.Sorting.Simple.sorterEncodingModel.Msuf6>(recipe.CreateModel());
         Assert.Equal(5, model.Item.TwoOrbitUnfolder6s.Length);
         Assert.All(model.Item.TwoOrbitUnfolder6s, stage =>
         {
@@ -212,7 +212,7 @@ public sealed class RandomNetworkTests
         vm.Setup.Generator.ChannelCount = width;
         Assert.Equal(distributions, vm.Sampling.GenerationOptions.Distributions.Count);
         var model = vm.Setup.Generator.Snapshot().CreateModel();
-        var child = Sortopia.Models.Sorting.Simple.SimpleSorterModelMutator.makeMutantSorterModelFromIndexAndMod(
+        var child = Sortopia.Models.Sorting.Simple.SorterEncodingMutator.makeMutantSorterModelFromIndexAndMod(
             vm.Evolution.Mutation.Create(model), model, 0, 1);
         Assert.Equal(width, RandomNetwork.toStages(child).ChannelCount);
     }
@@ -259,11 +259,11 @@ public sealed class RandomNetworkTests
         settings.Parameters[1].LogValue = -2;
         settings.Parameters[2].LogValue = -1;
         var mutator = settings.Create(model);
-        var expected = Sortopia.Models.Sorting.Simple.SimpleSorterModelMutator.getMsceModelMutator(
+        var expected = Sortopia.Models.Sorting.Simple.SorterEncodingMutator.getMsceModelMutator(
             Sortopia.Core.rngFactory.SmxFactory, true, 1, 0.01, 0.1, 0.001, Sortopia.Models.Sorting.mutatorVariant.V1);
         Assert.Equal(expected, mutator);
-        var mutant = Sortopia.Models.Sorting.Simple.SimpleSorterModelMutator.makeMutantSorterModelFromIndexAndMod(mutator, model, 0, 1);
-        var replay = Sortopia.Models.Sorting.Simple.SimpleSorterModelMutator.makeMutantSorterModelFromIndexAndMod(expected, model, 0, 1);
+        var mutant = Sortopia.Models.Sorting.Simple.SorterEncodingMutator.makeMutantSorterModelFromIndexAndMod(mutator, model, 0, 1);
+        var replay = Sortopia.Models.Sorting.Simple.SorterEncodingMutator.makeMutantSorterModelFromIndexAndMod(expected, model, 0, 1);
         Assert.Equal(new NetworkDefinition("expected", RandomNetwork.toStages(replay)).Comparators,
             new NetworkDefinition("child", RandomNetwork.toStages(mutant)).Comparators);
     }
@@ -1048,7 +1048,7 @@ public sealed class RandomNetworkTests
             var stages = lengths.Select(length => Sortopia.Sorting.Networks.stage.create(
                 Enumerable.Range(0, length).Select(i => Sortopia.Sorting.Networks.ce.create(2 * i, 2 * i + 1)).ToArray(), 6)).ToArray();
             var network = new NetworkDefinition("candidate", Sortopia.Sorting.Networks.stageSequence.create(stages, 6));
-            return new(model, network, new NetworkCheckResult(64, true, null, failures, new int[lengths.Sum()]));
+            return new(sorterModel.allActive(model), network, new NetworkCheckResult(64, true, null, failures, new int[lengths.Sum()]));
         }
         var shallow = Candidate(0, 3, 2);
         var narrow = Candidate(0, 2, 1, 1);
@@ -1162,7 +1162,7 @@ public sealed class RandomNetworkTests
         var expectedBest = new List<string> { ExpectedTitle() };
         for (var i = 0; i < vm.Evolution.Children; i++)
         {
-            var model = Sortopia.Models.Sorting.Simple.SimpleSorterModelMutator.makeMutantSorterModelFromIndexAndMod(mutator, parent.Model, i, 1);
+            var model = Sortopia.Models.Sorting.Simple.SorterEncodingMutator.makeMutantSorterModelFromIndexAndMod(mutator, parent.Model, i, 1);
             var child = NetworkSearch.Prepare(recipe.Label, model, null, token);
             expected.Add(child.Position);
             expectedFailures.Add(child.Usage.Failed);
@@ -2488,7 +2488,7 @@ public sealed class RandomNetworkTests
             Assert.True(results.IsEnabled); // Function names remain selectable when inherited.
             Assert.False(results.CanChooseFunction);
             Assert.False(((Button)results.FindName("OpenPicker")).IsEnabled);
-            Assert.Equal(Sortopia.Functions.ResultsFunctionCatalog.functions.Keys, results.Choices);
+            Assert.Equal(FunctionCatalogTests.NewBranchFunctions, results.Choices);
             Assert.Equal(Visibility.Visible, ((Expander)fields.FindName("FunctionsSection")).Visibility);
             Assert.Equal(Visibility.Visible, ((FrameworkElement)fields.FindName("SetupFunctionItem")).Visibility);
             Assert.Equal(Visibility.Collapsed, ((FrameworkElement)fields.FindName("ResultsFunctionItem")).Visibility);
@@ -3598,13 +3598,13 @@ public sealed class RandomNetworkTests
             Layout();
             Assert.Equal("Sortopia - SGD SimpleS Sampling", window.Title);
             var sample = page.Sampling.LatestCandidate!;
-            Assert.NotNull(sample.ActivatedModel);
-            Assert.Contains(sample.ActivatedModel.Activators, value => !value);
+            Assert.False(sample.Source.Kind.Activation.IsAllActive);
+            Assert.Contains(sample.Source.ActiveMask, value => !value);
             var diagram = (NetworkDiagram)FindSgdElement(content, "SwitchDiagram");
             Assert.Equal(0, diagram.DisplayMode);
             Assert.Same(sample.RawUsage, diagram.Usage);
             Assert.Contains("suffix stages off", ((TextBlock)FindSgdElement(content, "ActivationSummary")).Text);
-            var off = sample.ActivatedModel.Activators.Select((active, index) => active ? 0 : index + 1).Where(i => i > 0);
+            var off = sample.Source.ActiveMask.Select((active, index) => active ? 0 : index + 1).Where(i => i > 0);
             Assert.Equal("OFF   " + string.Join(", ", off), ((TextBlock)FindSgdElement(content, "InactiveStageList")).Text);
             Assert.True(diagram.ActualWidth > 0 && diagram.ActualHeight > 0);
             var image = new System.Windows.Media.Imaging.RenderTargetBitmap(
@@ -3627,12 +3627,12 @@ public sealed class RandomNetworkTests
                 evolution.Prefix.Selected = evolution.Prefix.Choices[1];
                 await evolution.PrefixChangeTask;
             });
-            Assert.NotEmpty(evolution.Parent!.ActivatedModel!.Prefix);
+            Assert.NotEmpty(evolution.Parent!.Source.Prefix);
             var expectedFlags = probability
-                ? sample.ActivatedModel.Activators
-                : Sortopia.Models.Sorting.Simple.simpleSorterModelS.createWithMinPathCount(
-                    evolution.Parent.Model, sample.ActivatedModel.MinPathCount.Value).Activators;
-            Assert.Equal(expectedFlags, evolution.Parent.ActivatedModel.Activators);
+                ? sample.Source.ActiveMask
+                : Sortopia.Models.Sorting.sorterModel.createWithMinPathCount(
+                    evolution.Parent.Model, sample.Source.MinPathCount.Value).ActiveMask;
+            Assert.Equal(expectedFlags, evolution.Parent.Source.ActiveMask);
             var updatedOff = expectedFlags.Select((active, index) => active ? 0 : index + 2).Where(i => i > 0);
             Assert.Equal("OFF   " + string.Join(", ", updatedOff), evolution.InactiveStageNumbers);
             page.Setup.Generator.SamplesText = "256";
@@ -3643,7 +3643,7 @@ public sealed class RandomNetworkTests
             CompleteRun(evolution.RunSgdAsync);
             Assert.Equal(2, evolution.Generation);
             Assert.Equal(256, evolution.Parent.RequestedSamples);
-            Assert.Equal(probability, evolution.Parent.ActivatedModel!.MinPathCount is null);
+            Assert.Equal(probability, evolution.Parent.Source.MinPathCount is null);
             var winner = evolution.Parent;
             page.ReturnHomeCommand.Execute(null);
             home.OpenSgdCommand.Execute(null);
@@ -3957,7 +3957,7 @@ public sealed class RandomNetworkTests
         Assert.Equal(513, vm.Sampling.GenerationResult!.Inputs);
         Assert.Equal(513, vm.Sampling.LatestCandidate!.RequestedSamples);
         var original = vm.Sampling.LatestCandidate!;
-        Assert.Equal(first.Comparators, Sortopia.Models.Sorting.Simple.SimpleSorterModel.getPrefix(original.Model));
+        Assert.Equal(first.Comparators, Sortopia.Models.Sorting.Simple.SorterEncodingModel.getPrefix(original.Model));
         Assert.True(vm.Sampling.LatestMatchesSetup);
         var other = vm.Setup.Generator.Prefix.Choices.Single(choice => choice.Key == "PrefixA/3");
         samplingPicker.SetCurrentValue(ComboBox.SelectedItemProperty, other);
@@ -3970,8 +3970,8 @@ public sealed class RandomNetworkTests
         var evolutionPicker = (ComboBox)FindSgdElement(host, "PrefixPicker");
         Assert.Equal("Evolution prefix", System.Windows.Automation.AutomationProperties.GetName(evolutionPicker));
         Assert.Equal("Prefix1/1", vm.Evolution.Prefix.Selected.Key);
-        var before = Sortopia.Models.Sorting.Simple.SimpleSorterModel.makeSorter(null, vm.Evolution.Parent!.Model).Ces
-            .Skip(Sortopia.Models.Sorting.Simple.SimpleSorterModel.getPrefix(vm.Evolution.Parent.Model).Length).ToArray();
+        var before = Sortopia.Models.Sorting.Simple.SorterEncodingModel.makeSorter(null, vm.Evolution.Parent!.Model).Ces
+            .Skip(Sortopia.Models.Sorting.Simple.SorterEncodingModel.getPrefix(vm.Evolution.Parent.Model).Length).ToArray();
         var nextPrefix = vm.Evolution.Prefix.Choices.Single(choice => choice.Key == "PrefixA/3");
         CompleteRun(() =>
         {
@@ -3980,10 +3980,10 @@ public sealed class RandomNetworkTests
             return vm.Evolution.PrefixChangeTask;
         });
         Assert.True(evolutionPicker.IsEnabled);
-        Assert.Equal(nextPrefix.Comparators, Sortopia.Models.Sorting.Simple.SimpleSorterModel.getPrefix(vm.Evolution.Parent!.Model));
-        Assert.Equal(before, Sortopia.Models.Sorting.Simple.SimpleSorterModel.makeSorter(null, vm.Evolution.Parent.Model).Ces
-            .Skip(Sortopia.Models.Sorting.Simple.SimpleSorterModel.getPrefix(vm.Evolution.Parent.Model).Length));
-        Assert.Equal(first.Comparators, Sortopia.Models.Sorting.Simple.SimpleSorterModel.getPrefix(original.Model));
+        Assert.Equal(nextPrefix.Comparators, Sortopia.Models.Sorting.Simple.SorterEncodingModel.getPrefix(vm.Evolution.Parent!.Model));
+        Assert.Equal(before, Sortopia.Models.Sorting.Simple.SorterEncodingModel.makeSorter(null, vm.Evolution.Parent.Model).Ces
+            .Skip(Sortopia.Models.Sorting.Simple.SorterEncodingModel.getPrefix(vm.Evolution.Parent.Model).Length));
+        Assert.Equal(first.Comparators, Sortopia.Models.Sorting.Simple.SorterEncodingModel.getPrefix(original.Model));
         Assert.Equal(0, vm.Evolution.Generation);
         var raw = vm.Evolution.Parent.RawNetwork;
         var fullCheck = new NetworkCheck(raw.Width, 513, useSimd: false, CancellationToken.None)
@@ -3999,7 +3999,7 @@ public sealed class RandomNetworkTests
         };
         CompleteRun(() => vm.Evolution.RunSgdAsync().WaitAsync(TimeSpan.FromSeconds(15)));
         Assert.Equal(1, vm.Evolution.Generation);
-        Assert.Equal(nextPrefix.Comparators, Sortopia.Models.Sorting.Simple.SimpleSorterModel.getPrefix(vm.Evolution.Parent.Model));
+        Assert.Equal(nextPrefix.Comparators, Sortopia.Models.Sorting.Simple.SorterEncodingModel.getPrefix(vm.Evolution.Parent.Model));
         Assert.Equal(513, vm.Evolution.Parent.RequestedSamples);
         Assert.Equal(513, vm.Evolution.Usage!.Tested);
         var retainedParent = vm.Evolution.Parent;
@@ -4019,10 +4019,10 @@ public sealed class RandomNetworkTests
             return vm.Evolution.PrefixChangeTask;
         });
         Assert.Equal(0, vm.Evolution.Generation);
-        Assert.Empty(Sortopia.Models.Sorting.Simple.SimpleSorterModel.getPrefix(vm.Evolution.Parent!.Model));
-        Assert.Equal(Sortopia.Models.Sorting.Simple.SimpleSorterModel.makeSorter(null, retainedParent.Model).Ces
-                .Skip(Sortopia.Models.Sorting.Simple.SimpleSorterModel.getPrefix(retainedParent.Model).Length),
-            Sortopia.Models.Sorting.Simple.SimpleSorterModel.makeSorter(null, vm.Evolution.Parent.Model).Ces);
+        Assert.Empty(Sortopia.Models.Sorting.Simple.SorterEncodingModel.getPrefix(vm.Evolution.Parent!.Model));
+        Assert.Equal(Sortopia.Models.Sorting.Simple.SorterEncodingModel.makeSorter(null, retainedParent.Model).Ces
+                .Skip(Sortopia.Models.Sorting.Simple.SorterEncodingModel.getPrefix(retainedParent.Model).Length),
+            Sortopia.Models.Sorting.Simple.SorterEncodingModel.makeSorter(null, vm.Evolution.Parent.Model).Ces);
     }
 
     private static SgdResultsViewModel Results(SgdPageViewModel vm) =>

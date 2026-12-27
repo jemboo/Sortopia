@@ -113,12 +113,12 @@ let measure mode fixture workItem (generations: int) (workers: int) output =
         TrackGenealogy = required ParamKeys.trackGenealogyKey
         SelectionMeasure = required ParamKeys.sorterEvalMeasureKey |> SorterEvalFunctions.fromCompactString }
     let mutator =
-        SimpleSorterModelMutator.getMsuf4ModelMutator (SortableTests.getChannelCount tests)
+        SorterEncodingMutator.getMsuf4ModelMutator (SortableTests.getChannelCount tests)
             (required ParamKeys.rngTypeKey |> RngType.fromString |> RngFactory.create) (UMX.tag true)
             (required ParamKeys.seedModificationRateKey |> UMX.tag) (required ParamKeys.modificationRateKey |> UMX.tag)
             (required ParamKeys.orthoRateKey |> UMX.tag) (required ParamKeys.paraRateKey |> UMX.tag)
             (required ParamKeys.selfSymRateKey |> UMX.tag) (required ParamKeys.mutatorVariantKey |> MutatorVariant.fromString)
-        |> sorterModelMutator.Simple
+        |> sorterModelMutator.allActive
     let boundaries = SgdReporting.samples $"Constant({item.Sgd.Value.SnapshotInterval})" target |> Seq.map UMX.tag<generation> |> Set.ofSeq
     let options = ParallelOptions(MaxDegreeOfParallelism = workers)
     let run settings observe =

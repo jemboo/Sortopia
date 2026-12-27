@@ -16,6 +16,11 @@ namespace Sortopia.WPF.Tests;
 
 public sealed class FunctionCatalogTests
 {
+    // All names remain registered for loading saved projects. New projects
+    // have one toroidal choice across all encodings, activations and modes.
+    internal static IEnumerable<string> NewBranchFunctions => ResultsFunctionCatalog.functions.Keys.Where(name =>
+        !name.StartsWith("sorter-sgd.toroidal", StringComparison.Ordinal) || name == "sorter-sgd.toroidal");
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -24,7 +29,7 @@ public sealed class FunctionCatalogTests
         var namesType = setup ? typeof(SetupFunctionNames) : typeof(ResultsFunctionNames);
         var published = namesType.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
             .Where(property => property.PropertyType == typeof(string)).Select(property => (string)property.GetValue(null)!).ToArray();
-        Assert.Equal(setup ? 51 : 96, published.Length);
+        Assert.Equal(setup ? 99 : 169, published.Length);
         Assert.Equal(published.Length, published.Distinct(StringComparer.Ordinal).Count());
         var registered = setup ? SetupFunctionCatalog.functions.Keys : ResultsFunctionCatalog.functions.Keys;
         Assert.Equal(published.Order(StringComparer.Ordinal), registered.Order(StringComparer.Ordinal));
@@ -119,7 +124,7 @@ public sealed class FunctionCatalogTests
             var page = new WorkspacePageViewModel(() => { }, _ => null, settings);
             (branch ? page.AddBranchModuleCommand : page.AddModuleCommand).Execute(null);
             var module = page.Selected!;
-            Assert.Equal(branch ? ResultsFunctionCatalog.functions.Keys : ResultsFunctionCatalog.functions.Where(entry => entry.Value.SourceDataTypes.IsEmpty).Select(entry => entry.Key), module.Editor!.ResultsFunctionOverride.Choices);
+            Assert.Equal(branch ? NewBranchFunctions : ResultsFunctionCatalog.functions.Where(entry => entry.Value.SourceDataTypes.IsEmpty).Select(entry => entry.Key), module.Editor!.ResultsFunctionOverride.Choices);
             Assert.Equal(SetupFunctionCatalog.functions.Keys, module.Editor.SetupFunctionOverride.Choices);
             Assert.IsType<WorkspaceProjectField>(module.Editor.ResultsDatabaseField);
             module.Editor.ResultsFunctionOverride.IsOverridden = true;

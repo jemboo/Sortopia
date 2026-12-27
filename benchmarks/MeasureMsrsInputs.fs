@@ -95,13 +95,13 @@ let main args =
     if mode = "fixture" then
         save "filtered" (sortopiaDataType.SortableTests "filtered") (sortopiaStorageData.SortableTests tests)
     elif mode = "evolve" || mode = "load-evolve" then
-        let generator = SimpleSorterModelGen.makeUniform rngFactory.LcgFactory (UMX.tag width) prefix (UMX.tag stages) simpleSorterModelType.Msrs (UMX.tag true)
+        let generator = SorterEncodingGen.makeUniform rngFactory.LcgFactory (UMX.tag width) prefix (UMX.tag stages) sorterEncoding.Msrs (UMX.tag true)
         let models = Array.init (2 * population) (fun index ->
-            SimpleSorterModelGen.makeSorterModelFromId (UMX.tag (guid $"{caseName}-model-{index}")) generator |> sorterModel.Simple)
+            SorterEncodingGen.makeSorterModelFromId (UMX.tag (guid $"{caseName}-model-{index}")) generator |> sorterModel.allActive)
         let modelSet = sorterModelSet.create (UMX.tag (guid $"{caseName}-models")) models (UMX.tag (width / 2 * stages))
-        let mutator = SimpleSorterModelMutator.getMsrsModelMutator rngFactory.LcgFactory (UMX.tag true)
+        let mutator = SorterEncodingMutator.getMsrsModelMutator rngFactory.LcgFactory (UMX.tag true)
                           (UMX.tag 0.1) (UMX.tag 0.3) (UMX.tag 0.3) (UMX.tag 0.4) mutatorVariant.V2
-                      |> sorterModelMutator.Simple
+                      |> sorterModelMutator.allActive
         let settings = {
             PoolCount = 2; SortersPerPool = population; InitialSorterModelCount = 2 * population; ParentSorterFraction = 1.0; ChildrenPerParent = 1
             InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 7)); Generations = generations

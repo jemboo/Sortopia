@@ -36,17 +36,18 @@ module internal ModelPrefix =
         | None -> ces
 
     /// IDs distinguish materialized sequences while retaining the source model ID in their derivation.
-    let materialize (modelId: Guid<sorterModelId>) (channelCount: int<channelCount>)
+    let materializedId (modelId: Guid<sorterModelId>) (channelCount: int<channelCount>)
                    (prefix: ce array) (suffix: ce array) =
-        let ces = Array.append prefix suffix
-        let id =
-            seq {
-                yield box "Sortopia.Models.Sorting/materializedSorter/v1"
-                yield box (UMX.untag modelId)
-                yield box (int channelCount)
-                yield box (prefix.Length > 0)
-                yield! hashValues prefix
-                yield! hashValues suffix
-            }
-            |> GuidUtils.guidFromObjs |> UMX.tag<sorterId>
-        sorter.create id channelCount ces
+        seq {
+            yield box "Sortopia.Models.Sorting/materializedSorter/v1"
+            yield box (UMX.untag modelId)
+            yield box (int channelCount)
+            yield box (prefix.Length > 0)
+            yield! hashValues prefix
+            yield! hashValues suffix
+        }
+        |> GuidUtils.guidFromObjs |> UMX.tag<sorterId>
+
+    let materialize modelId channelCount prefix suffix =
+        let id = materializedId modelId channelCount prefix suffix
+        sorter.create id channelCount (Array.append prefix suffix)

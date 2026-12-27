@@ -6,6 +6,7 @@ module internal ModelGenerationCatalog =
     let current = [
         for algorithm in ModelGenerators.algorithms do
             yield algorithm, ModelGenerators.ordinaryConstructors
+            yield { algorithm with Version = "1" }, ModelGenerators.rankedConstructors
             let updated = { algorithm with Version = string (int algorithm.Version + 1) }
             yield updated, [ModelGenerators.maxPathsName, ModelGenerators.maxPaths] ]
 
@@ -15,7 +16,7 @@ module internal ModelGenerationCatalog =
             yield algorithm, [ModelGenerators.maxPathsName, ModelGenerators.legacyMaxPaths] ]
 
     let private variants registrations group create = [
-        for (algorithm: simpleModelAlgorithm), constructors in registrations do
+        for (algorithm: encodingRecipe), constructors in registrations do
             for modelName, constructor in constructors do
                 yield $"{group}.{algorithm.Name}.{modelName}", create algorithm constructor ]
 

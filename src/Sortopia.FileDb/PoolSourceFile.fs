@@ -39,7 +39,30 @@ type private PoolReadBuffers() =
     override _.Rent(minimumLength) = ArrayPool<byte>.Shared.Rent(max (256 * 1024) minimumLength)
     override _.Return(buffer, clearArray) = ArrayPool<byte>.Shared.Return(buffer, clearArray)
 
+/// Compact editor metadata. Execution always checks the actual source members.
+type poolModelInfo = {
+    Kind: sorterModelKind
+    Channels: int
+    PoolCount: int
+}
+
+type internal PoolModelCollector() =
+    let mutable first = ValueNone
+    let mutable mixed = false
+    member _.Observe (pool: sorterPool) =
+        for m in pool.Members do
+            let current = struct (m.Model.Kind, int m.Model.ChannelCount)
+            match first with
+            | ValueNone -> first <- ValueSome current
+            | ValueSome value when value <> current -> mixed <- true
+            | _ -> ()
+    member _.Result count =
+        match first with
+        | ValueSome struct (kind, width) when not mixed -> Some { Kind = kind; Channels = width; PoolCount = count }
+        | _ -> None
+
 type internal poolFileValidation = {
+    Model: poolModelInfo option
     Generation: int
     TestsId: Guid
     PoolCount: int
@@ -154,6 +177,7 @@ module internal PoolSourceFile =
         let ids = HashSet<Guid>()
         use content = IncrementalHash.CreateHash(HashAlgorithmName.SHA256)
         content.AppendData(MessagePackSetup.serialize (generation, identity, count))
+        let collector = PoolModelCollector()
         let validatePool () =
             token.ThrowIfCancellationRequested()
             let dto = nextValue<sorterPoolDto> reader token
@@ -163,7 +187,8 @@ module internal PoolSourceFile =
                 let value = SorterPoolSetDto.toDomain { Version = version; Generation = generation; TestsId = identity; Pools = [|dto|]; Lattice = None }
                 if channelCount |> Option.exists (fun width -> value.Pools[0].Members |> Array.exists (fun memberValue -> int (SorterModel.getChannelCount memberValue.Model) <> width)) then
                     invalidArg "source" "Source pool members and tests must have matching channel counts."
-                visit value.Pools[0]
+                collector.Observe value.Pools[0]
+                visit count value.Pools[0]
                 if normalize then
                     // Normalize only when comparing differently encoded cached copies.
                     let normalized = (SorterPoolSetDto.fromDomain value).Pools[0]
@@ -183,28 +208,43 @@ module internal PoolSourceFile =
         if reader.ReadAsync(token).GetAwaiter().GetResult().HasValue || not reader.RemainingBytes.IsEmpty then
             invalidOp "Unexpected trailing pool snapshot data."
         if not finished then invalidOp "Incomplete pool payload verification."
-        { Generation = generation; TestsId = identity; PoolCount = count; Lattice = lattice
+        { Model = collector.Result count
+          Generation = generation; TestsId = identity; PoolCount = count; Lattice = lattice
           ContentHash = content.GetHashAndReset(); PayloadHash = payloadHash.GetHashAndReset() }
 
     let validate stream header reference testsId channelCount token =
-        scan true (fun _ -> true) ignore stream header reference testsId channelCount token
+        scan true (fun _ -> true) (fun _ _ -> ()) stream header reference testsId channelCount token
 
     let inspect stream header reference token =
-        scan false (fun _ -> true) ignore stream header reference None None token
+        scan false (fun _ -> true) (fun _ _ -> ()) stream header reference None None token
+
+    exception private FoundModel of poolModelInfo
+
+    /// Editor hint only. The setup pass validates every member, including any
+    /// conflicting kinds later in this file, before producing work items.
+    let preview stream header reference token =
+        let first count (pool: sorterPool) =
+            if pool.Members.Length > 0 then
+                let model = pool.Members[0].Model
+                raise (FoundModel { Kind = model.Kind; Channels = int model.ChannelCount; PoolCount = count })
+        try
+            scan false (fun _ -> true) first stream header reference None None token |> ignore
+            invalidArg "source" "The source SorterPoolSet is empty."
+        with FoundModel info -> info
 
     /// Legacy summaries need only layout metadata from their exact source population.
     let layout stream header reference testsId token =
-        (scan false (fun _ -> false) ignore stream header reference (Some testsId) None token).Lattice
+        (scan false (fun _ -> false) (fun _ _ -> ()) stream header reference (Some testsId) None token).Lattice
 
     let select stream header reference selection count token =
         InitialPoolSelection.validate selection
         let candidates = ResizeArray<_>()
-        let first = scan false (fun _ -> true) (fun pool -> candidates.Add(pool.Id, InitialPoolSelection.score selection pool))
+        let first = scan false (fun _ -> true) (fun _ pool -> candidates.Add(pool.Id, InitialPoolSelection.score selection pool))
                          stream header reference None None token
         let chosen = InitialPoolSelection.selectIds selection count (candidates.ToArray())
         let wanted = HashSet<Guid>(chosen |> Array.map UMX.untag)
         let selected = Dictionary<_, _>()
-        let second = scan false wanted.Contains (fun pool -> selected.Add(pool.Id, SorterPoolGenealogy.clear pool))
+        let second = scan false wanted.Contains (fun _ pool -> selected.Add(pool.Id, SorterPoolGenealogy.clear pool))
                           stream header reference None None token
         if first.PayloadHash <> second.PayloadHash then invalidOp "The source pool payload changed during selection."
         { Generation = UMX.tag first.Generation; TestsId = UMX.tag first.TestsId; Pools = chosen |> Array.map (fun id -> selected[id])
@@ -264,3 +304,69 @@ module internal PoolSourceFile =
             destination.Write(buffer, 0, count)
             remaining <- remaining - int64 count
         if hash.GetHashAndReset() <> payloadHash then invalidOp "The source pool payload changed during copying."
+
+module PoolModelMetadata =
+    open Sortopia.Runs
+
+    // Keep the index outside the immutable data envelope. Older readers and
+    // projects moved without the index can continue using the same payload.
+    let internal indexPath (path: string) = path + ".kind"
+
+    let internal save path (header: dataEnvelopeDto) (snapshot: sorterPoolSet) =
+        let target = indexPath path
+        let temporary = target + "." + Guid.NewGuid().ToString("N") + ".tmp"
+        try
+            let collector = PoolModelCollector()
+            for pool in snapshot.Pools do collector.Observe pool
+            match collector.Result snapshot.Pools.Length with
+            | None -> ()
+            | Some info ->
+                try
+                    File.WriteAllLines(temporary, [| Convert.ToHexString header.Checksum; SorterModelKind.toString info.Kind
+                                                     string info.Channels; string info.PoolCount |])
+                    File.Move(temporary, target, true)
+                finally
+                    if File.Exists temporary then File.Delete temporary
+        with :? IOException | :? UnauthorizedAccessException -> ()
+
+    let private cached path (header: dataEnvelopeDto) =
+        let file = indexPath path
+        try
+            if not (File.Exists file) || FileInfo(file).Length > 256L then None else
+            match File.ReadAllLines file with
+            | [| checksum; kind; width; count |] when checksum = Convert.ToHexString header.Checksum ->
+                match Int32.TryParse width, Int32.TryParse count with
+                | (true, w), (true, n) when w > 0 && n > 0 ->
+                    Some { Kind = SorterModelKind.fromString kind; Channels = w; PoolCount = n }
+                | _ -> None
+            | _ -> None
+        with :? ArgumentException | :? IOException | :? UnauthorizedAccessException -> None
+
+    let private readPreview path stream (header: dataHeader) token =
+        let dto = header.Envelope
+        if dto.Kind <> "SorterPoolSet" then invalidArg "path" "Expected a SorterPoolSet."
+        let reference = { ProjectId = UMX.tag dto.ProjectId; Id = UMX.tag dto.Id; QueryId = UMX.tag dto.QueryId
+                          Phase = RunExecutionPhase.fromIsSetup dto.IsSetup; DataType = sortopiaDataType.SorterPoolSet dto.Label }
+        match cached path dto with
+        | Some info -> info
+        | None -> PoolSourceFile.preview stream header reference token
+
+    let preview (path: string) (token: CancellationToken) =
+        use stream = File.OpenRead path
+        readPreview path stream (DataEnvelope.readStreamHeader stream token) token
+
+    /// Initial projects can hold several parameter combinations. Match the
+    /// fixed setup values against the saved projection, leaving sweep keys open.
+    let tryPreviewInitial folder projectId (bindings: parameterBinding seq) (token: CancellationToken) =
+        let known = bindings |> Seq.map (fun b -> b.KeyName, b.Value) |> Map.ofSeq
+        Directory.EnumerateFiles(folder, "*.msgpack") |> Seq.tryPick (fun path ->
+            token.ThrowIfCancellationRequested()
+            use stream = File.OpenRead path
+            let header = DataEnvelope.readStreamHeader stream token
+            let dto = header.Envelope
+            if dto.ProjectId <> projectId || dto.IsSetup || dto.Kind <> "SorterPoolSet" then None else
+            let matches (binding: parameterBinding) =
+                Map.tryFind binding.KeyName known |> Option.forall ((=) binding.Value)
+            if List.forall matches (DataKey.readQuery dto.QueryBytes).Parameters then
+                Some (readPreview path stream header token)
+            else None)

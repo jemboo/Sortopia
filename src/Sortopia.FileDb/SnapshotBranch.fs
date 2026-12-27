@@ -12,6 +12,7 @@ type snapshotBranchSource = {
     Tests: storedDataReference
     Generation: int
     Invocation: runParameters
+    Model: poolModelInfo option
 }
 
 /// A permanent snapshot and its exact producing parameter combination. No payload is decoded.
@@ -118,7 +119,7 @@ module SnapshotBranch =
         use stream = File.OpenRead path
         let metadata = PoolSourceFile.inspect stream header reference token
         if metadata.Generation <> generation then invalidOp "The snapshot generation disagrees with its query."
-        { Snapshot = reference; Tests = tests; Generation = generation; Invocation = invocation }
+        { Snapshot = reference; Tests = tests; Generation = generation; Invocation = invocation; Model = metadata.Model }
 
     let read path runId token = readMatching path runId None token
 

@@ -320,7 +320,7 @@ module MigrationTests =
         // those two stages again would sort it and hide the suffix's failure.
         let prefix = [|ce.create 1 2; ce.create 0 1|]
         let model = msce.create (UMX.tag (Guid.NewGuid())) 4<channelCount> prefix [|Ce.toIndex (ce.create 2 3)|]
-                    |> simpleSorterModel.Msce |> sorterModel.Simple
+                    |> sorterEncodingModel.Msce |> sorterModel.allActive
         let options = Threading.Tasks.ParallelOptions()
         for tests in formats [|[|0;1;0;1|]|] 4 do
             for version in [sorterEvalType.V1; sorterEvalType.V2; sorterEvalType.V3] do
@@ -343,7 +343,7 @@ module MigrationTests =
     let ``merging retains prefix markers and sums only measured suffix usage`` () =
         let prefix = [|ce.create 0 1; ce.create 2 3|]
         let model = msce.create (UMX.tag (Guid.NewGuid())) 4<channelCount> prefix [|Ce.toIndex (ce.create 1 2)|]
-                    |> simpleSorterModel.Msce |> sorterModel.Simple
+                    |> sorterEncodingModel.Msce |> sorterModel.allActive
         let id = UMX.tag<sorterId> (Guid.NewGuid())
         let make count = ceBlockEval.create (block 4 [|ce.create 1 2|]) (ceUseCounts.CreateFromArray [|count|]) 0<sortableCount> None
                          |> SorterEval.createV2 id

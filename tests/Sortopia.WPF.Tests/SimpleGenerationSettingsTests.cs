@@ -57,22 +57,22 @@ public sealed class SimpleGenerationSettingsTests
         var prefix = settings.Prefix.Selected.Comparators;
         var unfolding = ListModule.OfSeq(options.Distributions.Skip(1).Select(Ops));
         var expected = method switch {
-            "msce" => simpleSorterModelGen.NewSmmMsceRandGen(MsceRandGen.create(rng, width, prefix, 5, false)),
-            "mssi" => simpleSorterModelGen.NewSmmMssiRandGen(MssiRandGen.create(rng, width, prefix, 5)),
-            "msrs" => simpleSorterModelGen.NewSmmMsrsRandGen(MsrsRandGen.create(rng, width, prefix, 5, Ops(options.Distributions[0]))),
-            "msuf4" => simpleSorterModelGen.NewSmmMsuf4RandGen(Msuf4RandGen.create(rng, width, prefix, 5, Ops(options.Distributions[0]), unfolding)),
-            "msuf6" => simpleSorterModelGen.NewSmmMsuf6RandGen(Msuf6RandGen.create(rng, width, prefix, 5, Seed6(options.Distributions[0]), unfolding)),
+            "msce" => sorterEncodingGen.NewSmmMsceRandGen(MsceRandGen.create(rng, width, prefix, 5, false)),
+            "mssi" => sorterEncodingGen.NewSmmMssiRandGen(MssiRandGen.create(rng, width, prefix, 5)),
+            "msrs" => sorterEncodingGen.NewSmmMsrsRandGen(MsrsRandGen.create(rng, width, prefix, 5, Ops(options.Distributions[0]))),
+            "msuf4" => sorterEncodingGen.NewSmmMsuf4RandGen(Msuf4RandGen.create(rng, width, prefix, 5, Ops(options.Distributions[0]), unfolding)),
+            "msuf6" => sorterEncodingGen.NewSmmMsuf6RandGen(Msuf6RandGen.create(rng, width, prefix, 5, Seed6(options.Distributions[0]), unfolding)),
             _ => throw new InvalidOperationException()
         };
         var snapshot = settings.Snapshot();
-        Assert.Equal(SimpleSorterModelGen.getId(expected), SimpleSorterModelGen.getId(snapshot.ConfiguredGenerator!));
-        var model = snapshot.CreateModel(); var full = SimpleSorterModel.makeSorter(null!, model);
-        Assert.Equal(settings.Prefix.Selected.Comparators, SimpleSorterModel.getPrefix(model));
+        Assert.Equal(SorterEncodingGen.getId(expected), SorterEncodingGen.getId(snapshot.ConfiguredGenerator!));
+        var model = snapshot.CreateModel(); var full = SorterEncodingModel.makeSorter(null!, model);
+        Assert.Equal(settings.Prefix.Selected.Comparators, SorterEncodingModel.getPrefix(model));
         options.RandomSource = source == "LCG" ? "SplitMix64" : "LCG";
         options.ExcludeSelf = true;
         foreach (var row in options.Distributions) foreach (var value in row.Weights) value.Value = 1;
-        Assert.Equal(full, SimpleSorterModel.makeSorter(null!, snapshot.CreateModel()));
-        Assert.NotEqual(SimpleSorterModelGen.getId(expected), SimpleSorterModelGen.getId(settings.Snapshot().ConfiguredGenerator!));
+        Assert.Equal(full, SorterEncodingModel.makeSorter(null!, snapshot.CreateModel()));
+        Assert.NotEqual(SorterEncodingGen.getId(expected), SorterEncodingGen.getId(settings.Snapshot().ConfiguredGenerator!));
     }
 
     [Fact]

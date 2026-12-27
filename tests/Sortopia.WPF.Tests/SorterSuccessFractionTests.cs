@@ -62,7 +62,7 @@ public sealed class SorterSuccessFractionTests
         choice.Text = fraction;
         defaults.Single(row => row.Key == "SorterCount").Value.Text = "1";
         int width = model == "msuf6" ? 12 : 8;
-        var stages = SimpleSorterStageLengths.forSuccessFraction(SorterSuccessFraction.fromString(fraction), width, prefix ? 1 : 0, SimpleSorterModelType.fromString(model)).Stages;
+        var stages = SimpleSorterStageLengths.forSuccessFraction(SorterSuccessFraction.fromString(fraction), width, prefix ? 1 : 0, SorterEncoding.fromString(model)).Stages;
         var guidance = setup ? editor.SetupInputGuidance : editor.ResultsInputGuidance;
         Assert.Contains($"Suggested random suffix: {stages:N0} stages", guidance);
         Assert.Contains($"{fraction} target", guidance);
@@ -70,8 +70,8 @@ public sealed class SorterSuccessFractionTests
         var parameters = parameterSet.fromBindings((setup ? settings.setupParameterDefaults : settings.resultsParameterDefaults).Select(ParameterBindingDto.toDomain));
         var generated = Assert.IsType<sortopiaStorageData.SorterModelSet>(Assert.Single(CatalogTestHost.Invoke(setup, name, parameters))).Item;
         var value = Assert.Single(generated.SorterModels);
-        var simple = value switch { sorterModel.Simple s => s.Item, sorterModel.SimpleR r => r.Item.Model, sorterModel.SimpleS s => s.Item.Model, _ => throw new InvalidOperationException() };
-        Assert.Equal(model == "msce" ? width * stages / 2 : stages, SimpleSorterModel.getLength(simple));
+        var simple = value.Encoding;
+        Assert.Equal(model == "msce" ? width * stages / 2 : stages, SorterEncodingModel.getLength(simple));
     }
 
     [Fact]

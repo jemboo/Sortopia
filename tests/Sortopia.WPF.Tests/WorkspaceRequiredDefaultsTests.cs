@@ -89,7 +89,7 @@ public sealed class WorkspaceRequiredDefaultsTests
     [Fact]
     public void Every_catalog_function_gets_valid_nonblank_initial_parameters()
     {
-        var functions = ResultsFunctionCatalog.functions.Select(entry => (Setup: false, Name: entry.Key, Keys: entry.Value.RequiredParameters,
+        var functions = ResultsFunctionCatalog.functions.Select(entry => (Setup: false, Name: entry.Key, Keys: entry.Value.ParametersFor(Array.Empty<string>()),
                 Support: entry.Value.ParameterSupport, InputError: entry.Value.InputError))
             .Concat(SetupFunctionCatalog.functions.Select(entry => (Setup: true, Name: entry.Key, Keys: entry.Value.RequiredParameters,
                 Support: entry.Value.ParameterSupport, InputError: entry.Value.InputError)));

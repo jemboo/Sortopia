@@ -8,9 +8,11 @@ namespace Sortopia.WPF.ViewModels.Pages.Workspace;
 
 internal static class WorkspaceSnapshotDefaults
 {
-    internal static parameterBindingDto[] FromInvocation(runParameters invocation, string function)
+    internal static parameterBindingDto[] FromInvocation(runParameters invocation, string function, poolModelInfo? model = null)
     {
-        var definition = ResultsFunctionCatalog.require(function);
+        var definition = function == ResultsFunctionNames.toroidalSgd
+            ? SgdFunctions.toroidalForKind(model?.Kind ?? throw new ArgumentException("The snapshot needs one nonempty model kind."))
+            : ResultsFunctionCatalog.require(function);
         var parameters = invocation.Parameters.ParamMap.Values
             .Where(binding => definition.RequiredParameters.Any(key => key.Name == binding.KeyName))
             .Select(binding => binding.KeyName == "DistinctSorterHashes" && binding.ValueType == parameterValueType.Boolean
@@ -26,7 +28,7 @@ internal static class WorkspaceSnapshotDefaults
         }
         var missing = definition.RequiredParameters.Where(key => parameters.All(binding => binding.KeyName != key.Name)).ToArray();
         parameters.AddRange(definition.ParameterSupport.Defaults.Invoke(new(
-            ListModule.OfSeq(parameters), [], ListModule.OfArray(missing))));
+            ListModule.OfSeq(parameters), model is null ? [] : ListModule.OfArray(new[] { ParameterBinding.create(ParamKeys.channelCountKey, model.Channels) }), ListModule.OfArray(missing))));
         FunctionValidation.validate(definition, parameterSet.fromBindings(ListModule.OfSeq(parameters)));
         return parameters.Select(ParameterBindingDto.fromDomain).ToArray();
     }

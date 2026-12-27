@@ -77,6 +77,7 @@ module ParamKeys =
     let controlledSeedAMaxKey = ParamKey.integer "ControlledSeedAMax"
     let aMaxKey = ParamKey.integer "AMax"
     let aInitialKey = ParamKey.integer "AInitial"
+    let rankerMutationRateKey = ParamKey.floating "RankerMutationRate"
     let activatorMutationRateKey = ParamKey.floating "ActivatorMutationRate"
     let ceLengthKey = ParamKey.integer "CeLength"
     let codeModKey = ParamKey.text "CodeModKey"
@@ -197,6 +198,7 @@ module ParamKeys =
         ParamKey.describe controlledSeedAMaxKey
         ParamKey.describe aMaxKey
         ParamKey.describe aInitialKey
+        ParamKey.describe rankerMutationRateKey
         ParamKey.describe activatorMutationRateKey
         ParamKey.describe ceLengthKey
         ParamKey.describe codeModKey

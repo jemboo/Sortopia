@@ -44,15 +44,15 @@ public sealed class SnapshotMembersTests : IDisposable
         var folder = Path.Combine(temporary.FullName, Guid.NewGuid().ToString());
         var project = Guid.NewGuid();
         ce[] prefix = prefixed ? [ce.create(0, 1), ce.create(2, 3)] : [];
-        var generator = SimpleSorterModelGen.makeUniform(rngFactory.SmxFactory, 8, prefix, 6,
-            uf4 ? simpleSorterModelType.Msuf4 : simpleSorterModelType.Msrs, true);
-        var models = SimpleSorterModelGen.makeSorterModelsFromIndexSpan(0, 6, generator).Select(sorterModel.NewSimple).ToArray();
+        var generator = SorterEncodingGen.makeUniform(rngFactory.SmxFactory, 8, prefix, 6,
+            uf4 ? sorterEncoding.Msuf4 : sorterEncoding.Msrs, true);
+        var models = SorterEncodingGen.makeSorterModelsFromIndexSpan(0, 6, generator).Select(sorterModel.allActive).ToArray();
         var source = sorterModelSet.create(Guid.NewGuid(), models, 24);
         var tests = sortableTests.NewBools(sortableBinaryTests.create(Guid.NewGuid(), 8,
             Enumerable.Range(0, 256).Select(mask => sortableBoolArray.create(Enumerable.Range(0, 8).Select(bit => (mask & (1 << bit)) != 0).ToArray(), 8).SortByCes(prefix)).ToArray()));
-        var mutation = sorterModelMutator.NewSimple(uf4
-            ? SimpleSorterModelMutator.getMsuf4ModelMutator(8, rngFactory.SmxFactory, true, 0.4, 0.4, 1, 1, 1, mutatorVariant.V1)
-            : SimpleSorterModelMutator.getMsrsModelMutator(rngFactory.SmxFactory, true, 0.4, 1, 1, 1, mutatorVariant.V1));
+        var mutation = sorterModelMutator.allActive(uf4
+            ? SorterEncodingMutator.getMsuf4ModelMutator(8, rngFactory.SmxFactory, true, 0.4, 0.4, 1, 1, 1, mutatorVariant.V1)
+            : SorterEncodingMutator.getMsrsModelMutator(rngFactory.SmxFactory, true, 0.4, 1, 1, 1, mutatorVariant.V1));
         var settings = new standardSgdSettings(poolCount, 3, poolCount * 3, 0, 0, 3, InitialSorterSelection.defaultValue, 4, 17, 2, 1, true, distinctSorterHashes.None,
             SorterEvalMeasure.stageBiased_UnsortedCount, true);
         var observed = new List<sorterPoolSet>();

@@ -166,6 +166,8 @@ module internal PackedStages32 =
             Volatile.Write(&entries[slot], { Code = code; Ces = ces })
             ces
 
+    let stageAt bytes i = expand cache.Value (read bytes (i * 3))
+
     let selectedStages (bytes: byte[]) keep =
         let entries = cache.Value
         [| for i = 0 to bytes.Length / 3 - 1 do

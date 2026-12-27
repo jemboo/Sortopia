@@ -24,12 +24,12 @@ module ToroidalDistinctHashesTests =
         Array.init 16 (fun mask -> sortableBoolArray.create(Array.init 4 (fun bit -> mask &&& (1 <<< bit) <> 0), 4<channelCount>))
         |> sortableBinaryTests.create (UMX.tag (guid 1000)) 4<channelCount> |> sortableTests.Bools
     let private mutator =
-        SimpleSorterModelMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
-            (UMX.tag 0.0) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.Simple
+        SorterEncodingMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
+            (UMX.tag 0.0) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.allActive
     let private source sequences =
         let pools: sorterPool array = sequences |> Array.mapi (fun index sequence ->
             let model = msce.create (UMX.tag (guid (100 + index))) 4<channelCount> [||] (sequence |> Array.map Ce.toIndex)
-                        |> simpleSorterModel.Msce |> sorterModel.Simple
+                        |> sorterEncodingModel.Msce |> sorterModel.allActive
             let memberValue: sorterPoolMember = {
                 Id = UMX.tag (guid (if index = 1 then 1 else 10 + index)); Model = model
                 Evaluation = (StandardSgd.evaluateModels options tests 10<ceIndex> [|model|])[0]

@@ -101,11 +101,11 @@ type msuf4RandGen =
 module Msuf4RandGen =
 
     /// Source widths of unfolding levels within one stage, in generation order.
-    let unfoldingWidths channelCount = GenerationValidation.unfoldingWidths simpleSorterModelType.Msuf4 4 channelCount
+    let unfoldingWidths channelCount = GenerationValidation.unfoldingWidths sorterEncoding.Msuf4 4 channelCount
 
     /// Reuse the seed and per-level probabilities unchanged for every suffix stage.
     let create rngFactory channelCount prefix stageLength (seedProbabilities: opsGenRates) (unfoldingProbabilities: opsGenRates list) =
-        GenerationValidation.dimensions simpleSorterModelType.Msuf4 channelCount stageLength
+        GenerationValidation.dimensions sorterEncoding.Msuf4 channelCount stageLength
         GenerationValidation.ops "seedProbabilities" seedProbabilities
         let unfolding = GenerationValidation.unfolding (unfoldingWidths (int channelCount)).Length unfoldingProbabilities
         let rates = uf4GenRates.create (int channelCount) seedProbabilities unfolding

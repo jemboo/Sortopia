@@ -1,6 +1,5 @@
 using System.Globalization;
 using Sortopia.Models.Sorting;
-using Sortopia.Models.Sorting.Simple;
 using Sortopia.Runs;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
@@ -28,30 +27,37 @@ public sealed class PoolMutationRate(paramKey<double> key, double source, Action
 
 public sealed record PoolMutationRateGroup(string Label, PoolMutationRate[] Fields)
 {
-    // Only the editor needs the underlying family. Keep the full model for mutation and evaluation.
-    internal static simpleSorterModel Family(sorterModel model) =>
-        model is sorterModel.SimpleS { Item: { MinPathCount: not null } selected } && selected.Model.IsMsufK
-            ? selected.Model : SorterModel.asSimpleSorterModel(model);
-
     internal static PoolMutationRateGroup[] Create(sorterModel model, parameterSet settings, Action changed)
     {
-        var family = Family(model);
+        var family = model.Kind.Encoding;
         PoolMutationRate Rate(paramKey<double> key, paramKey<double>? legacy = null)
         {
             var saved = settings.TryFind(key) ?? (legacy is null ? null : settings.TryFind(legacy));
             return new(key, saved?.Value ?? throw new ArgumentException($"The snapshot is missing {key.Name}."), changed);
         }
 
-        var actions = new PoolMutationRateGroup(family.IsMsrs ? "MSRS" : "Unfolding", [
-            Rate(ParamKeys.modificationRateKey), Rate(ParamKeys.orthoRateKey),
-            Rate(ParamKeys.paraRateKey), Rate(ParamKeys.selfSymRateKey)]);
-        if (family.IsMsrs) return [actions];
-        var seed = Rate(ParamKeys.seedModificationRateKey);
-        if (family.IsMsuf4) return [new("4-channel seed", [seed]), actions];
-        // Early MSUF_K snapshots used one set of weights for both levels.
-        return [new("MSRS seed", [seed, Rate(ParamKeys.seedOrthoRateKey, ParamKeys.orthoRateKey),
-            Rate(ParamKeys.seedParaRateKey, ParamKeys.paraRateKey),
-            Rate(ParamKeys.seedSelfSymRateKey, ParamKeys.selfSymRateKey)]), actions];
+        PoolMutationRateGroup[] EncodingRates()
+        {
+            var modification = Rate(ParamKeys.modificationRateKey);
+            if (family.IsMsce) return [new("CE sequence", [modification, Rate(ParamKeys.mutationRateKey),
+                Rate(ParamKeys.insertionRateKey), Rate(ParamKeys.deletionRateKey)])];
+            if (family.IsMssi) return [new("Permutation", [modification, Rate(ParamKeys.orthoRateKey), Rate(ParamKeys.paraRateKey)])];
+            var actions = new PoolMutationRateGroup(family.IsMsrs ? "MSRS" : "Unfolding", [
+                modification, Rate(ParamKeys.orthoRateKey), Rate(ParamKeys.paraRateKey), Rate(ParamKeys.selfSymRateKey)]);
+            if (family.IsMsrs) return [actions];
+            var seed = Rate(ParamKeys.seedModificationRateKey);
+            if (family.IsMsuf4 || family.IsMsuf6) return [new(family.IsMsuf4 ? "4-channel seed" : "6-channel seed", [seed]), actions];
+            // Early MSUF_K snapshots used one set of weights for both levels.
+            return [new("MSRS seed", [seed, Rate(ParamKeys.seedOrthoRateKey, ParamKeys.orthoRateKey),
+                Rate(ParamKeys.seedParaRateKey, ParamKeys.paraRateKey),
+                Rate(ParamKeys.seedSelfSymRateKey, ParamKeys.selfSymRateKey)]), actions];
+        }
+
+        var rates = EncodingRates();
+        if (model.Kind.Activation.IsIndependentBoolean || model.Kind.Activation.IsBoundedInteger)
+            rates = [.. rates, new("Activation", [Rate(ParamKeys.activatorMutationRateKey)])];
+        if (model.Kind.IsRanked) rates = [.. rates, new("Ranker", [Rate(ParamKeys.rankerMutationRateKey)])];
+        return rates;
     }
 
     internal parameterSet Apply(parameterSet settings)

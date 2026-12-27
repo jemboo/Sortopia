@@ -12,13 +12,13 @@ open Sortopia.Models.Sorting.Simple
 module MsufK =
     /// Strip as many doublings as possible without going below the smallest MSRS stage.
     let seedWidth width =
-        GenerationValidation.width simpleSorterModelType.MsufK width
+        GenerationValidation.width sorterEncoding.MsufK width
         let mutable seed = width
         while seed >= 8 && seed % 4 = 0 do seed <- seed / 2
         seed
 
     let unfoldingWidths width =
-        GenerationValidation.unfoldingWidths simpleSorterModelType.MsufK (seedWidth width) width
+        GenerationValidation.unfoldingWidths sorterEncoding.MsufK (seedWidth width) width
 
 /// The seed and decisions are the heritable data. A seed can contain an odd
 /// number of two-orbits, including a final orbit without a partner.
@@ -119,7 +119,7 @@ module private Packed20 =
     let validateCopy (bytes: byte[]) =
         if isNull bytes || bytes.Length = 0 || bytes.Length % 2 <> 0 then
             invalidArg "bytes" "Expected two bytes per 20-channel MSUF_K stage."
-        GenerationValidation.dimensions simpleSorterModelType.MsufK 20<channelCount> (UMX.tag (bytes.Length / 2))
+        GenerationValidation.dimensions sorterEncoding.MsufK 20<channelCount> (UMX.tag (bytes.Length / 2))
         let copy = Array.copy bytes
         for i in 0 .. 2 .. copy.Length - 1 do
             if int copy[i] >= SeedCount || int copy[i+1] >= StepCount then
@@ -263,7 +263,7 @@ type msuf_k =
     static member create id channelCount prefix (stages: msufKStage array) =
         let prefix = ModelPrefix.snapshot channelCount prefix
         if isNull stages || stages.Length = 0 then invalidArg "stages" "Supply at least one MSUF_K stage."
-        GenerationValidation.dimensions simpleSorterModelType.MsufK channelCount (UMX.tag stages.Length)
+        GenerationValidation.dimensions sorterEncoding.MsufK channelCount (UMX.tag stages.Length)
         let seedWidth = MsufK.seedWidth (int channelCount)
         if stages |> Array.exists (fun stage -> stage.Order <> int channelCount || int stage.Seed.Order <> seedWidth) then
             invalidArg "stages" "All MSUF_K stages must have matching seed and final widths."
@@ -315,6 +315,11 @@ type msuf_k =
                 |> Expanded
         { x with id = id; stages = stages }
 
+    member internal x.CopyStage(index, target: ce[], offset, count) =
+        match x.stages with
+        | Packed bytes -> Packed20.copyStage bytes index target offset count
+        | Expanded stages -> Array.Copy(Ce.fromPermSi stages[index].MakePerm_Si, 0, target, offset, count)
+
     member internal x.SelectedStages keep =
         match x.stages with
         | Packed bytes -> Packed20.selectedStages bytes keep
@@ -343,15 +348,11 @@ type msuf_k =
         for i = 0 to stop - 1 do
             if active[i] then
                 let count = min perStage (suffix.Length - start)
-                match x.stages with
-                | Packed bytes -> Packed20.copyStage bytes i suffix start count
-                | Expanded stages ->
-                    let ces = Ce.fromPermSi stages[i].MakePerm_Si
-                    Array.Copy(ces, 0, suffix, start, count)
+                x.CopyStage(i, suffix, start, count)
                 start <- start + count
         suffix
 
-    member x.MakeSorter (limit: int<ceLength> option) =
+    member internal x.MakeSuffix (limit: int<ceLength> option) =
         let length = min (int x.CeLength) (int (defaultArg limit x.CeLength))
         if length < 0 then invalidArg "limit" "Suffix CE limit must be nonnegative."
         let suffix = Array.zeroCreate length
@@ -362,4 +363,7 @@ type msuf_k =
             for i in 0 .. (length + perStage - 1) / perStage - 1 do
                 let ces = Ce.fromPermSi stages[i].MakePerm_Si
                 Array.Copy(ces, 0, suffix, i * perStage, min perStage (length - i * perStage))
-        ModelPrefix.materialize x.id x.channelCount x.prefix suffix
+        suffix
+
+    member x.MakeSorter (limit: int<ceLength> option) =
+        ModelPrefix.materialize x.id x.channelCount x.prefix (x.MakeSuffix limit)

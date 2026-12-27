@@ -8,8 +8,8 @@ open Sortopia.Models.Sorting
 
 module internal GenerationValidation =
     let width modelType channelCount =
-        if not (SimpleSorterModelType.supportsChannelCount channelCount modelType) then
-            invalidArg "channelCount" $"{SimpleSorterModelType.toString modelType} requires {SimpleSorterModelType.channelCountRequirement modelType}."
+        if not (SorterEncoding.supportsChannelCount channelCount modelType) then
+            invalidArg "channelCount" $"{SorterEncoding.toString modelType} requires {SorterEncoding.channelCountRequirement modelType}."
 
     let dimensions modelType (channelCount: int<channelCount>) (stages: int<stageLength>) =
         width modelType (int channelCount)

@@ -17,8 +17,8 @@ public sealed class MutationContractTests
         var generation = new SimpleGenerationSettings();
         generation.Configure("msuf_k", width);
         Assert.Equal(depth == 0 ? 1 : 2, generation.Distributions.Count);
-        var parent = SimpleSorterModelGen.makeSorterModelFromId(Guid.Empty, generation.CreateGenerator(8));
-        Assert.Equal(depth, Assert.IsType<simpleSorterModel.MsufK>(parent).Item.P);
+        var parent = SorterEncodingGen.makeSorterModelFromId(Guid.Empty, generation.CreateGenerator(8));
+        Assert.Equal(depth, Assert.IsType<sorterEncodingModel.MsufK>(parent).Item.P);
         var settings = new SorterMutationSettings();
         settings.SelectMethod("msuf_k", width);
         settings.OverallRate.Value = 0.17;
@@ -27,7 +27,7 @@ public sealed class MutationContractTests
         Assert.Equal(depth == 0 ? 1 : 2, table.RowHeaders.Count);
         Assert.Equal(3, table.Columns);
         for (var i = 0; i < table.Cells.Count; i++) table.Cells[i].Value = i / 10.0;
-        var mutator = Assert.IsType<simpleSorterModelMutator.SmmMsufKRandMutate>(settings.Create(parent)).Item;
+        var mutator = Assert.IsType<sorterEncodingMutator.SmmMsufKRandMutate>(settings.Create(parent)).Item;
         Assert.Equal(0.17, mutator.SeedModificationRate);
         Assert.Equal(depth == 0 ? 0 : 0.32, mutator.ModificationRate);
         Assert.Equal((0.0, 0.1, 0.2), (mutator.SeedOrthoRate, mutator.SeedParaRate, mutator.SeedSelfSymRate));
@@ -63,14 +63,14 @@ public sealed class MutationContractTests
         var parent = RandomNetwork.generateModel(method, width, 16, Guid.Parse("8741ece5-b169-45ba-8556-c87329db496d"));
         var before = Modes(parent);
         var mutator = settings.Create(parent);
-        simpleSorterModel Mutate(simpleSorterModelMutator m) =>
-            SimpleSorterModelMutator.makeMutantSorterModelFromIndexAndMod(m, parent, 3, 7);
+        sorterEncodingModel Mutate(sorterEncodingMutator m) =>
+            SorterEncodingMutator.makeMutantSorterModelFromIndexAndMod(m, parent, 3, 7);
         var child = Mutate(mutator);
         var after = Modes(child);
         for (var stage = 0; stage < before.Length; stage++)
             for (var step = 0; step <= stepCount; step++)
                 Assert.Equal(before[stage][step].Select(mode => (mode + step + 1) % tables[step + 1].Parameters.Columns), after[stage][step]);
-        Assert.Equal(SimpleSorterModel.getId(child), SimpleSorterModelMutator.makeMutantSorterModelIdFromIndexAndMod(mutator, parent, 3, 7));
+        Assert.Equal(SorterEncodingModel.getId(child), SorterEncodingMutator.makeMutantSorterModelIdFromIndexAndMod(mutator, parent, 3, 7));
 
         // Disable just one unfolding step (or the seed for a seed-only sorter).
         var disabled = Math.Min(1, stepCount);
@@ -86,7 +86,7 @@ public sealed class MutationContractTests
         settings.OverallRate.Value = 0.4;
         foreach (var cell in tables[0].Parameters.Cells) cell.Value = 0.5;
         var scaled = settings.Create(parent);
-        if (scaled is simpleSorterModelMutator.SmmMsuf4RandMutate uf4)
+        if (scaled is sorterEncodingMutator.SmmMsuf4RandMutate uf4)
         {
             Assert.Equal(0.8, uf4.Item.Uf4MutationRates.SeedOpsTransitionRates.OrthoRates.NoActionRate, 12);
             Assert.All(uf4.Item.Uf4MutationRates.TwoOrbitPairOpsTransitionRates.RatesArray,
@@ -94,19 +94,19 @@ public sealed class MutationContractTests
         }
         else
         {
-            var uf6 = Assert.IsType<simpleSorterModelMutator.SmmMsuf6RandMutate>(scaled);
+            var uf6 = Assert.IsType<sorterEncodingMutator.SmmMsuf6RandMutate>(scaled);
             Assert.Equal(0.8, uf6.Item.Uf6MutationRates.Seed6TransitionRates.Para4Rates.NoActionRate, 12);
             Assert.All(uf6.Item.Uf6MutationRates.OpsTransitionRates.RatesArray,
                 rate => Assert.Equal(0.8, rate.SelfReflRates.NoActionRate, 12));
         }
     }
 
-    private static int[][][] Modes(simpleSorterModel model) => model switch
+    private static int[][][] Modes(sorterEncodingModel model) => model switch
     {
-        simpleSorterModel.Msuf4 uf4 => uf4.Item.TwoOrbitUnfolder4s.Select(stage =>
+        sorterEncodingModel.Msuf4 uf4 => uf4.Item.TwoOrbitUnfolder4s.Select(stage =>
             new[] { new[] { stage.SeedTwoOrbitPairType.Tag } }.Concat(stage.TwoOrbitUnfolderSteps
                 .Select(step => step.TwoOrbitPairTypes.Select(mode => mode.Tag).ToArray())).ToArray()).ToArray(),
-        simpleSorterModel.Msuf6 uf6 => uf6.Item.TwoOrbitUnfolder6s.Select(stage =>
+        sorterEncodingModel.Msuf6 uf6 => uf6.Item.TwoOrbitUnfolder6s.Select(stage =>
             new[] { new[] { stage.Seed6TwoOrbitType.Tag } }.Concat(stage.TwoOrbitUnfolderSteps
                 .Select(step => step.TwoOrbitPairTypes.Select(mode => mode.Tag).ToArray())).ToArray()).ToArray(),
         _ => throw new ArgumentException("Expected an unfolding model.")
@@ -138,8 +138,8 @@ public sealed class MutationContractTests
     {
         var seed = new unfoldingMutationStep(1, new double[3, 3]);
         var step = new unfoldingMutationStep(1, new double[3, 3]);
-        simpleSorterModelMutator Make(int width, double overall, unfoldingMutationStep s, params unfoldingMutationStep[] steps) =>
-            SimpleSorterModelMutator.getMsuf4ModelMutatorByStep(width, rngFactory.SmxFactory, overall, s, steps, mutatorVariant.V1);
+        sorterEncodingMutator Make(int width, double overall, unfoldingMutationStep s, params unfoldingMutationStep[] steps) =>
+            SorterEncodingMutator.getMsuf4ModelMutatorByStep(width, rngFactory.SmxFactory, overall, s, steps, mutatorVariant.V1);
         Assert.Throws<ArgumentException>(() => Make(16, 1, seed, step));
         Assert.Throws<ArgumentException>(() => Make(12, 1, seed, step));
         Assert.Throws<ArgumentException>(() => Make(8, 1, new(1, new double[2, 3]), step));
@@ -148,7 +148,7 @@ public sealed class MutationContractTests
         seed.TransitionWeights[0, 0] = -1;
         Assert.Throws<ArgumentException>(() => Make(8, 1, seed, step));
         seed.TransitionWeights[0, 0] = 0;
-        var zero = Assert.IsType<simpleSorterModelMutator.SmmMsuf4RandMutate>(Make(8, 1, seed, step));
+        var zero = Assert.IsType<sorterEncodingMutator.SmmMsuf4RandMutate>(Make(8, 1, seed, step));
         Assert.Equal(1, zero.Item.Uf4MutationRates.SeedOpsTransitionRates.OrthoRates.NoActionRate);
         Assert.Equal(1, zero.Item.Uf4MutationRates.TwoOrbitPairOpsTransitionRates.RatesArray[0].ParaRates.NoActionRate);
     }
@@ -175,16 +175,16 @@ public sealed class MutationContractTests
         var v = variant == "V2" ? mutatorVariant.V2 : mutatorVariant.V1;
         var expected = method switch
         {
-            "msce" => SimpleSorterModelMutator.getMsceModelMutator(rng, false, P(0), P(1), P(2), P(3), v),
-            "mssi" => SimpleSorterModelMutator.getMssiModelMutator(rng, true, P(0), P(1), P(2), v),
-            _ => SimpleSorterModelMutator.getMsrsModelMutator(rng, true, P(0), P(1), P(2), P(3), v)
+            "msce" => SorterEncodingMutator.getMsceModelMutator(rng, false, P(0), P(1), P(2), P(3), v),
+            "mssi" => SorterEncodingMutator.getMssiModelMutator(rng, true, P(0), P(1), P(2), v),
+            _ => SorterEncodingMutator.getMsrsModelMutator(rng, true, P(0), P(1), P(2), P(3), v)
         };
         var actual = settings.Create(model);
         Assert.Equal(expected, actual);
-        var expectedChild = SimpleSorterModelMutator.makeMutantSorterModelFromIndexAndMod(expected, model, 3, 7);
-        var child = SimpleSorterModelMutator.makeMutantSorterModelFromIndexAndMod(actual, model, 3, 7);
+        var expectedChild = SorterEncodingMutator.makeMutantSorterModelFromIndexAndMod(expected, model, 3, 7);
+        var child = SorterEncodingMutator.makeMutantSorterModelFromIndexAndMod(actual, model, 3, 7);
         Assert.Equal(expectedChild, child);
-        Assert.Equal(SimpleSorterModel.getId(expectedChild), SimpleSorterModelMutator.makeMutantSorterModelIdFromIndexAndMod(actual, model, 3, 7));
+        Assert.Equal(SorterEncodingModel.getId(expectedChild), SorterEncodingMutator.makeMutantSorterModelIdFromIndexAndMod(actual, model, 3, 7));
     }
 
     [Fact]

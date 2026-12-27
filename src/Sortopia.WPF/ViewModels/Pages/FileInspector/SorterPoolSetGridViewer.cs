@@ -34,7 +34,8 @@ public sealed record GridFileInfo(string FullPath, string ProjectName, string Fu
         var data = json.RootElement;
         if (!data.TryGetProperty("FunctionName", out var function)) return null;
         var name = function.GetString() ?? "";
-        if (!name.StartsWith("sorter-sgd.toroidal-standard.", StringComparison.Ordinal)
+        if (name != ResultsFunctionNames.toroidalSgd
+            && !name.StartsWith("sorter-sgd.toroidal-standard.", StringComparison.Ordinal)
             && !name.StartsWith("sorter-sgd.toroidal-scan.", StringComparison.Ordinal)
             && !name.StartsWith("sorter-sgd.toroidal-diffuse.", StringComparison.Ordinal)
             && !name.StartsWith("sorter-sgd.toroidal.", StringComparison.Ordinal)) return null;

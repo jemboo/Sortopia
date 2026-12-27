@@ -62,7 +62,7 @@ public sealed class FunctionNameSelectorTests
         Assert.True(setup.IsSetupCatalog); Assert.False(results.IsSetupCatalog);
         Assert.Equal(SetupFunctionCatalog.functions.Keys, setup.Choices);
         Assert.DoesNotContain(ResultsFunctionNames.sorterEval, setup.Choices);
-        Assert.True(results.IsEnabled); Assert.Equal(ResultsFunctionCatalog.functions.Keys, results.Choices);
+        Assert.True(results.IsEnabled); Assert.Equal(FunctionCatalogTests.NewBranchFunctions, results.Choices);
         var tree = (TreeView)setup.FindName("FunctionTree");
         var button = (Button)setup.FindName("ChooseFunction");
         var popup = (Popup)setup.FindName("PickerPopup");

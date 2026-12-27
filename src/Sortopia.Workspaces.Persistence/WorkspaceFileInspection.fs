@@ -56,7 +56,8 @@ module WorkspaceFileInspection =
             paths
             |> Seq.filter (fun path ->
                 token.ThrowIfCancellationRequested()
-                String.IsNullOrEmpty filter || Path.GetFileName(path).Contains(filter, StringComparison.OrdinalIgnoreCase))
+                not (path.EndsWith(".msgpack.kind", StringComparison.OrdinalIgnoreCase)) &&
+                (String.IsNullOrEmpty filter || Path.GetFileName(path).Contains(filter, StringComparison.OrdinalIgnoreCase)))
             |> Seq.skipWhile (let mutable skipped = 0 in fun _ -> skipped <- skipped + 1; skipped <= offset)
             |> Seq.choose (fun path ->
                 try Some(entry path) with :? FileNotFoundException | :? DirectoryNotFoundException -> None)

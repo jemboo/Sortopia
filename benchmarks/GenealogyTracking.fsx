@@ -77,15 +77,15 @@ for name, uf4, width, size, children, testCount, generations, intervals in cases
     let generations = sweep |> Option.map _.Generations |> Option.defaultValue generations
     let channels = UMX.tag<channelCount> width
     let stages = if width = 8 then 6 else 12
-    let generator = SimpleSorterModelGen.makeUniform rngFactory.SmxFactory channels [||] (UMX.tag stages)
-                        (if uf4 then simpleSorterModelType.Msuf4 else simpleSorterModelType.Msrs) (UMX.tag true)
-    let models = SimpleSorterModelGen.makeSorterModelsFromIndexSpan 0<sorterCount> (UMX.tag size) generator |> Array.map sorterModel.Simple
+    let generator = SorterEncodingGen.makeUniform rngFactory.SmxFactory channels [||] (UMX.tag stages)
+                        (if uf4 then sorterEncoding.Msuf4 else sorterEncoding.Msrs) (UMX.tag true)
+    let models = SorterEncodingGen.makeSorterModelsFromIndexSpan 0<sorterCount> (UMX.tag size) generator |> Array.map sorterModel.allActive
     let source = sorterModelSet.create (id 123) models (UMX.tag (stages * width / 2))
     let tests = Array.init testCount (fun mask -> sortableBoolArray.create(Array.init width (fun bit -> mask &&& (1 <<< bit) <> 0), channels))
                 |> fun rows -> sortableBinaryTests.create (id 456) channels rows |> sortableTests.Bools
     let mutator =
-        (if uf4 then SimpleSorterModelMutator.getMsuf4ModelMutator channels rngFactory.SmxFactory (UMX.tag true) (UMX.tag 0.4) (UMX.tag 0.4) (UMX.tag 1.) (UMX.tag 1.) (UMX.tag 1.) mutatorVariant.V1
-         else SimpleSorterModelMutator.getMsrsModelMutator rngFactory.SmxFactory (UMX.tag true) (UMX.tag 0.4) (UMX.tag 1.) (UMX.tag 1.) (UMX.tag 1.) mutatorVariant.V1) |> sorterModelMutator.Simple
+        (if uf4 then SorterEncodingMutator.getMsuf4ModelMutator channels rngFactory.SmxFactory (UMX.tag true) (UMX.tag 0.4) (UMX.tag 0.4) (UMX.tag 1.) (UMX.tag 1.) (UMX.tag 1.) mutatorVariant.V1
+         else SorterEncodingMutator.getMsrsModelMutator rngFactory.SmxFactory (UMX.tag true) (UMX.tag 0.4) (UMX.tag 1.) (UMX.tag 1.) (UMX.tag 1.) mutatorVariant.V1) |> sorterModelMutator.allActive
     let settings = { PoolCount = 1; SortersPerPool = size; InitialSorterModelCount = 1 * size; ParentSorterFraction = 0.0; ChildrenPerParent = children; Generations = generations
                      MutationMod = 17; InitialSorterSelection = (initialSorterSelection.Random (rngType.Smx, 42)); AdjustCeLengthFrequency = Int32.MaxValue
                      SortedFractionForSizeCutoff = 1.; PrioritizeNewMutants = true; DistinctSorterHashes = distinctSorterHashes.None; SelectionMeasure = SorterEvalMeasure.stageBiased_UnsortedCount; Lifespan = 0; TrackGenealogy = true }

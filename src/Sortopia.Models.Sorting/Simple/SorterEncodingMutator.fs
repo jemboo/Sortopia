@@ -4,6 +4,7 @@ open FSharp.UMX
 open Sortopia.Core
 open Sortopia.Permutations
 open Sortopia.Sorting
+open Sortopia.Sorting.Networks
 open Sortopia.Models.Sorting
 open Sortopia.Models.Sorting.Simple
 open Sortopia.Models.Sorting.Simple.Ce
@@ -14,7 +15,7 @@ open Sortopia.Models.Sorting.Simple.Uf6
 open Sortopia.Models.Sorting.Simple.UfK
 
 
-type simpleSorterModelMutator =
+type sorterEncodingMutator =
      | SmmMsceRandMutate of msceRandMutate
      | SmmMssiRandMutate of mssiRandMutate
      | SmmMsrsRandMutate of msrsRandMutate
@@ -28,9 +29,27 @@ type unfoldingMutationStep =
       TransitionWeights: float[,] }
 
 
-module SimpleSorterModelMutator =
+module SorterEncodingMutator =
 
-    let getId (model:simpleSorterModelMutator) : Guid<sorterModelMutatorId> =
+    let getKind (encoding: sorterEncodingMutator) =
+        match encoding with
+        | SmmMsceRandMutate _ -> sorterEncoding.Msce
+        | SmmMssiRandMutate _ -> sorterEncoding.Mssi
+        | SmmMsrsRandMutate _ -> sorterEncoding.Msrs
+        | SmmMsuf4RandMutate _ -> sorterEncoding.Msuf4
+        | SmmMsuf6RandMutate _ -> sorterEncoding.Msuf6
+        | SmmMsufKRandMutate _ -> sorterEncoding.MsufK
+
+    let internal rngFactory (encoding: sorterEncodingMutator) =
+        match encoding with
+        | SmmMsceRandMutate value -> value.RngFactory
+        | SmmMssiRandMutate value -> value.RngFactory
+        | SmmMsrsRandMutate value -> value.RngFactory
+        | SmmMsuf4RandMutate value -> value.RngFactory
+        | SmmMsuf6RandMutate value -> value.RngFactory
+        | SmmMsufKRandMutate value -> value.RngFactory
+
+    let getId (model:sorterEncodingMutator) : Guid<sorterModelMutatorId> =
         match model with
         | SmmMsceRandMutate msce -> msce.Id
         | SmmMssiRandMutate mssi -> mssi.Id
@@ -47,14 +66,14 @@ module SimpleSorterModelMutator =
                 (mutationRate: float<mutationRate>)
                 (insertionRate: float<insertionRate>)
                 (deletionRate: float<deletionRate>)
-                (mutVariant : mutatorVariant) : simpleSorterModelMutator =
+                (mutVariant : mutatorVariant) : sorterEncodingMutator =
             msceRandMutate.create rngFactory
                     (indelRates.createMod
                             (%modificationRate, %mutationRate, %insertionRate, %deletionRate)
                     )
                     (%excludeSelfCe)
                     mutVariant
-            |> simpleSorterModelMutator.SmmMsceRandMutate
+            |> sorterEncodingMutator.SmmMsceRandMutate
 
 
     let getMssiModelMutator
@@ -63,12 +82,12 @@ module SimpleSorterModelMutator =
                 (modificationRate: float<modificationRate>)
                 (orthoRate: float<orthoRate>)
                 (paraRate: float<paraRate>)
-                (mutVariant : mutatorVariant) : simpleSorterModelMutator =
+                (mutVariant : mutatorVariant) : sorterEncodingMutator =
 
             mssiRandMutate.create rngFactory
                     (opActionRates.createMod (%modificationRate, %orthoRate, %paraRate))
                     mutVariant
-            |> simpleSorterModelMutator.SmmMssiRandMutate
+            |> sorterEncodingMutator.SmmMssiRandMutate
 
 
     let getMsrsModelMutator
@@ -78,11 +97,11 @@ module SimpleSorterModelMutator =
                 (orthoRate: float<orthoRate>)
                 (paraRate: float<paraRate>)
                 (selfSymRate: float<selfSymRate>)
-                (mutVariant : mutatorVariant) : simpleSorterModelMutator =
+                (mutVariant : mutatorVariant) : sorterEncodingMutator =
             msrsRandMutate.create rngFactory
                     (opsActionRates.createMod %modificationRate %orthoRate %paraRate %selfSymRate)
                     mutVariant
-            |> simpleSorterModelMutator.SmmMsrsRandMutate
+            |> sorterEncodingMutator.SmmMsrsRandMutate
 
 
     let getMsuf4ModelMutator
@@ -94,7 +113,7 @@ module SimpleSorterModelMutator =
                 (orthoRate: float<orthoRate>)
                 (paraRate: float<paraRate>)
                 (selfSymRate: float<selfSymRate>)
-                (mutVariant : mutatorVariant) : simpleSorterModelMutator =
+                (mutVariant : mutatorVariant) : sorterEncodingMutator =
 
             let opsSeedActionRates =
                 opsActionRates.createMod %seedModificationRate %orthoRate %paraRate %selfSymRate
@@ -129,7 +148,7 @@ module SimpleSorterModelMutator =
 
 
             msuf4RandMutate.create rngFactory uf4MutRates mutVariant
-            |> simpleSorterModelMutator.SmmMsuf4RandMutate
+            |> sorterEncodingMutator.SmmMsuf4RandMutate
 
 
     let getMsuf6ModelMutator
@@ -141,7 +160,7 @@ module SimpleSorterModelMutator =
                 (orthoRate: float<orthoRate>)
                 (paraRate: float<paraRate>)
                 (selfSymRate: float<selfSymRate>)
-                (mutVariant : mutatorVariant) : simpleSorterModelMutator =
+                (mutVariant : mutatorVariant) : sorterEncodingMutator =
 
             let seed6ActionRates =
                 seed6ActionRates.createUniform (%seedModificationRate)
@@ -164,7 +183,7 @@ module SimpleSorterModelMutator =
                                     seed6TransitionRates
                                     opsTransitionRates)
                   mutVariant
-            |> simpleSorterModelMutator.SmmMsuf6RandMutate
+            |> sorterEncodingMutator.SmmMsuf6RandMutate
 
     let getMsufKModelMutator rngFactory
             (seedModificationRate: float<seedModificationRate>) (modificationRate: float<modificationRate>)
@@ -229,8 +248,8 @@ module SimpleSorterModelMutator =
 
 
     let makeMutantSorterModelIdFromIndexAndMod
-                (mutatorModel: simpleSorterModelMutator)
-                (parentModel: simpleSorterModel)
+                (mutatorModel: sorterEncodingMutator)
+                (parentModel: sorterEncodingModel)
                 (index: int<mutationIndex>)
                 (modd: int<mutationMod>) : Guid<sorterModelId> =
         match (mutatorModel, parentModel) with
@@ -244,58 +263,61 @@ module SimpleSorterModelMutator =
 
 
     let makeMutantSorterModelFromIndexAndMod
-                (mutatorModel: simpleSorterModelMutator)
-                (parentModel: simpleSorterModel)
+                (mutatorModel: sorterEncodingMutator)
+                (parentModel: sorterEncodingModel)
                 (index: int<mutationIndex>)
-                (modd: int<mutationMod>): simpleSorterModel =
+                (modd: int<mutationMod>): sorterEncodingModel =
         match (mutatorModel, parentModel) with
-        | (SmmMsceRandMutate msce, Msce parent) -> msce.MakeSorterModelFromIndexAndMod parent index modd |> simpleSorterModel.Msce
-        | (SmmMssiRandMutate mssi, Mssi parent) -> mssi.MakeSorterModelFromIndexAndMod parent index modd |> simpleSorterModel.Mssi
-        | (SmmMsrsRandMutate msrs, Msrs parent) -> msrs.MakeSorterModelFromIndexAndMod parent index modd |> simpleSorterModel.Msrs
-        | (SmmMsuf4RandMutate msuf4, Msuf4 parent) -> msuf4.MakeSorterModelFromIndexAndMod parent index modd |> simpleSorterModel.Msuf4
-        | (SmmMsuf6RandMutate msuf6, Msuf6 parent) -> msuf6.MakeSorterModelFromIndexAndMod parent index modd |> simpleSorterModel.Msuf6
-        | (SmmMsufKRandMutate msufK, MsufK parent) -> msufK.MakeSorterModelFromIndexAndMod parent index modd |> simpleSorterModel.MsufK
+        | (SmmMsceRandMutate msce, Msce parent) -> msce.MakeSorterModelFromIndexAndMod parent index modd |> sorterEncodingModel.Msce
+        | (SmmMssiRandMutate mssi, Mssi parent) -> mssi.MakeSorterModelFromIndexAndMod parent index modd |> sorterEncodingModel.Mssi
+        | (SmmMsrsRandMutate msrs, Msrs parent) -> msrs.MakeSorterModelFromIndexAndMod parent index modd |> sorterEncodingModel.Msrs
+        | (SmmMsuf4RandMutate msuf4, Msuf4 parent) -> msuf4.MakeSorterModelFromIndexAndMod parent index modd |> sorterEncodingModel.Msuf4
+        | (SmmMsuf6RandMutate msuf6, Msuf6 parent) -> msuf6.MakeSorterModelFromIndexAndMod parent index modd |> sorterEncodingModel.Msuf6
+        | (SmmMsufKRandMutate msufK, MsufK parent) -> msufK.MakeSorterModelFromIndexAndMod parent index modd |> sorterEncodingModel.MsufK
         | _ -> failwith "Mutator and parent model types do not match."
 
 
     let makeMutantSorterModelFromId
-                (mutatorModel: simpleSorterModelMutator)
-                (parentModel: simpleSorterModel)
-                (sorterModelId: Guid<sorterModelId>) : simpleSorterModel =
+                (mutatorModel: sorterEncodingMutator)
+                (parentModel: sorterEncodingModel)
+                (sorterModelId: Guid<sorterModelId>) : sorterEncodingModel =
 
         match (mutatorModel, parentModel) with
-        | (SmmMsceRandMutate msce, Msce parent) -> msce.MakeSorterModelFromId parent sorterModelId |> simpleSorterModel.Msce
-        | (SmmMssiRandMutate mssi, Mssi parent) -> mssi.MakeSorterModelFromId parent sorterModelId |> simpleSorterModel.Mssi
-        | (SmmMsrsRandMutate msrs, Msrs parent) -> msrs.MakeSorterModelFromId parent sorterModelId |> simpleSorterModel.Msrs
-        | (SmmMsuf4RandMutate msuf4, Msuf4 parent) -> msuf4.MakeSorterModelFromId parent sorterModelId |> simpleSorterModel.Msuf4
-        | (SmmMsuf6RandMutate msuf6, Msuf6 parent) -> msuf6.MakeSorterModelFromId parent sorterModelId |> simpleSorterModel.Msuf6
-        | (SmmMsufKRandMutate msufK, MsufK parent) -> msufK.MakeSorterModelFromId parent sorterModelId |> simpleSorterModel.MsufK
+        | (SmmMsceRandMutate msce, Msce parent) -> msce.MakeSorterModelFromId parent sorterModelId |> sorterEncodingModel.Msce
+        | (SmmMssiRandMutate mssi, Mssi parent) -> mssi.MakeSorterModelFromId parent sorterModelId |> sorterEncodingModel.Mssi
+        | (SmmMsrsRandMutate msrs, Msrs parent) -> msrs.MakeSorterModelFromId parent sorterModelId |> sorterEncodingModel.Msrs
+        | (SmmMsuf4RandMutate msuf4, Msuf4 parent) -> msuf4.MakeSorterModelFromId parent sorterModelId |> sorterEncodingModel.Msuf4
+        | (SmmMsuf6RandMutate msuf6, Msuf6 parent) -> msuf6.MakeSorterModelFromId parent sorterModelId |> sorterEncodingModel.Msuf6
+        | (SmmMsufKRandMutate msufK, MsufK parent) -> msufK.MakeSorterModelFromId parent sorterModelId |> sorterEncodingModel.MsufK
         | _ -> failwith "Mutator and parent model types do not match."
 
 
-    // Helper to extract the ID from a parent model
-    let private getParentId (parentModel: simpleSorterModel) : Guid<sorterModelId> =
-        match parentModel with
-        | Msce parent  -> parent.Id
-        | Mssi parent  -> parent.Id
-        | Msrs parent  -> parent.Id
-        | Msuf4 parent -> parent.Id
-        | Msuf6 parent -> parent.Id
-        | MsufK parent -> parent.Id
-
+    /// Carry caller-supplied data with each entry during mutation. Only MSCE can insert or delete entries.
+    let internal mutateWithEntries encoding parent (id: Guid<sorterModelId>) initial values =
+        match encoding, parent with
+        | SmmMsceRandMutate mutator, sorterEncodingModel.Msce source ->
+            let rng = mutator.RngFactory.Create %id
+            let newCode () = Ce.generateCeCode %mutator.ExcludeSelfCe (int source.ChannelCount) rng.NextIndex
+            let entries =
+                Array.zip source.CeCodes values
+                |> IndelRates.mutate mutator.IndelRates (fun () -> newCode (), initial)
+                    (fun (_, activator) -> newCode (), activator) rng.NextFloat
+            let codes, flags = Array.unzip entries
+            msce.create id source.ChannelCount source.Prefix codes |> sorterEncodingModel.Msce, flags
+        | _ -> makeMutantSorterModelFromId encoding parent id, values
 
     // creates a map from mutant sorterModeIds to their parent sorterModelIds for a given list of mutant sorterModelIds,
     // and a count of how many mutants were generated from each parent. [| 0 .. (count -1)|] are the indices used to
     // generate mutant sorterModelIds from each of the parent sorterModelIds.
     let makeMutantIdToParentIdMap
-                (mutatorModel: simpleSorterModelMutator)
-                (parentModels: simpleSorterModel [])
+                (mutatorModel: sorterEncodingMutator)
+                (parentModels: sorterEncodingModel [])
                 (count: int)
                 (modd: int<mutationMod>) : Map<Guid<sorterModelId>, Guid<sorterModelId>> =
 
         parentModels
         |> Array.collect (fun parentModel ->
-            let parentId = getParentId parentModel
+            let parentId = SorterEncodingModel.getId parentModel
             Array.init count (fun index ->
                 let mutantId = makeMutantSorterModelIdFromIndexAndMod
                                         mutatorModel
@@ -306,4 +328,3 @@ module SimpleSorterModelMutator =
             )
         )
         |> Map.ofArray
-

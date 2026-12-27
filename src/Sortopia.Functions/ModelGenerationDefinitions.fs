@@ -16,7 +16,7 @@ module internal ModelGenerationDefinitions =
         Save: runHost -> unit
     }
 
-    let private create includeTests source (algorithm: simpleModelAlgorithm) constructor =
+    let private create includeTests source (algorithm: encodingRecipe) constructor =
         let modelKeys = ModelGenerators.keys source algorithm constructor
                         @ (if includeTests then EvaluationInputSelection.parameters else [])
         let modelOutput = { DataType = modelsType; ParameterKeys = InputGenerators.queryKeys modelKeys; Dependencies = [] }

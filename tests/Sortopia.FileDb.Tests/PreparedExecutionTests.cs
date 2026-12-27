@@ -253,22 +253,24 @@ public sealed partial class PreparedExecutionTests : IDisposable
             foreach (var model in models.SorterModels)
             {
                 Assert.Empty(Sortopia.Models.Sorting.SorterModel.getPrefix(model));
-                var simple = family switch {
-                    "SimpleR" => Assert.IsType<Sortopia.Models.Sorting.sorterModel.SimpleR>(model).Item.Model,
-                    "SimpleS" or "MaxPaths" => Assert.IsType<Sortopia.Models.Sorting.sorterModel.SimpleS>(model).Item.Model,
-                    _ => Assert.IsType<Sortopia.Models.Sorting.sorterModel.Simple>(model).Item };
+                var simple = model.Encoding;
+                Assert.True(family switch {
+                    "SimpleR" => model.Kind.Activation.IsBoundedInteger,
+                    "SimpleS" => model.Kind.Activation.IsIndependentBoolean,
+                    "MaxPaths" => model.Kind.Activation.IsPathThreshold,
+                    _ => model.Kind.Activation.IsAllActive });
                 if (family == "MaxPaths")
                 {
-                    var selected = Assert.IsType<Sortopia.Models.Sorting.sorterModel.SimpleS>(model).Item;
+                    var selected = model;
                     Assert.Equal(44, selected.MinPathCount.Value);
-                    Assert.Equal(Sortopia.Models.Sorting.Simple.simpleSorterModelS.createWithMinPathCount(simple, 44).Activators, selected.Activators);
+                    Assert.Equal(Sortopia.Models.Sorting.sorterModel.createWithMinPathCount(simple, 44).ActiveMask, selected.ActiveMask);
                 }
-                if (model is Sortopia.Models.Sorting.sorterModel.SimpleR activated)
+                if (model.Activation is Sortopia.Models.Sorting.sorterActivation.BoundedInteger activated)
                 {
-                    Assert.Equal(2, activated.Item.AMax);
-                    Assert.All(activated.Item.Activators, value => Assert.Equal(-1, value));
+                    Assert.Equal(2, activated.aMax);
+                    Assert.All(activated.activators, value => Assert.Equal(-1, value));
                 }
-                var uf6 = Assert.IsType<Sortopia.Models.Sorting.Simple.simpleSorterModel.Msuf6>(simple).Item;
+                var uf6 = Assert.IsType<Sortopia.Models.Sorting.Simple.sorterEncodingModel.Msuf6>(simple).Item;
                 Assert.All(uf6.TwoOrbitUnfolder6s, stage => {
                     Assert.True(stage.Seed6TwoOrbitType.IsPara4);
                     Assert.All(stage.TwoOrbitUnfolderSteps.Single().TwoOrbitPairTypes, pair => Assert.True(pair.IsPara));

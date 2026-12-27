@@ -71,11 +71,11 @@ let initialNetworks = phase "Build initial networks" (fun () -> networks seeds (
 let finalNetworks = phase "Build final networks" (fun () -> networks (final.Pools[0].Members |> Array.map _.Model) (int (float final.Pools[0].RawCeLength * 1.1)))
 let p = item.Parameters
 let required key = FunctionParameters.required key p
-let mutator = SimpleSorterModelMutator.getMsuf4ModelMutator width
+let mutator = SorterEncodingMutator.getMsuf4ModelMutator width
                   (required ParamKeys.rngTypeKey |> RngType.fromString |> RngFactory.create) (UMX.tag true)
                   (required ParamKeys.seedModificationRateKey |> UMX.tag) (required ParamKeys.modificationRateKey |> UMX.tag)
                   (required ParamKeys.orthoRateKey |> UMX.tag) (required ParamKeys.paraRateKey |> UMX.tag) (required ParamKeys.selfSymRateKey |> UMX.tag)
-                  (required ParamKeys.mutatorVariantKey |> MutatorVariant.fromString) |> sorterModelMutator.Simple
+                  (required ParamKeys.mutatorVariantKey |> MutatorVariant.fromString) |> sorterModelMutator.allActive
 phase "Mutate 32 seeds" (fun () -> seeds |> Array.map (fun model -> SorterModelMutator.makeMutantSorterModelFromIndexAndMod mutator model (UMX.tag 0) (UMX.tag 0))) |> ignore
 
 let benchmarkProcess = Process.GetCurrentProcess()

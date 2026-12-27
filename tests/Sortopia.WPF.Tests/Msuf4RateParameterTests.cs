@@ -56,10 +56,8 @@ public sealed class Msuf4RateParameterTests
     {
         var output = Assert.IsType<sortopiaStorageData.SorterModelSet>(Assert.Single(CatalogTestHost.Invoke(phase == "setup",
             phase == "setup" ? editor.SetupFunctionName : editor.ResultsFunctionName, parameters))).Item;
-        var simple = Assert.Single(output.SorterModels) switch {
-            sorterModel.Simple value => value.Item, sorterModel.SimpleR value => value.Item.Model,
-            sorterModel.SimpleS value => value.Item.Model, _ => throw new InvalidOperationException() };
-        return Assert.IsType<simpleSorterModel.Msuf4>(simple).Item;
+        var simple = Assert.Single(output.SorterModels).Encoding;
+        return Assert.IsType<sorterEncodingModel.Msuf4>(simple).Item;
     }
 
     [Theory]
@@ -72,13 +70,13 @@ public sealed class Msuf4RateParameterTests
         int levels = width == 4 ? 0 : width == 8 ? 1 : 2;
         var prefix = phase == "prefix" ? SorterDataParse.getCeArrayFromPrefixLib(parameters.TryFind(ParamKeys.prefixLibIdKey).Value).Value : [];
         var generator = Msuf4RandGen.create(rngFactory.SmxFactory, width, prefix,
-            SimpleSorterStageLengths.stageLength50(width, phase == "prefix" ? 1 : 0, simpleSorterModelType.Msuf4),
+            SimpleSorterStageLengths.stageLength50(width, phase == "prefix" ? 1 : 0, sorterEncoding.Msuf4),
             rates, ListModule.OfSeq(Enumerable.Repeat(rates, levels)));
-        var baseGenerator = simpleSorterModelGen.NewSmmMsuf4RandGen(generator);
+        var baseGenerator = sorterEncodingGen.NewSmmMsuf4RandGen(generator);
         var expectedId = family switch {
-            "SimpleR" => simpleSorterModelRGen.create(baseGenerator, parameters.TryFind(ParamKeys.aMaxKey).Value,
+            "SimpleR" => sorterModelGen.bounded(baseGenerator, parameters.TryFind(ParamKeys.aMaxKey).Value,
                 parameters.TryFind(ParamKeys.aInitialKey).Value).MakeSorterModelId(0),
-            "SimpleS" => simpleSorterModelSGen.create(baseGenerator, parameters.TryFind(ParamKeys.activationProbabilityKey).Value).MakeSorterModelId(0),
+            "SimpleS" => sorterModelGen.independent(baseGenerator, parameters.TryFind(ParamKeys.activationProbabilityKey).Value).MakeSorterModelId(0),
             _ => generator.MakeSorterModelId(0)
         };
         var expected = generator.MakeSorterModelFromId(expectedId);
@@ -171,10 +169,10 @@ public sealed class Msuf4RateParameterTests
     {
         var (editor, parameters) = Configure("prefix", "Simple", 16, 1, 0, 0);
         var parent = Generate("prefix", editor, parameters);
-        var mutation = SimpleSorterModelMutator.getMsuf4ModelMutator(16, rngFactory.SmxFactory, true,
+        var mutation = SorterEncodingMutator.getMsuf4ModelMutator(16, rngFactory.SmxFactory, true,
             1, 1, 0, 1, 0, MutatorVariant.fromString(variant));
-        var child = Assert.IsType<simpleSorterModel.Msuf4>(SimpleSorterModelMutator.makeMutantSorterModelFromIndexAndMod(
-            mutation, simpleSorterModel.NewMsuf4(parent), 0, 0)).Item;
+        var child = Assert.IsType<sorterEncodingModel.Msuf4>(SorterEncodingMutator.makeMutantSorterModelFromIndexAndMod(
+            mutation, sorterEncodingModel.NewMsuf4(parent), 0, 0)).Item;
         Assert.Equal(parent.Prefix, child.Prefix);
         Assert.Equal(parent.TwoOrbitUnfolder4s.Length, child.TwoOrbitUnfolder4s.Length);
         foreach (var stage in parent.TwoOrbitUnfolder4s)

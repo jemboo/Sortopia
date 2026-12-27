@@ -30,7 +30,7 @@ public sealed class ModuleFunctionEditorTests
             {
                 editor.ResultsFunctionOverride.IsOverridden = true;
                 Assert.True(editor.ResultsFunctionOverride.CanSelectValue);
-                Assert.Equal(ResultsFunctionCatalog.functions.Keys, editor.ResultsFunctionOverride.Choices);
+                Assert.Equal(FunctionCatalogTests.NewBranchFunctions, editor.ResultsFunctionOverride.Choices);
                 editor.SetupFunctionName = SetupFunctionNames.standardTests;
                 Assert.True(editor.ResultsFunctionOverride.CanSelectValue);
             }

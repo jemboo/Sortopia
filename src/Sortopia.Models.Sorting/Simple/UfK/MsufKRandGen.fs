@@ -48,7 +48,7 @@ type msufKRandGen =
 
 module MsufKRandGen =
     let create rng width prefix length seed unfolding =
-        GenerationValidation.dimensions simpleSorterModelType.MsufK width length
+        GenerationValidation.dimensions sorterEncoding.MsufK width length
         let k = MsufK.seedWidth (int width) / 2
         let widths = MsufK.unfoldingWidths (int width) |> List.toArray
         let prefix = ModelPrefix.snapshot width prefix

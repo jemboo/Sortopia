@@ -42,23 +42,23 @@ let bytes value = value |> SorterPoolSetDto.fromDomain |> MessagePackSetup.seria
 let hash (value: byte[]) = SHA256.HashData value |> Convert.ToHexString
 let rows = ResizeArray<_>()
 
-for kind in [simpleSorterModelType.Msce; simpleSorterModelType.Msrs; simpleSorterModelType.Msuf4] do
-    let gen = SimpleSorterModelGen.makeUniform rngFactory.LcgFactory 8<channelCount> prefix 24<stageLength> kind (UMX.tag true)
-    let models = Array.init 267 (fun index -> SimpleSorterModelGen.makeSorterModelFromId (UMX.tag (guid (string kind + string index))) gen |> sorterModel.Simple)
+for kind in [sorterEncoding.Msce; sorterEncoding.Msrs; sorterEncoding.Msuf4] do
+    let gen = SorterEncodingGen.makeUniform rngFactory.LcgFactory 8<channelCount> prefix 24<stageLength> kind (UMX.tag true)
+    let models = Array.init 267 (fun index -> SorterEncodingGen.makeSorterModelFromId (UMX.tag (guid (string kind + string index))) gen |> sorterModel.allActive)
                  |> fun models -> sorterModelSet.create (UMX.tag (guid (string kind))) models 96<ceLength>
     for variant in [mutatorVariant.V1; mutatorVariant.V2] do
       let mutator =
         match kind with
-        | simpleSorterModelType.Msce ->
-            SimpleSorterModelMutator.getMsceModelMutator rngFactory.LcgFactory (UMX.tag true) (UMX.tag 0.1)
+        | sorterEncoding.Msce ->
+            SorterEncodingMutator.getMsceModelMutator rngFactory.LcgFactory (UMX.tag true) (UMX.tag 0.1)
                 (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) variant
-        | simpleSorterModelType.Msrs ->
-            SimpleSorterModelMutator.getMsrsModelMutator rngFactory.LcgFactory (UMX.tag true) (UMX.tag 0.1)
+        | sorterEncoding.Msrs ->
+            SorterEncodingMutator.getMsrsModelMutator rngFactory.LcgFactory (UMX.tag true) (UMX.tag 0.1)
                 (UMX.tag 0.3) (UMX.tag 0.3) (UMX.tag 0.4) variant
         | _ ->
-            SimpleSorterModelMutator.getMsuf4ModelMutator 8<channelCount> rngFactory.LcgFactory (UMX.tag true)
+            SorterEncodingMutator.getMsuf4ModelMutator 8<channelCount> rngFactory.LcgFactory (UMX.tag true)
                 (UMX.tag 0.1) (UMX.tag 0.1) (UMX.tag 0.3) (UMX.tag 0.3) (UMX.tag 0.4) variant
-        |> sorterModelMutator.Simple
+        |> sorterModelMutator.allActive
       for best, distinct in [false, false; true, false; false, true] do
         let settings = {
             PoolCount = 2; SortersPerPool = 129; InitialSorterModelCount = 2 * 129; ParentSorterFraction = 1.0; ChildrenPerParent = 3

@@ -37,10 +37,7 @@ public sealed class EvaluationInputFunctionTests
         var settings = editor.ToProjectSettings();
         return parameterSet.fromBindings((setup ? settings.setupParameterDefaults : settings.resultsParameterDefaults).Select(ParameterBindingDto.toDomain));
     }
-    private static simpleSorterModel Simple(sorterModel model) => model switch {
-        sorterModel.Simple value => value.Item, sorterModel.SimpleR value => value.Item.Model, sorterModel.SimpleS value => value.Item.Model,
-        _ => throw new InvalidOperationException()
-    };
+    private static sorterEncodingModel Simple(sorterModel model) => model.Encoding;
     public static IEnumerable<object[]> Choices =>
         from prefix in new[] { "setup", "results" }
         from model in new[] { "msce", "mssi", "msrs", "msuf4", "msuf6", "msuf_k" }
@@ -61,7 +58,7 @@ public sealed class EvaluationInputFunctionTests
         Assert.False(ResultsFunctionCatalog.functions.ContainsKey(group));
         var expectedVersion = model switch { "msuf4" => "9", "msrs" => "5", _ => "4" };
         Assert.Equal(expectedVersion, setup ? SetupFunctionCatalog.require(name).Version : ResultsFunctionCatalog.require(name).Version);
-        Assert.DoesNotContain(required, key => key.Name == "SimpleSorterModelType");
+        Assert.DoesNotContain(required, key => key.Name == "SorterEncoding");
         Assert.Equal(model == "msce", required.Any(key => key.Name == "ExcludeSelfCe"));
         Assert.Equal(model == "msrs", required.Any(key => key.Name == "StageWeights"));
         foreach (var rate in new[] { "SeedOrthoGenRate", "SeedParaGenRate", "SeedSelfSymGenRate" })
@@ -87,7 +84,7 @@ public sealed class EvaluationInputFunctionTests
         Assert.Equal(2, models.Count);
         Assert.All(models.SorterModels, value => {
             Assert.Empty(SorterModel.getPrefix(value));
-            Assert.True(family switch { "Simple" => value.IsSimple, "SimpleR" => value.IsSimpleR, _ => value.IsSimpleS });
+            Assert.True(family switch { "Simple" => value.Kind.Activation.IsAllActive, "SimpleR" => value.Kind.Activation.IsBoundedInteger, _ => value.Kind.Activation.IsIndependentBoolean });
             var simple = Simple(value);
             Assert.True(model switch { "msce" => simple.IsMsce, "mssi" => simple.IsMssi, "msrs" => simple.IsMsrs, "msuf4" => simple.IsMsuf4, "msuf_k" => simple.IsMsufK, _ => simple.IsMsuf6 });
         });
@@ -110,7 +107,7 @@ public sealed class EvaluationInputFunctionTests
         var parameters = Parameters(editor, setup);
         var models = Assert.Single(CatalogTestHost.Invoke(setup, Function(group, model), parameters).OfType<sortopiaStorageData.SorterModelSet>()).Item;
         foreach (var value in models.SorterModels) {
-            Assert.All(((simpleSorterModel.Msuf6)Simple(value)).Item.TwoOrbitUnfolder6s, stage => {
+            Assert.All(((sorterEncodingModel.Msuf6)Simple(value)).Item.TwoOrbitUnfolder6s, stage => {
                 Assert.True(stage.Seed6TwoOrbitType.IsPara4);
                 Assert.All(stage.TwoOrbitUnfolderSteps.Single().TwoOrbitPairTypes, pair => Assert.True(pair.IsPara));
             });
@@ -143,8 +140,7 @@ public sealed class EvaluationInputFunctionTests
             _ => []
         };
         var generated = Assert.Single(CatalogTestHost.Invoke(true, Function("setup", "msuf4", "SimpleS"), parameters).OfType<sortopiaStorageData.SorterModelSet>()).Item;
-        var prefixed = generated.SorterModels.Cast<sorterModel.SimpleS>().Select(value => sorterModel.NewSimpleS(
-            simpleSorterModelS.create(SimpleSorterModel.withPrefix(prefix, value.Item.Model), value.Item.Activators))).ToArray();
+        var prefixed = generated.SorterModels.Select(model => SorterModel.withPrefix(prefix, model)).ToArray();
         var modelsInput = sortopiaStorageData.NewSorterModelSet(sorterModelSet.create(Guid.NewGuid(), prefixed, generated.RawCeLength));
         var outputs = CatalogTestHost.Invoke(true, SetupFunctionNames.evaluationSource, parameterSet.fromBindings([]), modelsInput, source);
         var tests = Assert.Single(outputs.OfType<sortopiaStorageData.SortableTests>());

@@ -72,20 +72,20 @@ let ``UF4 and reflection symmetric generation honor zero weight exclusions`` () 
 [<InlineData("Msuf6", 24)>]
 [<InlineData("MsufK", 20)>]
 let ``uniform adapter retains concrete generator identities and seeded output`` name (width: int) =
-    let kind = SimpleSorterModelType.fromString name
+    let kind = SorterEncoding.fromString name
     let channels = UMX.tag<channelCount> width
     for rng in [ rngFactory.SmxFactory; rngFactory.NetFactory; rngFactory.LcgFactory ] do
         let previous =
             match kind with
-            | simpleSorterModelType.Msce -> msceRandGen.create rng channels prefix (UMX.tag true) (StageLength.toCeLength channels 5<stageLength>) |> SmmMsceRandGen
-            | simpleSorterModelType.Mssi -> mssiRandGen.create rng channels prefix 5<stageLength> |> SmmMssiRandGen
-            | simpleSorterModelType.Msrs -> msrsRandGen.create rng channels prefix (opsGenRates.createUniform()) 5<stageLength> |> SmmMsrsRandGen
-            | simpleSorterModelType.Msuf4 -> msuf4RandGen.create rng channels prefix 5<stageLength> (Uf4GenRates.makeUniform width) |> SmmMsuf4RandGen
-            | simpleSorterModelType.Msuf6 -> msuf6RandGen.create rng channels prefix 5<stageLength> (Uf6GenRates.makeUniform width) |> SmmMsuf6RandGen
-            | simpleSorterModelType.MsufK -> UfK.MsufKRandGen.createUniform rng channels prefix 5<stageLength> |> SmmMsufKRandGen
-        let current = SimpleSorterModelGen.makeUniform rng channels prefix 5<stageLength> kind (UMX.tag true)
-        Assert.Equal(SimpleSorterModelGen.getId previous, SimpleSorterModelGen.getId current)
-        let draw gen = SimpleSorterModelGen.makeSorterModelFromId id gen |> SimpleSorterModel.makeSorter None
+            | sorterEncoding.Msce -> msceRandGen.create rng channels prefix (UMX.tag true) (StageLength.toCeLength channels 5<stageLength>) |> SmmMsceRandGen
+            | sorterEncoding.Mssi -> mssiRandGen.create rng channels prefix 5<stageLength> |> SmmMssiRandGen
+            | sorterEncoding.Msrs -> msrsRandGen.create rng channels prefix (opsGenRates.createUniform()) 5<stageLength> |> SmmMsrsRandGen
+            | sorterEncoding.Msuf4 -> msuf4RandGen.create rng channels prefix 5<stageLength> (Uf4GenRates.makeUniform width) |> SmmMsuf4RandGen
+            | sorterEncoding.Msuf6 -> msuf6RandGen.create rng channels prefix 5<stageLength> (Uf6GenRates.makeUniform width) |> SmmMsuf6RandGen
+            | sorterEncoding.MsufK -> UfK.MsufKRandGen.createUniform rng channels prefix 5<stageLength> |> SmmMsufKRandGen
+        let current = SorterEncodingGen.makeUniform rng channels prefix 5<stageLength> kind (UMX.tag true)
+        Assert.Equal(SorterEncodingGen.getId previous, SorterEncodingGen.getId current)
+        let draw gen = SorterEncodingGen.makeSorterModelFromId id gen |> SorterEncodingModel.makeSorter None
         Assert.Equal(draw previous, draw current)
 
 [<Fact>]
@@ -118,7 +118,7 @@ let ``typed initializers reject invalid rates dimensions and unfolding counts`` 
 [<Fact>]
 let ``configured base generators also support activated models`` () =
     let baseGen = Msuf6RandGen.create rngFactory.SmxFactory 12<channelCount> prefix 5<stageLength> para4Seed [ops 1. 0. 0.] |> SmmMsuf6RandGen
-    let r = (simpleSorterModelRGen.create baseGen 0 0).MakeSorterModelFromIndex (UMX.tag 0)
-    let s = (simpleSorterModelSGen.create baseGen 0.0).MakeSorterModelFromIndex (UMX.tag 0)
+    let r = (sorterModelGen.bounded baseGen 0 0).MakeSorterModelFromIndex (UMX.tag 0)
+    let s = (sorterModelGen.independent baseGen 0.0).MakeSorterModelFromIndex (UMX.tag 0)
     Assert.Equal<ce>(prefix, (r.MakeSorter None).Ces)
     Assert.Equal<ce>(prefix, (s.MakeSorter None).Ces)

@@ -9,7 +9,7 @@ open Sortopia.Models.Sorting.Serialization.Simple.Uf6
 open Sortopia.Models.Sorting.Serialization.Simple.UfK
 open Sortopia.Models.Sorting.Simple
 
-type simpleSorterModelGenDto =
+type sorterEncodingGenDto =
     | MsceRandGen of msceRandGenDto
     | MssiRandGen of mssiRandGenDto
     | MsrsRandGen of msrsRandGenDto
@@ -17,37 +17,37 @@ type simpleSorterModelGenDto =
     | Msuf6RandGen of msuf6RandGenDto
     | MsufKRandGen of msufKRandGenDto
 
-module SimpleSorterModelGenDto =
+module SorterEncodingGenDto =
 
-    let fromDomain (sorterModelGen: simpleSorterModelGen) : simpleSorterModelGenDto =
+    let fromDomain (sorterModelGen: sorterEncodingGen) : sorterEncodingGenDto =
         match sorterModelGen with
-        | simpleSorterModelGen.SmmMsceRandGen msceRandGen ->
+        | sorterEncodingGen.SmmMsceRandGen msceRandGen ->
             MsceRandGen (MsceRandGenDto.fromDomain msceRandGen)
-        | simpleSorterModelGen.SmmMssiRandGen mssiRandGen ->
+        | sorterEncodingGen.SmmMssiRandGen mssiRandGen ->
             MssiRandGen (MssiRandGenDto.fromDomain mssiRandGen)
-        | simpleSorterModelGen.SmmMsrsRandGen msrsRandGen ->
+        | sorterEncodingGen.SmmMsrsRandGen msrsRandGen ->
             MsrsRandGen (MsrsRandGenDto.fromDomain msrsRandGen)
-        | simpleSorterModelGen.SmmMsuf4RandGen msuf4RandGen ->
+        | sorterEncodingGen.SmmMsuf4RandGen msuf4RandGen ->
             Msuf4RandGen (Msuf4RandGenDto.fromDomain msuf4RandGen)
-        | simpleSorterModelGen.SmmMsuf6RandGen msuf6RandGen ->
+        | sorterEncodingGen.SmmMsuf6RandGen msuf6RandGen ->
             Msuf6RandGen (Msuf6RandGenDto.fromDomain msuf6RandGen)
-        | simpleSorterModelGen.SmmMsufKRandGen msufKRandGen ->
+        | sorterEncodingGen.SmmMsufKRandGen msufKRandGen ->
             MsufKRandGen (MsufKRandGenDto.fromDomain msufKRandGen)
 
-    let toDomain (dto: simpleSorterModelGenDto) : simpleSorterModelGen =
+    let toDomain (dto: sorterEncodingGenDto) : sorterEncodingGen =
         try
             match dto with
             | MsceRandGen msceRandGenDto ->
-                simpleSorterModelGen.SmmMsceRandGen (MsceRandGenDto.toDomain msceRandGenDto)
+                sorterEncodingGen.SmmMsceRandGen (MsceRandGenDto.toDomain msceRandGenDto)
             | MssiRandGen mssiRandGenDto ->
-                simpleSorterModelGen.SmmMssiRandGen (MssiRandGenDto.toDomain mssiRandGenDto |> Result.toOption |> Option.get )
+                sorterEncodingGen.SmmMssiRandGen (MssiRandGenDto.toDomain mssiRandGenDto |> Result.toOption |> Option.get )
             | MsrsRandGen msrsRandGenDto ->
-                simpleSorterModelGen.SmmMsrsRandGen (MsrsRandGenDto.toDomain msrsRandGenDto)
+                sorterEncodingGen.SmmMsrsRandGen (MsrsRandGenDto.toDomain msrsRandGenDto)
             | Msuf4RandGen msuf4RandGenDto ->
-                simpleSorterModelGen.SmmMsuf4RandGen (Msuf4RandGenDto.toDomain msuf4RandGenDto)
+                sorterEncodingGen.SmmMsuf4RandGen (Msuf4RandGenDto.toDomain msuf4RandGenDto)
             | Msuf6RandGen msuf6RandGenDto ->
-                simpleSorterModelGen.SmmMsuf6RandGen (Msuf6RandGenDto.toDomain msuf6RandGenDto)
+                sorterEncodingGen.SmmMsuf6RandGen (Msuf6RandGenDto.toDomain msuf6RandGenDto)
             | MsufKRandGen msufKRandGenDto ->
-                simpleSorterModelGen.SmmMsufKRandGen (MsufKRandGenDto.toDomain msufKRandGenDto)
+                sorterEncodingGen.SmmMsufKRandGen (MsufKRandGenDto.toDomain msufKRandGenDto)
         with
         | ex -> failwith $"Failed to convert sorterModelGenDto: {ex.Message}"

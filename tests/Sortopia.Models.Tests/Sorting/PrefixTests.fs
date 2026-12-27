@@ -27,31 +27,31 @@ let private modelId = UMX.tag<sorterModelId> (Guid.Parse "d6bd1976-b2f3-412d-b43
 let private generator kind prefix =
     let width, modelType =
         match kind with
-        | "ce" -> 8, simpleSorterModelType.Msce
-        | "si" -> 8, simpleSorterModelType.Mssi
-        | "rs" -> 8, simpleSorterModelType.Msrs
-        | "uf4" -> 8, simpleSorterModelType.Msuf4
-        | "uf6" -> 12, simpleSorterModelType.Msuf6
-        | "ufk" -> 12, simpleSorterModelType.MsufK
+        | "ce" -> 8, sorterEncoding.Msce
+        | "si" -> 8, sorterEncoding.Mssi
+        | "rs" -> 8, sorterEncoding.Msrs
+        | "uf4" -> 8, sorterEncoding.Msuf4
+        | "uf6" -> 12, sorterEncoding.Msuf6
+        | "ufk" -> 12, sorterEncoding.MsufK
         | _ -> failwith "Unknown test family"
-    SimpleSorterModelGen.makeUniform rngFactory.SmxFactory (UMX.tag width) prefix 3<stageLength> modelType (UMX.tag true)
+    SorterEncodingGen.makeUniform rngFactory.SmxFactory (UMX.tag width) prefix 3<stageLength> modelType (UMX.tag true)
 
 let private model kind prefix =
-    generator kind prefix |> SimpleSorterModelGen.makeSorterModelFromId modelId
+    generator kind prefix |> SorterEncodingGen.makeSorterModelFromId modelId
 
 let private replacePrefix prefix = function
-    | simpleSorterModel.Msce m -> msce.create m.Id m.ChannelCount prefix m.CeCodes |> simpleSorterModel.Msce
-    | simpleSorterModel.Mssi m -> mssi.create m.Id m.ChannelCount prefix m.Perm_Sis |> simpleSorterModel.Mssi
-    | simpleSorterModel.Msrs m -> msrs.create m.Id m.ChannelCount prefix m.Perm_Rss |> simpleSorterModel.Msrs
-    | simpleSorterModel.Msuf4 m -> msuf4.create m.Id m.ChannelCount prefix m.TwoOrbitUnfolder4s |> simpleSorterModel.Msuf4
-    | simpleSorterModel.Msuf6 m -> msuf6.create m.Id m.ChannelCount prefix m.TwoOrbitUnfolder6s |> simpleSorterModel.Msuf6
-    | simpleSorterModel.MsufK m -> UfK.msuf_k.create m.Id m.ChannelCount prefix m.Stages |> simpleSorterModel.MsufK
+    | sorterEncodingModel.Msce m -> msce.create m.Id m.ChannelCount prefix m.CeCodes |> sorterEncodingModel.Msce
+    | sorterEncodingModel.Mssi m -> mssi.create m.Id m.ChannelCount prefix m.Perm_Sis |> sorterEncodingModel.Mssi
+    | sorterEncodingModel.Msrs m -> msrs.create m.Id m.ChannelCount prefix m.Perm_Rss |> sorterEncodingModel.Msrs
+    | sorterEncodingModel.Msuf4 m -> msuf4.create m.Id m.ChannelCount prefix m.TwoOrbitUnfolder4s |> sorterEncodingModel.Msuf4
+    | sorterEncodingModel.Msuf6 m -> msuf6.create m.Id m.ChannelCount prefix m.TwoOrbitUnfolder6s |> sorterEncodingModel.Msuf6
+    | sorterEncodingModel.MsufK m -> UfK.msuf_k.create m.Id m.ChannelCount prefix m.Stages |> sorterEncodingModel.MsufK
 
-let private wrap (m: simpleSorterModel) =
-    let length = SimpleSorterModel.getLength m
-    [| sorterModel.Simple m
-       simpleSorterModelR.create m 1 (Array.init length (fun i -> if i % 2 = 0 then 1 else 0)) |> sorterModel.SimpleR
-       simpleSorterModelS.create m (Array.init length (fun i -> i % 2 = 0)) |> sorterModel.SimpleS |]
+let private wrap (m: sorterEncodingModel) =
+    let length = SorterEncodingModel.getLength m
+    [| sorterModel.allActive m
+       sorterModel.bounded m 1 (Array.init length (fun i -> if i % 2 = 0 then 1 else 0))
+       sorterModel.independent m (Array.init length (fun i -> i % 2 = 0)) |]
 
 [<Theory>]
 [<InlineData("ce")>]
@@ -77,16 +77,16 @@ let ``incremental model set conversion preserves the original DTO bytes`` kind =
 [<InlineData(64)>]
 let ``bounded msuf4 unfolding preserves every truncation boundary and sorter identity`` (width: int) =
     let channels = UMX.tag<channelCount> width
-    let generated = SimpleSorterModelGen.makeUniform rngFactory.SmxFactory channels (prefix ()) 5<stageLength> simpleSorterModelType.Msuf4 (UMX.tag true)
-                    |> SimpleSorterModelGen.makeSorterModelFromId modelId
-    let full = SimpleSorterModel.makeSorter None generated
+    let generated = SorterEncodingGen.makeUniform rngFactory.SmxFactory channels (prefix ()) 5<stageLength> sorterEncoding.Msuf4 (UMX.tag true)
+                    |> SorterEncodingGen.makeSorterModelFromId modelId
+    let full = SorterEncodingModel.makeSorter None generated
     let suffix = full.Ces |> Array.skip (prefix ()).Length
     // Explicit CE representation gives an independent materialization oracle with
     // the same model ID, prefix and expanded suffix.
-    let explicit = msce.create modelId channels (prefix ()) (suffix |> Array.map Ce.toIndex) |> simpleSorterModel.Msce
+    let explicit = msce.create modelId channels (prefix ()) (suffix |> Array.map Ce.toIndex) |> sorterEncodingModel.Msce
     for limit in 0 .. suffix.Length + 1 do
         let budget = Some (UMX.tag<ceLength> limit)
-        Assert.Equal(SimpleSorterModel.makeSorter budget explicit, SimpleSorterModel.makeSorter budget generated)
+        Assert.Equal(SorterEncodingModel.makeSorter budget explicit, SorterEncodingModel.makeSorter budget generated)
 
 [<Theory>]
 [<InlineData("ce")>]
@@ -101,10 +101,10 @@ let ``prefix is immutable and included in model and generator equality`` kind =
     let source = model kind [||]
     let m = replacePrefix input source
     input.[0] <- ce.create 0 7
-    (SimpleSorterModel.getPrefix m).[1] <- ce.create 0 7
-    (SimpleSorterModelGen.getPrefix gen).[1] <- ce.create 0 7
-    Assert.Equal<ce>(prefix (), SimpleSorterModel.getPrefix m)
-    Assert.Equal<ce>(prefix (), SimpleSorterModelGen.getPrefix gen)
+    (SorterEncodingModel.getPrefix m).[1] <- ce.create 0 7
+    (SorterEncodingGen.getPrefix gen).[1] <- ce.create 0 7
+    Assert.Equal<ce>(prefix (), SorterEncodingModel.getPrefix m)
+    Assert.Equal<ce>(prefix (), SorterEncodingGen.getPrefix gen)
     let same = replacePrefix (prefix ()) source
     let different = replacePrefix (prefix () |> Array.rev) source
     Assert.Equal(m, same)
@@ -115,7 +115,7 @@ let ``prefix is immutable and included in model and generator equality`` kind =
     Assert.NotEqual(gen, generator kind (prefix () |> Array.rev))
     Assert.Throws<ArgumentNullException>(fun () -> replacePrefix null source |> ignore) |> ignore
     Assert.Throws<ArgumentNullException>(fun () -> generator kind null |> ignore) |> ignore
-    let bad = [|ce.create 0 (int (SimpleSorterModel.getChannelCount source))|]
+    let bad = [|ce.create 0 (int (SorterEncodingModel.getChannelCount source))|]
     Assert.Throws<ArgumentException>(fun () -> replacePrefix bad source |> ignore) |> ignore
     Assert.Throws<ArgumentException>(fun () -> generator kind bad |> ignore) |> ignore
 
@@ -139,8 +139,8 @@ let ``sorter creation always includes the prefix and limits only the active suff
                             (SorterModel.makeSorter m (Some 0<ceLength>)).SorterId)
             Assert.Throws<ArgumentException>(fun () -> SorterModel.makeSorter m (Some -1<ceLength>) |> ignore) |> ignore
     let source = model kind (prefix ())
-    let inactiveR = simpleSorterModelR.create source 0 (Array.zeroCreate (SimpleSorterModel.getLength source))
-    let inactiveS = simpleSorterModelS.create source (Array.create (SimpleSorterModel.getLength source) false)
+    let inactiveR = sorterModel.bounded source 0 (Array.zeroCreate (SorterEncodingModel.getLength source))
+    let inactiveS = sorterModel.independent source (Array.create (SorterEncodingModel.getLength source) false)
     Assert.Equal<ce>(prefix (), (inactiveR.MakeSorter None).Ces)
     Assert.Equal<ce>(prefix (), (inactiveS.MakeSorter None).Ces)
 
@@ -154,14 +154,14 @@ let ``sorter creation always includes the prefix and limits only the active suff
 let ``generator identity includes prefix order and all generation paths preserve it`` kind =
     let a = generator kind (prefix ())
     let b = generator kind (prefix () |> Array.rev)
-    Assert.NotEqual(SimpleSorterModelGen.getId a, SimpleSorterModelGen.getId b)
-    let indexedA = SimpleSorterModelGen.makeSorterModelFromIndex (UMX.tag 7) a
-    let indexedB = SimpleSorterModelGen.makeSorterModelFromIndex (UMX.tag 7) b
-    Assert.NotEqual(SimpleSorterModel.getId indexedA, SimpleSorterModel.getId indexedB)
-    Assert.Equal<ce>(prefix (), SimpleSorterModel.getPrefix indexedA)
-    for gen in [| sorterModelGen.Simple a
-                  simpleSorterModelRGen.create a 2 1 |> sorterModelGen.SimpleR
-                  simpleSorterModelSGen.create a 0.5 |> sorterModelGen.SimpleS |] do
+    Assert.NotEqual(SorterEncodingGen.getId a, SorterEncodingGen.getId b)
+    let indexedA = SorterEncodingGen.makeSorterModelFromIndex (UMX.tag 7) a
+    let indexedB = SorterEncodingGen.makeSorterModelFromIndex (UMX.tag 7) b
+    Assert.NotEqual(SorterEncodingModel.getId indexedA, SorterEncodingModel.getId indexedB)
+    Assert.Equal<ce>(prefix (), SorterEncodingModel.getPrefix indexedA)
+    for gen in [| sorterModelGen.allActive a
+                  sorterModelGen.bounded a 2 1
+                  sorterModelGen.independent a 0.5 |] do
         let restored = gen |> SorterModelGenDto.fromDomain |> MessagePackSetup.serialize
                        |> MessagePackSetup.deserialize<sorterModelGenDto> |> SorterModelGenDto.toDomain
         Assert.Equal(SorterModelGen.getId gen, SorterModelGen.getId restored)
@@ -182,34 +182,34 @@ let ``generator identity includes prefix order and all generation paths preserve
 let ``mutation and serialization retain the fixed prefix for simple and activated models`` kind =
     let source = model kind (prefix ())
     let mutator = RandomNetwork.createMutator source 1.0
-    let r = simpleSorterModelR.create source 1 (Array.create (SimpleSorterModel.getLength source) 1)
-    let s = simpleSorterModelS.create source (Array.create (SimpleSorterModel.getLength source) true)
+    let r = sorterModel.bounded source 1 (Array.create (SorterEncodingModel.getLength source) 1)
+    let s = sorterModel.independent source (Array.create (SorterEncodingModel.getLength source) true)
     for index in 0 .. 3 do
-        let rMutator = simpleSorterModelRMutator.create mutator 1.0
-        let sMutator = simpleSorterModelSMutator.create mutator 1.0
+        let rMutator = sorterModelMutator.bounded mutator 1.0
+        let sMutator = sorterModelMutator.independent mutator 1.0
         let children =
-            [| SimpleSorterModelMutator.makeMutantSorterModelFromIndexAndMod mutator source (UMX.tag index) (UMX.tag 0) |> sorterModel.Simple
-               rMutator.MakeSorterModelFromIndexAndMod r (UMX.tag index) (UMX.tag 0) |> sorterModel.SimpleR
-               sMutator.MakeSorterModelFromIndexAndMod s (UMX.tag index) (UMX.tag 0) |> sorterModel.SimpleS |]
+            [| SorterEncodingMutator.makeMutantSorterModelFromIndexAndMod mutator source (UMX.tag index) (UMX.tag 0) |> sorterModel.allActive
+               rMutator.MakeSorterModelFromIndexAndMod r (UMX.tag index) (UMX.tag 0)
+               sMutator.MakeSorterModelFromIndexAndMod s (UMX.tag index) (UMX.tag 0) |]
         for child in children do
             let restored = child |> SorterModelDto.fromDomain |> MessagePackSetup.serialize
                            |> MessagePackSetup.deserialize<sorterModelDto> |> SorterModelDto.toDomain
             Assert.Equal<ce>(prefix (), SorterModel.getPrefix child)
             Assert.Equal<ce>(prefix (), SorterModel.getPrefix restored)
             Assert.Equal(SorterModel.makeSorter child None, SorterModel.makeSorter restored None)
-    Assert.Equal<ce>(prefix (), SimpleSorterModel.getPrefix source)
+    Assert.Equal<ce>(prefix (), SorterEncodingModel.getPrefix source)
 
 [<Fact>]
 let ``CE insertion and deletion never change the prefix including activated mutation branches`` () =
     let source = model "ce" (prefix ())
     for rates in [Sortopia.Permutations.indelRates.create (0., 1., 0.); Sortopia.Permutations.indelRates.create (0., 0., 1.)] do
-        let mutator = msceRandMutate.create rngFactory.SmxFactory rates (UMX.tag true) mutatorVariant.V1 |> simpleSorterModelMutator.SmmMsceRandMutate
-        let r = simpleSorterModelR.create source 1 (Array.create (SimpleSorterModel.getLength source) 1)
-        let s = simpleSorterModelS.create source (Array.create (SimpleSorterModel.getLength source) true)
+        let mutator = msceRandMutate.create rngFactory.SmxFactory rates (UMX.tag true) mutatorVariant.V1 |> sorterEncodingMutator.SmmMsceRandMutate
+        let r = sorterModel.bounded source 1 (Array.create (SorterEncodingModel.getLength source) 1)
+        let s = sorterModel.independent source (Array.create (SorterEncodingModel.getLength source) true)
         let children =
-            [| SimpleSorterModelMutator.makeMutantSorterModelFromId mutator source modelId |> sorterModel.Simple
-               (simpleSorterModelRMutator.create mutator 0.5).MakeSorterModelFromId r modelId |> sorterModel.SimpleR
-               (simpleSorterModelSMutator.create mutator 0.5).MakeSorterModelFromId s modelId |> sorterModel.SimpleS |]
+            [| SorterEncodingMutator.makeMutantSorterModelFromId mutator source modelId |> sorterModel.allActive
+               (sorterModelMutator.bounded mutator 0.5).MakeSorterModelFromId r modelId
+               (sorterModelMutator.independent mutator 0.5).MakeSorterModelFromId s modelId |]
         for child in children do Assert.Equal<ce>(prefix (), SorterModel.getPrefix child)
 
 // This is the original three-field MessagePack record shape, before prefixes were introduced.
@@ -302,7 +302,7 @@ let ``stage conversion preserves disjoint and empty native suffix stages`` prefi
             [|permSi.create [|0;1;3;2;4;5|]
               permSi.create [|0;1;2;3;4;5|]
               permSi.create [|0;1;2;3;5;4|]|]
-        |> simpleSorterModel.Mssi
+        |> sorterEncodingModel.Mssi
     let expectedSuffix = [|[|ce.create 2 3|]; [||]; [|ce.create 4 5|]|]
     let expected = if prefixed then Array.append [|prefix|] expectedSuffix else expectedSuffix
     let actual = RandomNetwork.toStages source
@@ -317,7 +317,7 @@ let ``CE stage conversion preserves suffix grouping at the prefix boundary`` pre
     let prefix = if prefixed then [|ce.create 0 1|] else [||]
     let source =
         msce.create modelId channels prefix ([|ce.create 2 3; ce.create 4 5; ce.create 2 4|] |> Array.map Ce.toIndex)
-        |> simpleSorterModel.Msce
+        |> sorterEncodingModel.Msce
     let expectedSuffix = [|[|ce.create 2 3; ce.create 4 5|]; [|ce.create 2 4|]|]
     let expected = if prefixed then Array.append [|prefix|] expectedSuffix else expectedSuffix
     Assert.Equal<stage>(expected |> Array.map (fun ces -> stage.create ces channels), (RandomNetwork.toStages source).Stages)
@@ -334,9 +334,9 @@ let ``stage conversion and model sets include the prefix in full sorter form`` k
     let stages = RandomNetwork.toStages source
     let flattened = stages.Stages |> Array.collect (fun stage -> stage.Ces)
     Assert.Equal<ce>(prefix (), flattened |> Array.take (prefix ()).Length)
-    Assert.Equal((SimpleSorterModel.makeSorter None source).Ces.Length, flattened.Length)
-    let models = sorterModelSet.create (UMX.tag (Guid.NewGuid())) [|sorterModel.Simple source|] 100<ceLength>
-    let suffix = (SimpleSorterModel.makeSorter None source).Ces |> Array.skip (prefix ()).Length
+    Assert.Equal((SorterEncodingModel.makeSorter None source).Ces.Length, flattened.Length)
+    let models = sorterModelSet.create (UMX.tag (Guid.NewGuid())) [|sorterModel.allActive source|] 100<ceLength>
+    let suffix = (SorterEncodingModel.makeSorter None source).Ces |> Array.skip (prefix ()).Length
     for limit in [0; 1; suffix.Length + 1] do
         let full = SorterModelSet.makeSorterSet (UMX.tag (Guid.NewGuid())) (Some (UMX.tag limit)) models
         Assert.Equal<ce>(Array.append (prefix ()) (Array.truncate limit suffix), full.Sorters.[0].Ces)

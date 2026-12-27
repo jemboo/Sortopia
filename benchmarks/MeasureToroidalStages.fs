@@ -105,12 +105,12 @@ let measure mode family fixture workItem (generations: int) (workers: int) outpu
         TrackGenealogy = required ParamKeys.trackGenealogyKey
         SelectionMeasure = required ParamKeys.sorterEvalMeasureKey |> SorterEvalFunctions.fromCompactString }
     let mutator =
-        SimpleSorterModelMutator.getMsuf4ModelMutator (SortableTests.getChannelCount tests)
+        SorterEncodingMutator.getMsuf4ModelMutator (SortableTests.getChannelCount tests)
             (required ParamKeys.rngTypeKey |> RngType.fromString |> RngFactory.create) (UMX.tag true)
             (required ParamKeys.seedModificationRateKey |> UMX.tag) (required ParamKeys.modificationRateKey |> UMX.tag)
             (required ParamKeys.orthoRateKey |> UMX.tag) (required ParamKeys.paraRateKey |> UMX.tag)
             (required ParamKeys.selfSymRateKey |> UMX.tag) (required ParamKeys.mutatorVariantKey |> MutatorVariant.fromString)
-        |> sorterModelMutator.Simple
+        |> sorterModelMutator.allActive
     let boundaries = Set.ofList [permanentGeneration; UMX.tag target]
     let migration = { Interval = 5<generation>; Count = 1<sorterCount> }
     let diffuse = { RngType = required ParamKeys.rngTypeKey |> RngType.fromString; GridDiffusionSeed = 42<gridDiffusionSeed> }

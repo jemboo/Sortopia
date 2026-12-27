@@ -32,7 +32,7 @@ public sealed partial class WorkspacePageViewModel
 
         var function = BranchFunction(source.Invocation.Results.FunctionName);
         var definition = ResultsFunctionCatalog.require(function);
-        var parameters = WorkspaceSnapshotDefaults.FromInvocation(source.Invocation, function);
+        var parameters = WorkspaceSnapshotDefaults.FromInvocation(source.Invocation, function, source.Model?.Value);
 
         var module = new WorkspaceTreeNode(WorkspaceEntityKind.Module, name, family: hierarchyKind.Branch);
         module.Editor!.LoadModuleOverrides(new moduleOverridesDto {
@@ -69,11 +69,11 @@ public sealed partial class WorkspacePageViewModel
 
     private static string BranchFunction(string source)
     {
-        if (source == ResultsFunctionNames.toroidalMsufKSimpleSMaxPathsSgd) return source;
+        if (source.StartsWith("sorter-sgd.toroidal", StringComparison.Ordinal)) return ResultsFunctionNames.toroidalSgd;
         var family = source.EndsWith(".msuf4.simple", StringComparison.Ordinal) ? "msuf4.simple"
             : source.EndsWith(".msuf_k.simple", StringComparison.Ordinal) ? "msuf_k.simple"
             : source.EndsWith(".msrs.simple", StringComparison.Ordinal) ? "msrs.simple"
             : throw new InvalidOperationException("This snapshot's model family does not support pool-seeded evolution.");
-        return $"sorter-sgd.{(source.StartsWith("sorter-sgd.toroidal", StringComparison.Ordinal) ? "toroidal" : "from-pools")}.{family}";
+        return $"sorter-sgd.from-pools.{family}";
     }
 }

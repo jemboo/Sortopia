@@ -391,7 +391,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
             SetupFunctionOverride.FindDescendantDefinitions = () => DescendantFunctionSources(true).ToArray();
         }
         SetupFunctionOverride.IsSetupCatalog = true;
-        ResultsFunctionOverride.AvailableChoices = () => IsModule ? CompatibleResultsFunctions : ResultsFunctionCatalog.functions.Keys.ToArray();
+        ResultsFunctionOverride.AvailableChoices = () => IsModule ? CompatibleResultsFunctions : ResultsFunctionCatalog.functions.Keys.Where(OfferResultsFunction).ToArray();
         WorkspaceListOverride List(string key, string title, Action seed)
         {
             var field = new WorkspaceListOverride(title, owner, () => key switch {
@@ -449,7 +449,7 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
                     ? null
                     : SourceSetupContract.RequiredParameters.ToArray()
                 : SetupFunctionCatalog.forSavedVersion(SetupFunctionName, SetupFunctionVersion).RequiredParameters.ToArray() : null
-        : HasResultsContract ? ResultsFunctionCatalog.forSavedVersion(ResultsFunctionName, ResultsFunctionVersion).RequiredParameters.ToArray() : null;
+        : HasResultsContract ? ResultsRequirements() : null;
     private bool SetupParametersFromSources => SetupFunctionCatalog.functions.TryGetValue(SetupFunctionName, out var definition) && definition.ParametersFromSources;
     public string ResultsRequirementsHint => RequirementsHint(false);
     public string SetupRequirementsHint => RequirementsHint(true);
@@ -462,7 +462,8 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     private parameterBindingDto[] InheritedDefaults(bool setup)
     {
         var inherited = (setup ? Parent?.EffectiveSetupDefaults : Parent?.EffectiveOutputDefaults) ?? [];
-        if ((setup ? SetupFunctionName == Parent?.SetupFunctionName : ResultsFunctionName == Parent?.ResultsFunctionName)) return inherited;
+        if (setup ? SetupFunctionName == Parent?.SetupFunctionName :
+            ResultsFunctionName == Parent?.ResultsFunctionName && ResultsFunctionName != ResultsFunctionNames.toroidalSgd) return inherited;
         var required = Requirements(setup);
         return required is null ? inherited : inherited.Where(value => required.Any(key => key.Name == value.keyName)).ToArray();
     }
@@ -497,9 +498,14 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     {
         if (!CanAddRequiredDefaults(setup)) return;
         var missing = MissingDefaultParameters(setup);
+        var related = setup ? EffectiveOutputDefaults : EffectiveSetupDefaults;
+        var model = setup ? null : SourceModel();
+        if (model is not null)
+            related = [ParameterBindingDto.fromDomain(ParameterBinding.create(ParamKeys.channelCountKey, model.Channels)), .. related];
         var additions = WorkspaceParameterInitialValues.CreateMissing(
-            setup ? EffectiveSetupDefaults : EffectiveOutputDefaults,
-            setup ? EffectiveOutputDefaults : EffectiveSetupDefaults, missing, ParameterSupport(setup));
+            setup ? EffectiveSetupDefaults : EffectiveOutputDefaults, related, missing, ParameterSupport(setup));
+        if (model is not null && additions.FirstOrDefault(row => row.keyName == "SorterPoolCount") is { } count)
+            count.value = model.PoolCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
         Quietly(() =>
         {
             (setup ? SetupParameterDefaultsOverride : ResultsParameterDefaultsOverride).IsOverridden = true;
@@ -988,7 +994,15 @@ public sealed partial class WorkspaceConfigurationViewModel : ViewModelBase
     };
     private parameterBindingDto[]? SaveDefaults(bool setup) => (setup ? SetupParameterDefaultsOverride : ResultsParameterDefaultsOverride).IsOverridden
         ? (setup ? LocalSetupParameterDefaults : LocalResultsParameterDefaults).Select(row => row.ToDto()).ToArray() : null;
-    private string[] SaveExclusions(bool setup) => setup && !IsBranch ? [] : (setup ? excludedSetupDefaults : excludedResultsDefaults).ToArray();
+    private string[] SaveExclusions(bool setup)
+    {
+        if (setup) return IsBranch ? excludedSetupDefaults.ToArray() : [];
+        if (ResultsFunctionName != ResultsFunctionNames.toroidalSgd || Parent is null || SourceModel() is null)
+            return excludedResultsDefaults.ToArray();
+        var applicable = ResultsRequirements().Select(key => key.Name).ToHashSet(StringComparer.Ordinal);
+        return excludedResultsDefaults.Union(Parent.EffectiveOutputDefaults.Select(row => row.keyName)
+            .Where(key => !applicable.Contains(key))).ToArray();
+    }
     private setupSourceConfigDto[]? SaveSources() => IsBranch && LocalSetupSources.Length > 0 ? LocalSetupSources : null;
     internal projectLocalSettingsDto ToLocalSettings()
     {

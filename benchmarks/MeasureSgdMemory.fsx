@@ -49,13 +49,13 @@ let settings = {
     Generations = 10; MutationMod = 0; AdjustCeLengthFrequency = 2; SortedFractionForSizeCutoff = 0.99
     PrioritizeNewMutants = false; DistinctSorterHashes = distinctSorterHashes.None
     SelectionMeasure = SorterEvalMeasure.stageBiasedFilterUnsorted }
-let mutator = SimpleSorterModelMutator.getMsuf4ModelMutator 16<channelCount> rngFactory.LcgFactory (UMX.tag true)
+let mutator = SorterEncodingMutator.getMsuf4ModelMutator 16<channelCount> rngFactory.LcgFactory (UMX.tag true)
                   (UMX.tag 0.05) (UMX.tag 0.05) (UMX.tag 0.3) (UMX.tag 0.3) (UMX.tag 0.4) mutatorVariant.V1
-              |> sorterModelMutator.Simple
+              |> sorterModelMutator.allActive
 let options = ParallelOptions(MaxDegreeOfParallelism = 8)
 let prepare configuration =
-    let gen = SimpleSorterModelGen.makeUniform rngFactory.LcgFactory 16<channelCount> prefix 895<stageLength> simpleSorterModelType.Msuf4 (UMX.tag true)
-    let models = Array.init configuration.SortersPerPool (fun index -> SimpleSorterModelGen.makeSorterModelFromId (UMX.tag (guid ("memory-" + string index))) gen |> sorterModel.Simple)
+    let gen = SorterEncodingGen.makeUniform rngFactory.LcgFactory 16<channelCount> prefix 895<stageLength> sorterEncoding.Msuf4 (UMX.tag true)
+    let models = Array.init configuration.SortersPerPool (fun index -> SorterEncodingGen.makeSorterModelFromId (UMX.tag (guid ("memory-" + string index))) gen |> sorterModel.allActive)
                  |> fun models -> sorterModelSet.create (UMX.tag (guid "memory-source")) models 7160<ceLength>
     StandardSgd.prepareInitialPopulation options configuration models tests
 

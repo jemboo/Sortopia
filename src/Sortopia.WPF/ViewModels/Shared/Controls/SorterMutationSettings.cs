@@ -145,18 +145,18 @@ public sealed class SorterMutationSettings : ViewModelBase
             .Concat(steps.Select(step => new MutationEditorTable(step.Name, step.Table))).ToArray();
     }
 
-    internal simpleSorterModelMutator Create(simpleSorterModel model)
+    internal sorterEncodingMutator Create(sorterEncodingModel model)
     {
         var parentMethod = model.IsMsce ? "msce" : model.IsMssi ? "mssi" : model.IsMsrs ? "msrs" : model.IsMsuf4 ? "msuf4" : model.IsMsufK ? "msuf_k" : "msuf6";
         if (Method != parentMethod) throw new InvalidOperationException("Mutation settings must match the parent model family.");
         var rng = rngFactory.SmxFactory;
-        var width = SimpleSorterModel.getChannelCount(model);
+        var width = SorterEncodingModel.getChannelCount(model);
         var v = Variant == "V2" ? mutatorVariant.V2 : mutatorVariant.V1;
         if (method == "msuf_k")
         {
             SelectMethod(method, width);
             var unfold = HasUnfoldingRate ? 1 : 0;
-            return SimpleSorterModelMutator.getMsufKModelMutator(rng, OverallRate.Value, HasUnfoldingRate ? UnfoldingRate.Value : 0,
+            return SorterEncodingMutator.getMsufKModelMutator(rng, OverallRate.Value, HasUnfoldingRate ? UnfoldingRate.Value : 0,
                 msufKWeights[0, 0], msufKWeights[0, 1], msufKWeights[0, 2],
                 msufKWeights[unfold, 0], msufKWeights[unfold, 1], msufKWeights[unfold, 2], v);
         }
@@ -165,15 +165,15 @@ public sealed class SorterMutationSettings : ViewModelBase
             SelectMethod(method, width);
             var snapshots = steps.Select((step, i) => new unfoldingMutationStep(stepRates[0, i], step.Weights)).ToArray();
             return method == "msuf4"
-                ? SimpleSorterModelMutator.getMsuf4ModelMutatorByStep(width, rng, OverallRate.Value, snapshots[0], snapshots[1..], v)
-                : SimpleSorterModelMutator.getMsuf6ModelMutatorByStep(width, rng, OverallRate.Value, snapshots[0], snapshots[1..], v);
+                ? SorterEncodingMutator.getMsuf4ModelMutatorByStep(width, rng, OverallRate.Value, snapshots[0], snapshots[1..], v)
+                : SorterEncodingMutator.getMsuf6ModelMutatorByStep(width, rng, OverallRate.Value, snapshots[0], snapshots[1..], v);
         }
         double P(int index) => Parameters[index].Value;
         return method switch
         {
-            "msce" => SimpleSorterModelMutator.getMsceModelMutator(rng, ExcludeSelf, P(0), P(1), P(2), P(3), v),
-            "mssi" => SimpleSorterModelMutator.getMssiModelMutator(rng, true, P(0), P(1), P(2), v),
-            "msrs" => SimpleSorterModelMutator.getMsrsModelMutator(rng, true, P(0), P(1), P(2), P(3), v),
+            "msce" => SorterEncodingMutator.getMsceModelMutator(rng, ExcludeSelf, P(0), P(1), P(2), P(3), v),
+            "mssi" => SorterEncodingMutator.getMssiModelMutator(rng, true, P(0), P(1), P(2), v),
+            "msrs" => SorterEncodingMutator.getMsrsModelMutator(rng, true, P(0), P(1), P(2), P(3), v),
             _ => throw new InvalidOperationException("Unknown sorter family.")
         };
     }

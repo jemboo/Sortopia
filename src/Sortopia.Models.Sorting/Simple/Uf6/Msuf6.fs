@@ -64,7 +64,7 @@ type msuf6 =
             this.prefix = other.prefix &&
             this.id = other.id
 
-    member private this.MakeSuffix (maxCeLength: int<ceLength> option) =
+    member internal this.MakeSuffix (maxCeLength: int<ceLength> option) =
         let allCes =
             this.TwoOrbitUnfolder6s
             |> Array.collect (fun tou ->

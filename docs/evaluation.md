@@ -207,13 +207,51 @@ initializer; the same Random or Best policy and full capacity preserve the secon
 
 ## Unified toroidal evolution
 
-Use `sorter-sgd.toroidal.msuf4.simple` or `sorter-sgd.toroidal.msrs.simple` (version **2**),
-or [`sorter-sgd.toroidal.msuf_k.simple`](models.md#msuf_k) (version **3**).
+For new evolution projects choose `sorter-pool.source` for setup and
+`sorter-sgd.toroidal` for results. Select an initial lattice and its matching
+`SortableTests`, or choose an evolution snapshot. The Workspace shows the
+source encoding, activation, channel count and pool count. Empty pools are
+allowed. The population must contain at least one member and all members
+must agree on encoding, activation and channel count.
+
+Each of the six encodings works with all four activation policies and both
+index and [ranked ordering](models.md#ranked-ordering). Ranked sources add
+`RankerMutationRate` to the evolution defaults and available sweep keys.
+Each selected rank flips one randomly chosen bit before path filtering.
+Set
+`ModificationRate` for the encoding, then use the additional settings below.
+Weights are relative within each group. Every group needs a positive sum.
+
+| Encoding | Additional settings |
+| --- | --- |
+| MSCE | `MutationRate`, `InsertionRate`, `DeletionRate` and `ExcludeSelfCe` |
+| MSSI | `OrthoRate` and `ParaRate` |
+| MSRS | `OrthoRate`, `ParaRate` and `SelfSymRate` |
+| MSUF4 and MSUF6 | `SeedModificationRate` and the three action weights used by MSRS |
+| [MSUF_K](models.md#msuf_k) | The same unfolding settings, plus a separate group of `SeedOrthoRate`, `SeedParaRate` and `SeedSelfSymRate` |
+
+| Activation | Mutation setting |
+| --- | --- |
+| AllActive | No additional setting |
+| IndependentBoolean | `ActivatorMutationRate` controls flips |
+| BoundedInteger | `ActivatorMutationRate` controls one-step changes |
+| PathThreshold | `MinPathCount` recomputes the active stages of each new mutant |
+
+Use results defaults for fixed settings, or select query keys and supply run
+spans. The starting population retains its activations. Each setup selection
+is checked against the actual members before execution. A small optional
+`.msgpack.kind` file beside a saved pool set speeds up editor previews.
+Without it, the editor reads through the first populated pool.
+
+Existing encoding-specific and mode-specific function names stay registered.
+Continue a saved run under its original name to retain its result and
+checkpoint identities. A new branch has a separate identity and starts at
+generation zero.
+
 Choose the interaction policy through the typed parameter
 `ToroidalMode = Standard of toroidalMigrationSettings | Scan of toroidalScanSettings | Diffuse of gridDiffusionSeed`.
 The default is `Standard(migrationInterval=10, migrationCount=1)`.
-These functions consume the entire mapped source pool population and its exact
-`SortableTests`, using the same evolution engine as the original toroidal functions.
+All modes consume the entire mapped source pool population.
 
 | Mode | Interaction | Case fields and defaults | Lattice requirement |
 | --- | --- | --- | --- |
@@ -265,12 +303,11 @@ both naming forms using the compound mode's active settings.
 
 ## Toroidal migration evolution
 
-Choose the branch results function `sorter-sgd.toroidal-standard.msuf4.simple` or
-`sorter-sgd.toroidal-standard.msrs.simple`, matching the source models. Use
+Choose `sorter-sgd.toroidal` with `ToroidalMode` set to **Standard**. Use
 `sorter-pool.source` for setup and select a mapped `SorterPoolSet` and its exact
 `SortableTests`. The pool source can be the single result of
 `sorter-pool-set.toroidal` or a saved evolution checkpoint. Only the latter
-needs `GenerationCurrent` and `SnapshotInterval` to select a source generation.
+needs `SourceGeneration` to select a saved generation.
 
 These functions evolve the entire source pool set. Set `SorterPoolCount` to the
 source's pool count and `SorterCountPerPool` large enough for every starting pool.
@@ -354,8 +391,7 @@ existing histogram viewer.
 
 ## Toroidal scan evolution
 
-Use `sorter-sgd.toroidal-scan.msuf4.simple` or
-`sorter-sgd.toroidal-scan.msrs.simple` with `sorter-pool.source` setup and the
+Use `sorter-sgd.toroidal` in **Scan** mode with `sorter-pool.source` setup and the
 source population's exact `SortableTests`. The source must map one pool to every
 point of a toroidal lattice. Any positive dimension and unequal axis lengths are
 supported. `SorterPoolCount` must match the source; `SorterCountPerPool` remains
@@ -434,8 +470,7 @@ Library entry points are `StandardSgd.runObservedScanningPoolsWithSnapshots` and
 
 ## Toroidal diffusion evolution
 
-Use `sorter-sgd.toroidal-diffuse.msuf4.simple` or
-`sorter-sgd.toroidal-diffuse.msrs.simple` with `sorter-pool.source` setup and the
+Use `sorter-sgd.toroidal` in **Diffuse** mode with `sorter-pool.source` setup and the
 source population's exact `SortableTests`. The source must be a fully occupied
 **2D** toroidal lattice; the two axis lengths may differ. Empty pools are allowed,
 but every grid point must have a pool. Pool count and capacity requirements match

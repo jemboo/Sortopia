@@ -83,8 +83,8 @@ public sealed class ModelFamilyResultsTests
         var models = Assert.IsType<sortopiaStorageData.SorterModelSet>(Assert.Single(CatalogTestHost.Invoke(false, editor.ResultsFunctionName, parameters))).Item;
         foreach (var model in models.SorterModels)
         {
-            var value = Assert.IsType<sorterModel.SimpleR>(model).Item;
-            Assert.Equal(maximum, value.AMax); Assert.All(value.Activators, actual => Assert.Equal(initial, actual));
+            var value = Assert.IsType<sorterActivation.BoundedInteger>(model.Activation);
+            Assert.Equal(maximum, value.aMax); Assert.All(value.activators, actual => Assert.Equal(initial, actual));
             var prefix = SorterModel.getPrefix(model); var output = SorterModel.makeSorter(model, null!).Ces;
             Assert.Equal(prefix, output.Take(prefix.Length));
             Assert.Equal(initial > 0, output.Length > prefix.Length);

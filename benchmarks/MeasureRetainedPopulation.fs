@@ -57,10 +57,11 @@ let canonicalizeWith (stages: Dictionary<twoOrbitUf4, twoOrbitUf4>) (snapshot: s
         match stages.TryGetValue stage with
         | true, existing -> existing
         | _ -> stages.Add(stage, stage); stage
-    let convert = function
-        | sorterModel.Simple (simpleSorterModel.Msuf4 model) ->
+    let convert source =
+        match SorterModel.requireAllActive source with
+        | sorterEncodingModel.Msuf4 model ->
             msuf4.create model.Id model.ChannelCount model.Prefix (model.TwoOrbitUnfolder4s |> Array.map intern)
-            |> simpleSorterModel.Msuf4 |> sorterModel.Simple
+            |> sorterEncodingModel.Msuf4 |> sorterModel.allActive
         | _ -> failwith "This diagnostic expects MSUF4 models."
     let pools = snapshot.Pools |> Array.map (fun pool ->
         { pool with Members = pool.Members |> Array.map (fun m -> { m with Model = convert m.Model }) })
@@ -99,7 +100,7 @@ let main args =
                 | Ok { Value = sortopiaStorageData.SortableTests value } -> value
                 | other -> failwith $"Expected sortable tests: {other}"
     let mutator =
-        SimpleSorterModelMutator.getMsuf4ModelMutator (SortableTests.getChannelCount tests)
+        SorterEncodingMutator.getMsuf4ModelMutator (SortableTests.getChannelCount tests)
             (required ParamKeys.rngTypeKey p |> RngType.fromString |> RngFactory.create) (UMX.tag true)
             (required ParamKeys.seedModificationRateKey p |> UMX.tag)
             (required ParamKeys.modificationRateKey p |> UMX.tag)
@@ -107,7 +108,7 @@ let main args =
             (required ParamKeys.paraRateKey p |> UMX.tag)
             (required ParamKeys.selfSymRateKey p |> UMX.tag)
             (required ParamKeys.mutatorVariantKey p |> MutatorVariant.fromString)
-        |> sorterModelMutator.Simple
+        |> sorterModelMutator.allActive
     let initial = RunOutputFiles.loadSnapshot folder item 0 token
     let seedModels, seedEvaluations = roots initial
     pause "generation-0" seedModels seedEvaluations initial

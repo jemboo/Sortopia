@@ -72,7 +72,7 @@ public sealed class NetworkTests
         void Visit(int failures, int size)
         {
             var network = new NetworkDefinition("sample", RandomNetwork.generate("msce", 2, size, Guid.Empty));
-            vm.RecordCandidate(new(model, network, new(4, true, null, failures, new int[size])), 0);
+            vm.RecordCandidate(new(sorterModel.allActive(model), network, new(4, true, null, failures, new int[size])), 0);
         }
         Visit(1, 5);
         Visit(0, 3);
@@ -333,7 +333,7 @@ public sealed class NetworkTests
             Sortopia.Sorting.Networks.stage.create(new[] { Sortopia.Sorting.Networks.ce.create(0, 1) }, 4),
             Sortopia.Sorting.Networks.stage.create(new[] { Sortopia.Sorting.Networks.ce.create(1, 2) }, 4) }, 4));
         void Add(NetworkDefinition network, int failures, bool child) =>
-            vm.RecordCandidate(new(model, network, new(16, true, null, failures, Enumerable.Repeat(1, network.ComparatorCount).ToArray())), 1, child);
+            vm.RecordCandidate(new(sorterModel.allActive(model), network, new(16, true, null, failures, Enumerable.Repeat(1, network.ComparatorCount).ToArray())), 1, child);
         for (var i = 0; i < 5; i++) Add(a, 1, false);
         Add(b, 1, false);
         Add(b, 1, true);

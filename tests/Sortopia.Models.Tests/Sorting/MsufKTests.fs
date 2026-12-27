@@ -18,7 +18,7 @@ open Sortopia.Sorting.Networks
 let private prefix = [| ce.create 0 1; ce.create 0 2 |]
 let private seedId = Guid.Parse("e623d822-0186-46cf-8c77-e95c89eca482") |> UMX.tag<sorterModelId>
 let private generator (width: int) = MsufKRandGen.createUniform rngFactory.LcgFactory (UMX.tag width) prefix 12<stageLength>
-let private bytes model = SimpleSorterModelDto.fromDomain (simpleSorterModel.MsufK model) |> MessagePackSetup.serialize
+let private bytes model = SorterEncodingModelDto.fromDomain (sorterEncodingModel.MsufK model) |> MessagePackSetup.serialize
 
 let private packed (m: msuf_k) =
     match m.TryGetPacked20() with
@@ -61,14 +61,14 @@ let ``packed path activation agrees with Stage for every stage code and partial 
         (msuf_k.fromPacked20 seedId [||] codes).Stages
         |> Array.map (fun s -> stage.create (Ce.fromPermSi s.MakePerm_Si) 20<channelCount>)
     let check prefix (minimum: int) =
-        let model = msuf_k.fromPacked20 seedId prefix codes |> simpleSorterModel.MsufK
-        let actual = simpleSorterModelS.createWithMinPathCount model (UMX.tag minimum)
+        let model = msuf_k.fromPacked20 seedId prefix codes |> sorterEncodingModel.MsufK
+        let actual = sorterModel.createWithMinPathCount model (UMX.tag minimum)
         let mutable previous = stageSequence.createFromCes prefix 20<channelCount> |> Seq.tryLast
         let expected = stages |> Array.map (fun candidate ->
             let keep = previous |> Option.forall (fun p -> int (Stage.getPathCount p candidate) >= minimum)
             if keep then previous <- Some candidate
             keep)
-        Assert.Equal<bool>(expected, actual.Activators)
+        Assert.Equal<bool>(expected, actual.ActiveMask)
     let complete = stages[0].Ces
     let partial = Array.append complete [|ce.create 0 0; ce.create 18 19|]
     for minimum in [0; 40; 41; 44; 45; 72; 76; 77; 80] do
@@ -83,7 +83,7 @@ let ``selected MSUF_K suffixes preserve order and prefix at every cutoff`` width
     let model = (generator width).MakeSorterModelFromId seedId
     let stages = model.Stages |> Array.map (fun s -> Ce.fromPermSi s.MakePerm_Si)
     for active in [Array.create stages.Length false; Array.init stages.Length (fun i -> i % 3 = 2); Array.create stages.Length true] do
-        let selected = simpleSorterModelS.create (simpleSorterModel.MsufK model) active
+        let selected = sorterModel.independent (sorterEncodingModel.MsufK model) active
         let expected = Array.zip active stages |> Array.filter fst |> Array.collect snd
         Assert.Equal<ce>(Array.append prefix expected, (selected.MakeSorter None).Ces)
         for limit in 0 .. expected.Length + 1 do
@@ -123,12 +123,12 @@ let ``packing preserves seed and unfolding draws across generators and both muta
 [<Fact>]
 let ``packed and legacy payloads preserve stages and reject invalid codes`` () =
     let model = (generator 20).MakeSorterModelFromId seedId
-    let legacy = simpleSorterModelDto.MsufK (MsufKDto.fromDomain model) |> MessagePackSetup.serialize
+    let legacy = sorterEncodingModelDto.MsufK (MsufKDto.fromDomain model) |> MessagePackSetup.serialize
     let current = bytes model
     Assert.True(current.Length < legacy.Length / 2)
     for payload in [legacy; current] do
-        match MessagePackSetup.deserialize<simpleSorterModelDto> payload |> SimpleSorterModelDto.toDomain with
-        | simpleSorterModel.MsufK saved ->
+        match MessagePackSetup.deserialize<sorterEncodingModelDto> payload |> SorterEncodingModelDto.toDomain with
+        | sorterEncodingModel.MsufK saved ->
             Assert.Equal(seedId, saved.Id)
             Assert.Equal<ce>(prefix, saved.Prefix)
             Assert.Equal<byte>(packed model, packed saved)
@@ -137,18 +137,18 @@ let ``packed and legacy payloads preserve stages and reject invalid codes`` () =
         Assert.Throws<ArgumentException>(fun () -> msuf_k.fromPacked20 seedId prefix code |> ignore) |> ignore
     let ordinary = (generator 24).MakeSorterModelFromId seedId
     Assert.True(ordinary.TryGetPacked20().IsNone)
-    Assert.Equal<byte>(simpleSorterModelDto.MsufK (MsufKDto.fromDomain ordinary) |> MessagePackSetup.serialize, bytes ordinary)
+    Assert.Equal<byte>(sorterEncodingModelDto.MsufK (MsufKDto.fromDomain ordinary) |> MessagePackSetup.serialize, bytes ordinary)
 
 [<Fact>]
 let ``activators and concurrent readers never expose the shared comparator table`` () =
     let codes = [| 0uy; 0uy; 7uy; 81uy; 80uy; 242uy |]
     let model = msuf_k.fromPacked20 seedId [||] codes
-    let value = simpleSorterModel.MsufK model
+    let value = sorterEncodingModel.MsufK model
     let expected = model.Stages |> Array.map (fun s -> Ce.fromPermSi s.MakePerm_Si)
     codes[0] <- 99uy
     (packed model)[1] <- 255uy
-    let s = simpleSorterModelS.create value [|true;false;true|]
-    let r = simpleSorterModelR.create value 2 [|1;-1;2|]
+    let s = sorterModel.independent value [|true;false;true|]
+    let r = sorterModel.bounded value 2 [|1;-1;2|]
     let active = Array.append expected[0] expected[2] |> Array.take 14
     Assert.Equal<ce>(active, (s.MakeSorter(Some 14<ceLength>)).Ces)
     Assert.Equal<ce>(active, (r.MakeSorter(Some 14<ceLength>)).Ces)
@@ -213,24 +213,24 @@ let ``zero steps match the MSRS generator with the same model id`` () =
 let ``separate seed and unfolding weights persist and replay across generation and mutation`` () =
     let gen = MsufKRandGen.create rngFactory.SmxFactory 20<channelCount> prefix 12<stageLength>
                   (opsGenRates.create(0.,0.,1.)) (opsGenRates.create(1.,0.,0.))
-    let restored = SmmMsufKRandGen gen |> SimpleSorterModelGenDto.fromDomain |> MessagePackSetup.serialize
-                   |> MessagePackSetup.deserialize<simpleSorterModelGenDto> |> SimpleSorterModelGenDto.toDomain
-    Assert.Equal(gen.Id, SimpleSorterModelGen.getId restored)
+    let restored = SmmMsufKRandGen gen |> SorterEncodingGenDto.fromDomain |> MessagePackSetup.serialize
+                   |> MessagePackSetup.deserialize<sorterEncodingGenDto> |> SorterEncodingGenDto.toDomain
+    Assert.Equal(gen.Id, SorterEncodingGen.getId restored)
     let parent = gen.MakeSorterModelFromIndex (UMX.tag 5)
     let serialized = bytes parent
-    let decoded = serialized |> MessagePackSetup.deserialize<simpleSorterModelDto> |> SimpleSorterModelDto.toDomain
-    Assert.Equal<byte>(serialized, SimpleSorterModelDto.fromDomain decoded |> MessagePackSetup.serialize)
+    let decoded = serialized |> MessagePackSetup.deserialize<sorterEncodingModelDto> |> SorterEncodingModelDto.toDomain
+    Assert.Equal<byte>(serialized, SorterEncodingModelDto.fromDomain decoded |> MessagePackSetup.serialize)
     for stage in parent.Stages do
         Assert.Equal<int>([|9 .. -1 .. 0|], stage.Seed.Array)
         Assert.All(stage.Steps[0].TwoOrbitPairTypes, fun mode -> Assert.Equal(twoOrbitPairType.Ortho, mode))
     for seedRate, rate in [0., 1.; 1., 0.] do
         let m = msufKRandMutate.create rngFactory.SmxFactory seedRate rate 0. 1. 0. mutatorVariant.V2
-        let mutator = SmmMsufKRandMutate m |> SimpleSorterModelMutateDto.fromDomain |> MessagePackSetup.serialize
-                      |> MessagePackSetup.deserialize<simpleSorterModelMutateDto> |> SimpleSorterModelMutateDto.toDomain
-        Assert.Equal(m.Id, SimpleSorterModelMutator.getId mutator)
+        let mutator = SmmMsufKRandMutate m |> SorterEncodingMutatorDto.fromDomain |> MessagePackSetup.serialize
+                      |> MessagePackSetup.deserialize<sorterEncodingMutatorDto> |> SorterEncodingMutatorDto.toDomain
+        Assert.Equal(m.Id, SorterEncodingMutator.getId mutator)
         let child = m.MakeSorterModelFromIndexAndMod parent (UMX.tag 3) (UMX.tag 7)
-        let replay = SimpleSorterModelMutator.makeMutantSorterModelFromId mutator decoded child.Id
-        Assert.Equal<byte>(bytes child, SimpleSorterModelDto.fromDomain replay |> MessagePackSetup.serialize)
+        let replay = SorterEncodingMutator.makeMutantSorterModelFromId mutator decoded child.Id
+        Assert.Equal<byte>(bytes child, SorterEncodingModelDto.fromDomain replay |> MessagePackSetup.serialize)
         Assert.Equal<ce>(prefix, child.Prefix)
         for before, after in Array.zip parent.Stages child.Stages do
             Assert.Equal((seedRate = 0.), (before.Seed.Array = after.Seed.Array))
@@ -241,8 +241,8 @@ let ``separate seed and unfolding weights persist and replay across generation a
 let ``original MSUF_K mutator bytes restore both weight groups and the published identity`` () =
     // LCG, V2, 3% at both levels, shared weights (1, 0.1, 1), written before SeedWeights existed.
     let data = Convert.FromBase64String "kgWBpEl0ZW2Ho1JuZ4KiaWTZJDAwMDAwMDAwLTAwMDAtMDAwMC0wMDAwLTAwMDAwMDAwMDAwMapybmdUeXBlRHRvAKhTZWVkUmF0Zcs/nrhR64UeuKRSYXRlyz+euFHrhR64pU9ydGhvyz/wAAAAAAAApFBhcmHLP7mZmZmZmZqnU2VsZlN5bcs/8AAAAAAAAKdWYXJpYW50olYy"
-    let restored = MessagePackSetup.deserialize<simpleSorterModelMutateDto> data |> SimpleSorterModelMutateDto.toDomain
-    Assert.Equal(Guid.Parse("e02a768c-7e86-da4e-d6a5-04096b12d4d6"), UMX.untag (SimpleSorterModelMutator.getId restored))
+    let restored = MessagePackSetup.deserialize<sorterEncodingMutatorDto> data |> SorterEncodingMutatorDto.toDomain
+    Assert.Equal(Guid.Parse("e02a768c-7e86-da4e-d6a5-04096b12d4d6"), UMX.untag (SorterEncodingMutator.getId restored))
 
 [<Fact>]
 let ``each mutation triple selects its own actions across all unfolding steps and survives replay`` () =
@@ -258,12 +258,12 @@ let ``each mutation triple selects its own actions across all unfolding steps an
         for seed, unfolding, expected in [self, para, twoOrbitPairType.Para; para, self, twoOrbitPairType.SelfRefl] do
             let m = create seed unfolding
             Assert.NotEqual(shared.Id, m.Id)
-            let restored = SmmMsufKRandMutate m |> SimpleSorterModelMutateDto.fromDomain |> MessagePackSetup.serialize
-                           |> MessagePackSetup.deserialize<simpleSorterModelMutateDto> |> SimpleSorterModelMutateDto.toDomain
-            Assert.Equal(m.Id, SimpleSorterModelMutator.getId restored)
+            let restored = SmmMsufKRandMutate m |> SorterEncodingMutatorDto.fromDomain |> MessagePackSetup.serialize
+                           |> MessagePackSetup.deserialize<sorterEncodingMutatorDto> |> SorterEncodingMutatorDto.toDomain
+            Assert.Equal(m.Id, SorterEncodingMutator.getId restored)
             let child = m.MakeSorterModelFromIndexAndMod parent (UMX.tag 3) (UMX.tag 7)
-            let replay = SimpleSorterModelMutator.makeMutantSorterModelFromId restored (simpleSorterModel.MsufK parent) child.Id
-            Assert.Equal<byte>(bytes child, SimpleSorterModelDto.fromDomain replay |> MessagePackSetup.serialize)
+            let replay = SorterEncodingMutator.makeMutantSorterModelFromId restored (sorterEncodingModel.MsufK parent) child.Id
+            Assert.Equal<byte>(bytes child, SorterEncodingModelDto.fromDomain replay |> MessagePackSetup.serialize)
             for stage in child.Stages do
                 Assert.Equal((seed = self), (stage.Seed.Array = [|5 .. -1 .. 0|]))
                 for step in stage.Steps do

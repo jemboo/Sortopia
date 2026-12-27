@@ -47,7 +47,7 @@ let main args =
     let networks = [| [|ce.create 0 0|]; [|ce.create 0 1|]; good; Array.append [|ce.create 0 0|] good |]
     let bases = networks |> Array.mapi (fun index ces ->
         let model = msce.create (UMX.tag (guid $"selection-micro-model-{index}")) 4<channelCount> [||] (Array.map Ce.toIndex ces)
-                    |> simpleSorterModel.Msce |> sorterModel.Simple
+                    |> sorterEncodingModel.Msce |> sorterModel.allActive
         model, (StandardSgd.evaluateModels (ParallelOptions(MaxDegreeOfParallelism = 1)) tests 20<ceIndex> [|model|])[0])
     let members count = Array.init count (fun index ->
         let model, evaluation = bases[index % bases.Length]

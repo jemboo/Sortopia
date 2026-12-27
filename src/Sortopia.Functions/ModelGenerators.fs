@@ -22,16 +22,18 @@ module internal ModelGenerators =
     // Stable catalog tokens live alongside their concrete constructors; no model-family dispatch is needed.
     let ordinaryConstructors = [
         "simple",
-        { Name = "Simple"
+        { Ranked = false
+          Name = "Simple"
           Parameters = []
           Description = "All generated suffix entries are enabled."
           Guidance = fun _ _ -> "The function fixes the algorithm and Simple model type. All suffix entries are enabled; no activator parameters are required. "
           ValidateCombinations = fun _ _ -> ()
           Defaults = fun _ -> []
           EditorRules = Map.empty
-          Create = fun _ -> sorterModelGen.Simple }
+          Activation = fun _ _ -> activationGenerator.AllActive }
         "simple-r",
-        { Name = "SimpleR"
+        { Ranked = false
+          Name = "SimpleR"
           Parameters = [ParamKey.describe ParamKeys.aMaxKey; ParamKey.describe ParamKeys.aInitialKey]
           Description = "Every suffix activator starts at AInitial, within [-AMax, AMax]; only positive activators enable entries."
           Guidance = fun _ _ -> "The function fixes the algorithm and SimpleR model type. AInitial sets every suffix activator's starting value and must be within [-AMax, AMax]. Only positive activators enable entries. "
@@ -47,11 +49,11 @@ module internal ModelGenerators =
               ParameterRules.create ParamKeys.aInitialKey []
                   "Starting value for every SimpleR suffix activator; must be within [-AMax, AMax]. Only positive activators enable entries." (fun _ -> true)
           ] |> Map.ofList
-          Create = fun parameters generator ->
-              simpleSorterModelRGen.create generator (required ParamKeys.aMaxKey parameters) (required ParamKeys.aInitialKey parameters)
-              |> sorterModelGen.SimpleR }
+          Activation = fun parameters _ ->
+              activationGenerator.BoundedInteger (required ParamKeys.aMaxKey parameters, required ParamKeys.aInitialKey parameters) }
         "simple-s",
-        { Name = "SimpleS"
+        { Ranked = false
+          Name = "SimpleS"
           Parameters = [ParamKey.describe ParamKeys.activationProbabilityKey]
           Description = "ActivationProbability controls Boolean suffix activators."
           Guidance = fun _ _ -> "The function fixes the algorithm and SimpleS model type. ActivationProbability controls Boolean suffix activators. "
@@ -60,24 +62,22 @@ module internal ModelGenerators =
           EditorRules = [ParameterRules.create ParamKeys.activationProbabilityKey []
                             "Enter a probability between 0 and 1 (SimpleS only)."
                             (fun value -> Double.IsFinite value && value >= 0. && value <= 1.)] |> Map.ofList
-          Create = fun parameters generator ->
-              simpleSorterModelSGen.create generator (required ParamKeys.activationProbabilityKey parameters)
-              |> sorterModelGen.SimpleS } ]
+          Activation = fun parameters _ ->
+              activationGenerator.IndependentBoolean (required ParamKeys.activationProbabilityKey parameters) } ]
 
     let maxPathsName = "simple-s-max-paths"
 
     // Frozen runs generated before MinPathCount always used the exact maximum.
     let legacyMaxPaths =
-        { Name = "SimpleS MaxPaths"
+        { Ranked = false
+          Name = "SimpleS MaxPaths"
           Parameters = []
           Description = "Require the maximum path count with the last active stage, starting at the end of the prefix."
           Guidance = fun _ _ -> "SimpleS MaxPaths compares each suffix stage with the last active stage, starting with the final prefix stage. Without a prefix, the first suffix stage stays active. MSCE activates whole groups of disjoint CEs. "
           ValidateCombinations = fun _ _ -> ()
           Defaults = fun _ -> []
           EditorRules = Map.empty
-          Create = fun _ generator ->
-              simpleSorterModelSGen.createWithMaxPaths generator
-              |> sorterModelGen.SimpleS }
+          Activation = fun _ width -> activationGenerator.PathThreshold (Stage.getMaxPairPathCount width) }
 
     let private pathWidths defaults spans =
         [ for width in inputValues ParamKeys.channelCountKey defaults spans do yield width * 1<channelCount>
@@ -97,7 +97,8 @@ module internal ModelGenerators =
         + limit + "Mutation recalculates this selection. MSCE activates whole groups of disjoint CEs. "
 
     let maxPaths =
-        { Name = "SimpleS MaxPaths"
+        { Ranked = false
+          Name = "SimpleS MaxPaths"
           Parameters = [ParamKey.describe ParamKeys.minPathCountKey]
           Description = "Require MinPathCount paths with the last active stage, starting at the end of the prefix."
           Guidance = pathGuidance
@@ -106,7 +107,7 @@ module internal ModelGenerators =
               | [] -> ()
               | counts ->
                   let highest = List.max counts * 1<stagePathCount>
-                  for width in pathWidths defaults spans do simpleSorterModelS.validateMinPathCount width highest
+                  for width in pathWidths defaults spans do sorterModel.validateMinPathCount width highest
           Defaults = fun context ->
               let width = ParameterDefaults.suppliedWidth context |> Option.filter (fun n -> n <= Int32.MaxValue / 4) |> Option.defaultValue 8
               let maximum = Stage.getMaxPairPathCount (width * 1<channelCount>)
@@ -114,20 +115,30 @@ module internal ModelGenerators =
           EditorRules = [ParameterRules.create ParamKeys.minPathCountKey []
                             "Minimum paths between successive active stages, inclusive. Enter a whole number of 0 or greater. Zero enables every stage."
                             (fun value -> value >= 0)] |> Map.ofList
-          Create = fun parameters generator ->
+          Activation = fun parameters _ ->
               let minimum = required ParamKeys.minPathCountKey parameters * 1<stagePathCount>
-              simpleSorterModelSGen.createWithMinPathCount generator minimum |> sorterModelGen.SimpleS }
+              activationGenerator.PathThreshold minimum }
 
     let constructors = ordinaryConstructors @ [maxPathsName, maxPaths]
 
-    let keys source (algorithm: simpleModelAlgorithm) (constructor: simpleModelConstructor) = [
+    let rankedConstructors =
+        constructors |> List.map (fun (name, recipe) ->
+            let label = recipe.Name.Replace("Simple", "Ranked")
+            let description = "Every suffix unit starts with an evenly spaced unsigned 64-bit rank. Increasing rank determines the order, with ties broken by original index. "
+            name.Replace("simple", "ranked"),
+            { recipe with Ranked = true; Name = label
+                          Description = description + recipe.Description
+                          Guidance = fun defaults spans ->
+                              description + (recipe.Guidance defaults spans).Replace("Simple", "Ranked") })
+
+    let keys source (algorithm: encodingRecipe) (constructor: activationRecipe) = [
         (match source with modelPrefixMode.CatalogPrefix -> ParamKey.describe ParamKeys.prefixLibIdKey | modelPrefixMode.NoPrefix -> ParamKey.describe ParamKeys.channelCountKey)
         yield! constructor.Parameters
         ParamKey.describe ParamKeys.rngTypeKey; ParamKey.describe ParamKeys.sorterSuccessFractionKey
         ParamKey.describe ParamKeys.sorterCountKey; ParamKey.describe ParamKeys.replKey
         yield! algorithm.Parameters ]
 
-    let private description algorithm details source (constructor: simpleModelConstructor) =
+    let private description algorithm details source (constructor: activationRecipe) =
         let prefix = match source with
                      | modelPrefixMode.CatalogPrefix -> "with a fixed library prefix and a generated suffix"
                      | modelPrefixMode.NoPrefix -> "with no fixed prefix"
@@ -163,10 +174,12 @@ module internal ModelGenerators =
         keys |> List.map (fun key ->
             ParameterRules.create key [] hint (fun value -> Double.IsFinite value && value >= 0.))
         |> Map.ofList
-    let models source (algorithm: simpleModelAlgorithm) (constructor: simpleModelConstructor) parameters =
+    let models source (algorithm: encodingRecipe) (constructor: activationRecipe) parameters =
         let rng, width, prefix = configuration source parameters
         let stages = algorithm.SuffixStages source parameters
-        let generator = algorithm.Create rng width prefix stages parameters |> constructor.Create parameters
+        let encoding = algorithm.Create rng width prefix stages parameters
+        let make = if constructor.Ranked then sorterModelGen.createRanked else sorterModelGen.create
+        let generator = make encoding (constructor.Activation parameters width)
         let count = required ParamKeys.sorterCountKey parameters
         let first = int64 (required ParamKeys.replKey parameters) * int64 count |> int
         SorterModelGen.makeSorterModelSetFromIndexSpan (Guid.NewGuid() |> UMX.tag) (UMX.tag first) (UMX.tag count) generator |> sortopiaStorageData.SorterModelSet
@@ -175,8 +188,8 @@ module internal ModelGenerators =
     let private weightGuidance = "Mode weights are shared by every stage; UF6 has separate seed and unfolding-level weights. Every width and unfolding span combination must be compatible."
 
     // Names and versions are persisted identities. Each entry owns its validation and presentation policy.
-    let algorithms : simpleModelAlgorithm list = [
-        let modelType = simpleSorterModelType.Msce
+    let algorithms : encodingRecipe list = [
+        let modelType = sorterEncoding.Msce
         { Name = "msce"
           Parameters = [ParamKey.describe ParamKeys.excludeSelfCeKey]
           Version = "2"
@@ -188,7 +201,7 @@ module internal ModelGenerators =
           Create = fun rng width prefix stages parameters ->
               MsceRandGen.create rng width prefix stages (required ParamKeys.excludeSelfCeKey parameters |> UMX.tag)
               |> SmmMsceRandGen }
-        let modelType = simpleSorterModelType.Mssi
+        let modelType = sorterEncoding.Mssi
         { Name = "mssi"
           Parameters = []
           Version = "2"
@@ -198,7 +211,7 @@ module internal ModelGenerators =
           SuffixStages = ModelGenerationSupport.suffixStages modelType
           Create = fun rng width prefix stages _ ->
               MssiRandGen.create rng width prefix stages |> SmmMssiRandGen }
-        let modelType = simpleSorterModelType.Msrs
+        let modelType = sorterEncoding.Msrs
         { Name = "msrs"
           Parameters = [ParamKey.describe ParamKeys.stageWeightsKey]
           // Separate the longer suffixes from cached models generated with the original budget.
@@ -211,7 +224,7 @@ module internal ModelGenerators =
           Create = fun rng width prefix stages parameters ->
               MsrsRandGen.create rng width prefix stages (required ParamKeys.stageWeightsKey parameters |> ops)
               |> SmmMsrsRandGen }
-        let modelType = simpleSorterModelType.Msuf4
+        let modelType = sorterEncoding.Msuf4
         let unfoldingRules = rateRules unfoldingKeys
                                 "OrthoGenRate, ParaGenRate, and SelfSymGenRate are normalized together for each unfolding step. Use finite nonnegative weights with a positive sum. MSUF4 also uses these weights for its seed."
         { Name = "msuf4"
@@ -232,7 +245,7 @@ module internal ModelGenerators =
               let rates = unfoldingRates parameters
               let levels = Msuf4RandGen.unfoldingWidths (int width) |> List.map (fun _ -> rates)
               Msuf4RandGen.create rng width prefix stages rates levels |> SmmMsuf4RandGen }
-        let modelType = simpleSorterModelType.Msuf6
+        let modelType = sorterEncoding.Msuf6
         { Name = "msuf6"
           Parameters = [ParamKey.describe ParamKeys.seed6WeightsKey; ParamKey.describe ParamKeys.unfoldingWeightsKey]
           Version = "2"
@@ -243,7 +256,7 @@ module internal ModelGenerators =
                   for width in widths do
                       let levels = Msuf6RandGen.unfoldingWidths width
                       if weights.Levels.Length <> levels.Length then
-                          invalidArg "UnfoldingWeights" $"{widthKey} has {width} channels: {SimpleSorterModelType.toString modelType} needs {levels.Length} unfolding levels, but UnfoldingWeights has {weights.Levels.Length}. These levels repeat in every stage. All width and weight span combinations must match.")
+                          invalidArg "UnfoldingWeights" $"{widthKey} has {width} channels: {SorterEncoding.toString modelType} needs {levels.Length} unfolding levels, but UnfoldingWeights has {weights.Levels.Length}. These levels repeat in every stage. All width and weight span combinations must match.")
           ParameterSupport = ModelGenerationSupport.create modelType 12
               (fun width ->
                   // Partial defaults can contain an incompatible width; leave validation to InputError.
@@ -256,7 +269,7 @@ module internal ModelGenerators =
               let seed = required ParamKeys.seed6WeightsKey parameters
               let probabilities = Seed6GenerationProbabilities.fromWeights seed.Ortho1 seed.Ortho2 seed.Para1 seed.Para2 seed.Para3 seed.Para4 seed.SelfReflection
               Msuf6RandGen.create rng width prefix stages probabilities (unfolding parameters) |> SmmMsuf6RandGen }
-        let modelType = simpleSorterModelType.MsufK
+        let modelType = sorterEncoding.MsufK
         let guidance =
             "SeedOrthoGenRate, SeedParaGenRate and SeedSelfSymGenRate weight the MSRS seed. OrthoGenRate, ParaGenRate and SelfSymGenRate independently weight each unfolding step. Sortopia picks the smallest even seed of at least four channels. For 20 channels the seed has 10 channels and unfolds once. For 18 channels there is no unfolding."
         { Name = "msuf_k"

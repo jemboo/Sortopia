@@ -166,7 +166,7 @@ public sealed partial class WorkspaceConfigurationViewModel
         }
         return true;
     }
-    public string ResultsFunctionParametersHint => Requirements(false) is not { } required ? ResultsRequirementsHint
+    public string ResultsFunctionParametersHint => ToroidalSourceHint.Length > 0 ? ToroidalSourceHint : Requirements(false) is not { } required ? ResultsRequirementsHint
         : required.Length == 0 ? "This function has no required parameters." : "";
     public string SetupFunctionParametersHint => !IsBranch ? ""
         : SetupParametersFromSources && InheritedSetupDataTypes.Any(row => row.RequiresSource && row.Source is null)

@@ -30,7 +30,7 @@ public sealed partial class WorkspaceConfigurationViewModel
         if (!PhaseVersionCurrent(setup)) return "";
         var validate = setup
             ? HasSetupContract ? SetupFunctionCatalog.forSavedVersion(SetupFunctionName, SetupFunctionVersion).InputError : null
-            : HasResultsContract ? ResultsFunctionCatalog.forSavedVersion(ResultsFunctionName, ResultsFunctionVersion).InputError : null;
+            : HasResultsContract ? ResultsDefinition().InputError : null;
         if (validate is null) return "";
         try
         {
@@ -40,6 +40,8 @@ public sealed partial class WorkspaceConfigurationViewModel
             var defaults = ListModule.OfSeq(bindings.Select(ParameterBindingDto.toDomain));
             var spans = ListModule.OfSeq(inputs.Select(span =>
                 ParameterSpan.fromTexts(span.Key, span.ValueType, ListModule.OfSeq(span.Values.Select(value => value.Text)))));
+            if (!setup && SourceModel() is { } info && info.Kind.Activation.IsPathThreshold)
+                defaults = FSharpList<parameterBinding>.Cons(ParameterBinding.create(ParamKeys.channelCountKey, info.Channels), defaults);
             return validate.Invoke(defaults).Invoke(spans);
         }
         catch (ArgumentException error) { return error.Message; }
@@ -49,7 +51,7 @@ public sealed partial class WorkspaceConfigurationViewModel
     {
         var support = setup
             ? HasSetupContract ? SetupFunctionCatalog.forSavedVersion(SetupFunctionName, SetupFunctionVersion).ParameterSupport : null
-            : HasResultsContract ? ResultsFunctionCatalog.forSavedVersion(ResultsFunctionName, ResultsFunctionVersion).ParameterSupport : null;
+            : HasResultsContract ? ResultsDefinition().ParameterSupport : null;
         if (support is null || ReferenceEquals(support.IsActive, FunctionParameterSupport.empty.IsActive)) return support;
         // Incomplete editor text must remain repairable. Valid inputs determine
         // activity; parsing and field feedback still report invalid typed values.
@@ -95,9 +97,10 @@ public sealed partial class WorkspaceConfigurationViewModel
     public bool ShowSetupConfiguration => IsBranch && HasSetupContract;
     public bool ShowResultsConfiguration => HasResultsContract;
     public bool SetupGeneratesAllOutputs => SetupFunctionCatalog.functions.TryGetValue(SetupFunctionName, out var definition) && definition.SourceDataTypes.IsEmpty;
-    public string ResultsContractHint => HasResultsContract ? "Saved data types and their text are defined by the results function. Project query keys define the run's span rows." : "";
+    public string ResultsContractHint => ToroidalSourceHint.Length > 0 ? ToroidalSourceHint : HasResultsContract ? "Saved data types and their text are defined by the results function. Project query keys define the run's span rows." : "";
     public string SetupContractHint => HasSetupContract ? "Saved data types and their text are defined by the setup function. Project query keys define the run's span rows. Choose source projects only for outputs that consume source data." : "";
     public string[] CompatibleResultsFunctions => ResultsFunctionCatalog.functions
+        .Where(entry => OfferResultsFunction(entry.Key))
         .Where(entry => IsBranch ? !HasSetupContract || entry.Value.SourceDataTypes.All(input =>
             SetupFunctionCatalog.functions[SetupFunctionName].SortopiaDataTypes.Contains(input)) : entry.Value.SourceDataTypes.IsEmpty)
         .Select(entry => entry.Key).ToArray();

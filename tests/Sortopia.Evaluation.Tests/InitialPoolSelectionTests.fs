@@ -16,7 +16,7 @@ module InitialPoolSelectionTests =
     let private pool name scores =
         let members = scores |> Array.mapi (fun index score ->
             let id = guid $"{name}/{index}"
-            let model = msce.create (UMX.tag id) 4<channelCount> [||] [|1|] |> simpleSorterModel.Msce |> sorterModel.Simple
+            let model = msce.create (UMX.tag id) 4<channelCount> [||] [|1|] |> sorterEncodingModel.Msce |> sorterModel.allActive
             let evaluation = sorterEvalV1.create (UMX.tag id) (UMX.tag "all") 4<channelCount> 0<sortableCount> (UMX.tag 0)
                                 (UMX.tag (score - 1)) 1<stageLength> (UMX.tag score) (UMX.tag false) 0<stageCrossings> (UMX.tag 0)
                              |> sorterEval.V1

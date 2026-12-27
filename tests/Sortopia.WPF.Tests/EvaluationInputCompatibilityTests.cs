@@ -27,8 +27,7 @@ public sealed class EvaluationInputCompatibilityTests
         var generated = Assert.IsType<sortopiaStorageData.SorterModelSet>(Assert.Single(CatalogTestHost.Invoke(false,
             ResultsFunctionNames.uniformMssiSimpleSorterModels,
             parameterSet.fromBindings(RunExecutionTests.UniformModelDefaults().Select(ParameterBindingDto.toDomain))))).Item;
-        var models = generated.SorterModels.Cast<sorterModel.Simple>()
-            .Select(model => sorterModel.NewSimple(SimpleSorterModel.withPrefix(prefix, model.Item))).ToArray();
+        var models = generated.SorterModels.Select(model => SorterModel.withPrefix(prefix, model)).ToArray();
         return sortopiaStorageData.NewSorterModelSet(sorterModelSet.create(Guid.NewGuid(), models, generated.RawCeLength));
     }
 

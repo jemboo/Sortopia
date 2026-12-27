@@ -15,10 +15,11 @@ namespace Sortopia.FileDb.Tests;
 public sealed partial class PreparedExecutionTests
 {
     private (string Folder, string Path) ToroidalBranch(bool msrs, bool scan, bool diffuse = false, bool unified = false,
-        int migrationInterval = 1, int migrationCount = 1, bool msufK = false, int? minPathCount = null)
+        int migrationInterval = 1, int migrationCount = 1, bool msufK = false, int? minPathCount = null, string? sourceVariant = null,
+        parameterSpanDto[]? sweep = null)
     {
-        var (world, original) = SgdWorkspace(msrs: msrs, sourceCount: 8, width: msufK ? 12 : 8, msufK: msufK,
-            minPathCount: minPathCount.HasValue ? 48 : null);
+        var (world, original) = SgdWorkspace(msrs: msrs, sourceCount: 8, width: msufK || sourceVariant?.StartsWith("msuf6.") == true ? 12 : 8, msufK: msufK,
+            minPathCount: minPathCount.HasValue ? 48 : null, sourceVariant: sourceVariant);
         var originalRun = original.ResolvedRuns()[0];
         var setupSpans = originalRun.SetupParameterSpans.Value.Select(span => new parameterSpanDto { keyName = span.KeyName, values = span.Values.ToArray() }).ToArray();
         var initializer = Project("Lattice", new("Initial lattice", Results(ResultsFunctionNames.toroidal2dSorterPools,
@@ -59,7 +60,20 @@ public sealed partial class PreparedExecutionTests
                 : scan ? toroidalMode.NewScan(new(2)) : toroidalMode.NewStandard(new(migrationInterval, migrationCount)))).ToArray();
         if (minPathCount is int minimum)
             defaults = [.. defaults, ParameterBinding.create(ParamKeys.minPathCountKey, minimum)];
-        var consumer = Project("Migration", new("Migration", Results(name, defaults), FSharpOption<setupConfig>.Some(setup)));
+        var settings = Results(name, defaults);
+        if (sourceVariant is not null)
+        {
+            var kind = KindFor(sourceVariant);
+            var recipe = SgdFunctions.toroidalForKind(kind);
+            var supplied = defaults.Where(b => recipe.RequiredParameters.Any(k => k.Name == b.KeyName))
+                .Select(b => b.KeyName == "MutatorVariantKey" ? ParameterBinding.create(ParamKeys.mutatorVariantKey, "V1") : b).ToList();
+            var missing = recipe.RequiredParameters.Where(key => supplied.All(b => b.KeyName != key.Name));
+            supplied.AddRange(recipe.ParameterSupport.Defaults.Invoke(new(ListModule.OfSeq(supplied), [], ListModule.OfSeq(missing))));
+            settings = new resultsConfig("Results", ResultsFunctionNames.toroidalSgd, recipe.Version,
+                [new(poolType, ListModule.OfSeq(recipe.RequiredParameters.Select(k => k.Name)))],
+                ListModule.OfSeq(supplied.Select(b => b.KeyName == "MinPathCount" ? ParameterBinding.create(ParamKeys.minPathCountKey, 20) : b)));
+        }
+        var consumer = Project("Migration", new("Migration", settings, FSharpOption<setupConfig>.Some(setup)), results: sweep);
         var run = RunDto.fromDomain(consumer.ResolvedRuns()[0]);
         run.sgd = FSharpOption<sgdRunConfig>.Some(new(2, 2, FSharpOption<int>.Some(1)));
         consumer = WorkspaceFixtures.WithRuns(consumer, [RunDto.toDomain(consumer.Snapshot(), run)]);
@@ -68,7 +82,8 @@ public sealed partial class PreparedExecutionTests
         consumer = new WorkspaceDocumentIndex(world).FindProject(consumer.Definition.id).Document;
         Completed(Prepare(world, consumer).Execution);
         var folder = Path.Combine(Root, new WorkspaceDocumentIndex(world).FindProject(consumer.Definition.id).RelativeFolder);
-        return (folder, Assert.Single(Directory.GetFiles(Path.Combine(folder, "runParameters"), "*.msgpack")));
+        var files = Directory.GetFiles(Path.Combine(folder, "runParameters"), "*.msgpack");
+        return (folder, sweep is null ? Assert.Single(files) : files.First());
     }
 
     [Theory]
@@ -198,12 +213,12 @@ public sealed partial class PreparedExecutionTests
                 Assert.NotEmpty(members);
                 Assert.All(members, member =>
                 {
-                    var selected = Assert.IsType<sorterModel.SimpleS>(member.Model).Item;
+                    var selected = member.Model;
                     var expected = originalIds.Contains(member.Id) ? 48 : minimum;
                     Assert.Equal(expected, selected.MinPathCount.Value);
                     Assert.NotEmpty(selected.Prefix);
-                    Assert.Equal(Sortopia.Models.Sorting.Simple.simpleSorterModelS.createWithMinPathCount(selected.Model, expected).Activators,
-                        selected.Activators);
+                    Assert.Equal(Sortopia.Models.Sorting.sorterModel.createWithMinPathCount(selected.Encoding, expected).ActiveMask,
+                        selected.ActiveMask);
                 });
             }
         }
@@ -230,9 +245,9 @@ public sealed partial class PreparedExecutionTests
                 Assert.Null(lineage[0].ParentId);
                 if (minPathCount is int threshold)
                 {
-                    Assert.Equal(48, SorterModel.asSimpleSorterModelS(lineage[0].Model).MinPathCount.Value);
+                    Assert.Equal(48, lineage[0].Model.MinPathCount.Value);
                     Assert.All(lineage.Skip(1), ancestor =>
-                        Assert.Equal(threshold, SorterModel.asSimpleSorterModelS(ancestor.Model).MinPathCount.Value));
+                        Assert.Equal(threshold, ancestor.Model.MinPathCount.Value));
                 }
                 Assert.Equal(member.Id, lineage[^1].Id);
                 Assert.Equal(SorterModel.getId(member.Model), SorterModel.getId(lineage[^1].Model));

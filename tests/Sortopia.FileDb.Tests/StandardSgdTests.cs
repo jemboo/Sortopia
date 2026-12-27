@@ -42,7 +42,7 @@ public sealed partial class PreparedExecutionTests
         ParameterBinding.create(ParamKeys.seedParaRateKey, 0.0),
         ParameterBinding.create(ParamKeys.seedSelfSymRateKey, 2.0)];
 
-    private (WorkspaceDocument World, ProjectDocument Consumer) SgdWorkspace(bool wrongFamily = false, parameterSpanDto[]? resultsSpans = null, sgdReportingConfig? reporting = null, sgdRunConfig? sgd = null, bool msrs = false, int sourceCount = 4, int width = 8, bool carryPrefix = false, bool msufK = false, int? minPathCount = null)
+    private (WorkspaceDocument World, ProjectDocument Consumer) SgdWorkspace(bool wrongFamily = false, parameterSpanDto[]? resultsSpans = null, sgdReportingConfig? reporting = null, sgdRunConfig? sgd = null, bool msrs = false, int sourceCount = 4, int width = 8, bool carryPrefix = false, bool msufK = false, int? minPathCount = null, string? sourceVariant = null)
     {
         if (resultsSpans is not null)
             foreach (var span in resultsSpans.Where(span => span.keyName == "InitialSorterSelection"))
@@ -65,6 +65,18 @@ public sealed partial class PreparedExecutionTests
             ParameterBinding.create(ParamKeys.seedSelfSymGenRateKey, 1.0)];
         if (!msrs && !wrongFamily) generatorParameters = [..generatorParameters,
             Bind("OrthoGenRate", "1", parameterValueType.Floating), Bind("ParaGenRate", "1", parameterValueType.Floating), Bind("SelfSymGenRate", "1", parameterValueType.Floating)];
+        if (sourceVariant is not null)
+        {
+            sourceName = "sorter-model-set.prefix." + sourceVariant;
+            var recipe = ResultsFunctionCatalog.require(sourceName);
+            var supplied = generatorParameters.Where(b => recipe.RequiredParameters.Any(k => k.Name == b.KeyName)).ToList();
+            var missing = recipe.RequiredParameters.Where(key => supplied.All(b => b.KeyName != key.Name));
+            supplied.AddRange(recipe.ParameterSupport.Defaults.Invoke(new(ListModule.OfSeq(supplied), [], ListModule.OfSeq(missing))));
+            generatorParameters = supplied.Select(b => b.KeyName switch {
+                "AInitial" => ParameterBinding.create(ParamKeys.aInitialKey, 1),
+                "MinPathCount" => ParameterBinding.create(ParamKeys.minPathCountKey, width * 4),
+                _ => b }).ToArray();
+        }
         var models = Project("SorterModelSets", new projectConfiguration("Source models", new resultsConfig("Models", sourceName, ResultsFunctionCatalog.require(sourceName).Version,
                 ListModule.Singleton(new resultsDataTypeConfig(modelsType, ListModule.Singleton("PrefixLibId"))), ListModule.OfArray(generatorParameters)), null));
         var tests = Project("SortableTests", new projectConfiguration("Source tests", new resultsConfig("Tests", ResultsFunctionNames.prefixSortableTests, "1",
@@ -152,11 +164,11 @@ public sealed partial class PreparedExecutionTests
         Assert.InRange(pools.Pools[0].Members.Length, 1, 2);
         Assert.Equal(0, pools.Pools[0].Genealogy.Value.BaseGeneration);
         var initial = RunOutputFiles.loadSnapshot(folder, item, 0, Token);
-        var mutation = sorterModelMutator.NewSimple(msrs
-            ? SimpleSorterModelMutator.getMsrsModelMutator(rngFactory.LcgFactory, true, 0.035, 4.001, 1.15, 1.75, mutatorVariant.V2)
-            : SimpleSorterModelMutator.getMsuf4ModelMutator(8, rngFactory.LcgFactory, true, 0.020, 0.035, 4.001, 1.15, 1.75, mutatorVariant.V2));
+        var mutation = sorterModelMutator.allActive(msrs
+            ? SorterEncodingMutator.getMsrsModelMutator(rngFactory.LcgFactory, true, 0.035, 4.001, 1.15, 1.75, mutatorVariant.V2)
+            : SorterEncodingMutator.getMsuf4ModelMutator(8, rngFactory.LcgFactory, true, 0.020, 0.035, 4.001, 1.15, 1.75, mutatorVariant.V2));
         Assert.All(pools.Pools[0].Members, member => {
-            var simple = Assert.IsType<sorterModel.Simple>(member.Model).Item;
+            var simple = SorterModel.requireAllActive(member.Model);
             Assert.True(msrs ? simple.IsMsrs : simple.IsMsuf4);
             Assert.NotNull(member.Evaluation);
             var lineage = SorterPoolGenealogy.reconstructLineage(mutation, initial, pools, 0, member.Id);

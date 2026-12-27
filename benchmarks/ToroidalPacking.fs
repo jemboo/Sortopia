@@ -148,13 +148,13 @@ let exercise family (settings: standardSgdSettings) mutator tests diffuse makeSo
         for i = 0 to dto.Pools.Length - 1 do
             let members = dto.Pools[i].Members
             for j = 0 to members.Length - 1 do
-                match members[j].Model, s.Pools[i].Members[j].Model with
-                | sorterModelDto.Simple (simpleSorterModelDto.Msuf4 _ | simpleSorterModelDto.MsufK _), _ -> ()
-                | _, sorterModel.Simple (simpleSorterModel.Msuf4 model) ->
-                    let legacy = sorterModelDto.Simple (simpleSorterModelDto.Msuf4 (Msuf4Dto.fromDomain model))
+                match members[j].Model, SorterModel.requireAllActive s.Pools[i].Members[j].Model with
+                | sorterModelDto.Simple (sorterEncodingModelDto.Msuf4 _ | sorterEncodingModelDto.MsufK _), _ -> ()
+                | _, sorterEncodingModel.Msuf4 model ->
+                    let legacy = sorterModelDto.Simple (sorterEncodingModelDto.Msuf4 (Msuf4Dto.fromDomain model))
                     members[j] <- { members[j] with Model = legacy }
-                | _, sorterModel.Simple (simpleSorterModel.MsufK model) ->
-                    let legacy = sorterModelDto.Simple (simpleSorterModelDto.MsufK (MsufKDto.fromDomain model))
+                | _, sorterEncodingModel.MsufK model ->
+                    let legacy = sorterModelDto.Simple (sorterEncodingModelDto.MsufK (MsufKDto.fromDomain model))
                     members[j] <- { members[j] with Model = legacy }
                 | _ -> failwith "Unexpected model family"
         dto

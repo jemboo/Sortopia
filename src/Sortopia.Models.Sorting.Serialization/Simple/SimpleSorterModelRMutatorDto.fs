@@ -1,17 +1,20 @@
 namespace Sortopia.Models.Sorting.Serialization.Simple
 
-open Sortopia.Models.Sorting.Simple
+open Sortopia.Models.Sorting
 
 type simpleSorterModelRMutatorDto = {
-    ModelMutator: simpleSorterModelMutateDto
+    ModelMutator: sorterEncodingMutatorDto
     ActivatorMutationRate: float
 }
 
 module SimpleSorterModelRMutatorDto =
-    let fromDomain (mutator: simpleSorterModelRMutator) =
-        { ModelMutator = SimpleSorterModelMutateDto.fromDomain mutator.ModelMutator
-          ActivatorMutationRate = mutator.ActivatorMutationRate }
+    let fromDomain (mutator: sorterModelMutator) =
+        match mutator.Activation with
+        | activationMutation.BoundedInteger rate ->
+            { ModelMutator = SorterEncodingMutatorDto.fromDomain mutator.Encoding
+              ActivatorMutationRate = rate }
+        | _ -> invalidArg "mutator" "Expected bounded activators."
 
     let toDomain (dto: simpleSorterModelRMutatorDto) =
-        simpleSorterModelRMutator.create
-            (SimpleSorterModelMutateDto.toDomain dto.ModelMutator) dto.ActivatorMutationRate
+        sorterModelMutator.bounded
+            (SorterEncodingMutatorDto.toDomain dto.ModelMutator) dto.ActivatorMutationRate

@@ -37,7 +37,7 @@ public sealed class PrefixSorterModelFunctionTests
         Assert.Single(CatalogTestHost.Invoke(false, Function(model, family), parameters))).Item;
 
     private static void AssertFamily(string family, sorterModel model) => Assert.True(family switch {
-        "Simple" => model.IsSimple, "SimpleR" => model.IsSimpleR, "SimpleS" or "SimpleS MaxPaths" => model.IsSimpleS, _ => false
+        "Simple" => model.Kind.Activation.IsAllActive, "SimpleR" => model.Kind.Activation.IsBoundedInteger, "SimpleS" => model.Kind.Activation.IsIndependentBoolean, "SimpleS MaxPaths" => model.Kind.Activation.IsPathThreshold, _ => false
     });
 
     public static IEnumerable<object[]> ModelChoices =>
@@ -56,30 +56,25 @@ public sealed class PrefixSorterModelFunctionTests
         Assert.True(set.RawCeLength > 0);
         Assert.All(set.SorterModels, model => {
             AssertFamily(family, model);
-            var simple = model switch {
-                sorterModel.Simple value => value.Item,
-                sorterModel.SimpleR value => value.Item.Model,
-                sorterModel.SimpleS value => value.Item.Model,
-                _ => throw new InvalidOperationException()
-            };
+            var simple = model.Encoding;
             Assert.True(type switch {
                 "Msce" => simple.IsMsce, "Mssi" => simple.IsMssi, "Msrs" => simple.IsMsrs,
                 "Msuf4" => simple.IsMsuf4, "Msuf6" => simple.IsMsuf6, "msuf_k" => simple.IsMsufK, _ => false
             });
-            var stages = SimpleSorterStageLengths.stageLength50(width, 1, SimpleSorterModelType.fromString(type));
-            Assert.Equal(type == "Msce" ? width * stages / 2 : stages, SimpleSorterModel.getLength(simple));
+            var stages = SimpleSorterStageLengths.stageLength50(width, 1, SorterEncoding.fromString(type));
+            Assert.Equal(type == "Msce" ? width * stages / 2 : stages, SorterEncodingModel.getLength(simple));
             Assert.Equal(width, SorterModel.getChannelCount(model));
             Assert.Equal(expectedPrefix, SorterModel.getPrefix(model));
             var sorter = SorterModel.makeSorter(model, null!);
             Assert.Equal(expectedPrefix, sorter.Ces.Take(expectedPrefix.Length));
             Assert.True(sorter.Ces.Length >= expectedPrefix.Length);
             if (family == "Simple") Assert.True(sorter.Ces.Length > expectedPrefix.Length);
-            if (model is sorterModel.SimpleR r) Assert.All(r.Item.Activators, value => Assert.InRange(value, -1, 1));
+            if (model.Activation is sorterActivation.BoundedInteger r) Assert.All(r.activators, value => Assert.InRange(value, -1, 1));
             if (family == "SimpleS MaxPaths")
             {
-                var selected = Assert.IsType<sorterModel.SimpleS>(model).Item;
+                var selected = model;
                 Assert.Equal(Sortopia.Sorting.Networks.Stage.getMaxPairPathCount(width), selected.MinPathCount.Value);
-                Assert.Equal(simpleSorterModelS.createWithMaxPaths(simple).Activators, selected.Activators);
+                Assert.Equal(sorterModel.createWithMaxPaths(simple).ActiveMask, selected.ActiveMask);
             }
         });
         var repeated = Generate(Inputs(), type, family);
@@ -159,9 +154,9 @@ public sealed class PrefixSorterModelFunctionTests
         Assert.Contains("80", Error("76", "81"));
         var set = Generate(parameters.WithBinding(Bind("MinPathCount", "76")), "msuf_k", "SimpleS MaxPaths");
         Assert.All(set.SorterModels, model => {
-            var s = Assert.IsType<sorterModel.SimpleS>(model).Item;
+            var s = model;
             Assert.Equal(76, s.MinPathCount.Value);
-            Assert.Equal(simpleSorterModelS.createWithMinPathCount(s.Model, 76).Activators, s.Activators);
+            Assert.Equal(sorterModel.createWithMinPathCount(s.Encoding, 76).ActiveMask, s.ActiveMask);
         });
     }
 
@@ -173,7 +168,7 @@ public sealed class PrefixSorterModelFunctionTests
             .WithBinding(Bind("SelfSymGenRate", "0", parameterValueType.Floating));
         foreach (var model in Generate(inputs, "msuf_k").SorterModels)
         {
-            var msuf = Assert.IsType<simpleSorterModel.MsufK>(Assert.IsType<sorterModel.Simple>(model).Item).Item;
+            var msuf = Assert.IsType<sorterEncodingModel.MsufK>(SorterModel.requireAllActive(model)).Item;
             foreach (var stage in msuf.Stages)
             {
                 Assert.Equal(Enumerable.Range(0, 10).Reverse(), stage.Seed.Array);
@@ -239,8 +234,8 @@ public sealed class PrefixSorterModelFunctionTests
             var full = SorterModel.makeSorter(model, null!).Ces;
             if (probability == 0) Assert.Equal(prefix, full);
             else Assert.True(full.Length > prefix.Length);
-            if (model is sorterModel.SimpleR r) { Assert.Equal(0, r.Item.AMax); Assert.All(r.Item.Activators, value => Assert.Equal(0, value)); }
-            if (model is sorterModel.SimpleS s) Assert.All(s.Item.Activators, value => Assert.Equal(probability == 1, value));
+            if (model.Activation is sorterActivation.BoundedInteger r) { Assert.Equal(0, r.aMax); Assert.All(r.activators, value => Assert.Equal(0, value)); }
+            if (model.Kind.Activation.IsIndependentBoolean) Assert.All(model.ActiveMask, value => Assert.Equal(probability == 1, value));
         }
     }
 
@@ -347,7 +342,7 @@ public sealed class PrefixSorterModelFunctionTests
                 var width = call.Parameters.TryFind(ParamKeys.prefixLibIdKey).Value.ChannelCount;
                 Assert.All(models.SorterModels, model => {
                     AssertFamily(family, model); Assert.Equal(width, SorterModel.getChannelCount(model));
-                    if (model is sorterModel.SimpleR r) Assert.All(r.Item.Activators, value => Assert.Equal(-1, value));
+                    if (model.Activation is sorterActivation.BoundedInteger r) Assert.All(r.activators, value => Assert.Equal(-1, value));
                     Assert.Equal(SorterDataParse.getCeArrayFromPrefixLib(prefixLibId.create(width, 1, prefixLibVariant.Prefix1)).Value, SorterModel.getPrefix(model));
                 });
             }

@@ -124,18 +124,18 @@ public sealed class SimpleGenerationSettings : ViewModelBase
         new(rows.Select(group => group.Name).ToArray(), rows[0].Weights.Select(weight => weight.Name).ToArray(),
             (row, column) => rows[row].Weights[column]);
 
-    internal simpleSorterModelGen CreateGenerator(int stages, ce[]? prefix = null)
+    internal sorterEncodingGen CreateGenerator(int stages, ce[]? prefix = null)
     {
         var rng = RngFactory.create(RandomType); prefix ??= [];
         FSharpList<opsGenRates> UnfoldingProbabilities() => ListModule.OfSeq(unfolding.Select(row => row.ToProbabilities()));
         return method switch {
-            "msce" => simpleSorterModelGen.NewSmmMsceRandGen(MsceRandGen.create(rng, width, prefix, stages, ExcludeSelf)),
-            "mssi" => simpleSorterModelGen.NewSmmMssiRandGen(MssiRandGen.create(rng, width, prefix, stages)),
-            "msrs" => simpleSorterModelGen.NewSmmMsrsRandGen(MsrsRandGen.create(rng, width, prefix, stages, stage!.ToProbabilities())),
-            "msuf_k" => simpleSorterModelGen.NewSmmMsufKRandGen(MsufKRandGen.create(rng, width, prefix, stages,
+            "msce" => sorterEncodingGen.NewSmmMsceRandGen(MsceRandGen.create(rng, width, prefix, stages, ExcludeSelf)),
+            "mssi" => sorterEncodingGen.NewSmmMssiRandGen(MssiRandGen.create(rng, width, prefix, stages)),
+            "msrs" => sorterEncodingGen.NewSmmMsrsRandGen(MsrsRandGen.create(rng, width, prefix, stages, stage!.ToProbabilities())),
+            "msuf_k" => sorterEncodingGen.NewSmmMsufKRandGen(MsufKRandGen.create(rng, width, prefix, stages,
                 stage!.ToProbabilities(), unfolding.Length == 0 ? opsGenRates.createUniform() : unfolding[0].ToProbabilities())),
-            "msuf4" => simpleSorterModelGen.NewSmmMsuf4RandGen(Msuf4RandGen.create(rng, width, prefix, stages, seed4!.ToProbabilities(), UnfoldingProbabilities())),
-            "msuf6" => simpleSorterModelGen.NewSmmMsuf6RandGen(Msuf6RandGen.create(rng, width, prefix, stages, seed6!.ToProbabilities(), UnfoldingProbabilities())),
+            "msuf4" => sorterEncodingGen.NewSmmMsuf4RandGen(Msuf4RandGen.create(rng, width, prefix, stages, seed4!.ToProbabilities(), UnfoldingProbabilities())),
+            "msuf6" => sorterEncodingGen.NewSmmMsuf6RandGen(Msuf6RandGen.create(rng, width, prefix, stages, seed6!.ToProbabilities(), UnfoldingProbabilities())),
             _ => throw new InvalidOperationException("Choose a simple sorter model.")
         };
     }

@@ -47,7 +47,7 @@ public sealed class PrefixNetworkTests
     {
         ce[] prefix = [ce.create(0, 1), ce.create(0, 1)];
         int[] suffix = [Ce.toIndex(ce.create(0, 1)), Ce.toIndex(ce.create(2, 3))];
-        var model = simpleSorterModel.NewMsce(msce.create(Guid.NewGuid(), 4, prefix, suffix));
+        var model = sorterEncodingModel.NewMsce(msce.create(Guid.NewGuid(), 4, prefix, suffix));
 
         var candidate = NetworkSearch.Prepare("Prefixed", model, null, CancellationToken.None);
 
@@ -63,7 +63,7 @@ public sealed class PrefixNetworkTests
             .Evaluate(candidate.Network.ToSorter(), CancellationToken.None);
         Assert.Equal(expected.CeUses, candidate.Usage.CeUses);
         Assert.Equal(4, candidate.RawUsage.CeUses[0]);
-        Assert.Equal(prefix, SimpleSorterModel.getPrefix(candidate.Model));
+        Assert.Equal(prefix, SorterEncodingModel.getPrefix(candidate.Model));
         Assert.True(candidate.RawUsage.IsFixedCe(1));
         foreach (var mode in new[] { 1, 2, 3 })
         {
@@ -72,7 +72,7 @@ public sealed class PrefixNetworkTests
             if (mode != 1) Assert.Equal(candidate.Network.ComparatorCount, layout.TotalComparators);
         }
 
-        var shorter = simpleSorterModel.NewMsce(msce.create(Guid.NewGuid(), 4, [prefix[0]], suffix));
+        var shorter = sorterEncodingModel.NewMsce(msce.create(Guid.NewGuid(), 4, [prefix[0]], suffix));
         var other = NetworkSearch.Prepare("Shorter prefix", shorter, null, CancellationToken.None);
         Assert.NotEqual(candidate.Fingerprint, other.Fingerprint);
     }
@@ -99,7 +99,7 @@ public sealed class PrefixNetworkTests
         for (var index = 0; index < 3; index++)
         {
             var generator = msceRandGen.create(rngFactory.SmxFactory, width, prefixes[index], true, 7);
-            var model = simpleSorterModel.NewMsce(generator.MakeSorterModelFromIndex(index));
+            var model = sorterEncodingModel.NewMsce(generator.MakeSorterModelFromIndex(index));
             var candidate = NetworkSearch.Prepare("prefixed", model, samples, token, inputs);
             var fullCheck = reference.Evaluate(candidate.RawNetwork.ToSorter(), token);
             Assert.Equal(samples ?? (1 << width), inputs.Count);
@@ -125,10 +125,10 @@ public sealed class PrefixNetworkTests
         Assert.Equal(inputs.Count, actualEmpty.Tested);
         Assert.Empty(actualEmpty.CeUses);
         int[] suffix = [Ce.toIndex(ce.create(0, 1))];
-        var modelForCoverage = simpleSorterModel.NewMsce(msce.create(Guid.NewGuid(), width, [], suffix));
+        var modelForCoverage = sorterEncodingModel.NewMsce(msce.create(Guid.NewGuid(), width, [], suffix));
         Assert.Throws<ArgumentException>(() => NetworkSearch.Prepare("wrong coverage", modelForCoverage, samples == 1 ? 2 : 1, token, inputs));
         var otherWidth = width == 64 ? 63 : width + 1;
-        var wrongWidth = simpleSorterModel.NewMsce(msce.create(Guid.NewGuid(), otherWidth, [], suffix));
+        var wrongWidth = sorterEncodingModel.NewMsce(msce.create(Guid.NewGuid(), otherWidth, [], suffix));
         Assert.Throws<ArgumentException>(() => NetworkSearch.Prepare("wrong width", wrongWidth, samples, token, inputs));
         Assert.Throws<ArgumentException>(() => inputs.Evaluate(sorter.create(Guid.NewGuid(), otherWidth, []), token));
         Assert.Throws<OperationCanceledException>(() => new NetworkCheck(width, samples, simd, new CancellationToken(true)));
@@ -146,12 +146,12 @@ public sealed class PrefixNetworkTests
     {
         var token = TestContext.Current.CancellationToken;
         var prefix = SorterDataParse.getCeArrayFromPrefixLib(prefixLibId.create(width, 1, prefixLibVariant.Prefix1)).Value;
-        var generator = SimpleSorterModelGen.makeUniform(rngFactory.SmxFactory, width, prefix, 3,
-            SimpleSorterModelType.fromString(kind), true);
-        var model = SimpleSorterModelGen.makeSorterModelFromIndex(0, generator);
+        var generator = SorterEncodingGen.makeUniform(rngFactory.SmxFactory, width, prefix, 3,
+            SorterEncoding.fromString(kind), true);
+        var model = SorterEncodingGen.makeSorterModelFromIndex(0, generator);
         var inputs = new NetworkCheck(width, 513, useSimd: false, token);
         var parent = NetworkSearch.Prepare(kind, model, 513, token, inputs);
-        Assert.Equal(SimpleSorterModel.makeSorter(null, model).Ces.Length, parent.RawNetwork.ComparatorCount);
+        Assert.Equal(SorterEncodingModel.makeSorter(null, model).Ces.Length, parent.RawNetwork.ComparatorCount);
         Assert.Equal(prefix, parent.RawNetwork.Comparators.Take(prefix.Length));
         var parentCheck = inputs.Evaluate(parent.RawNetwork.ToSorter(), token);
         Assert.Equal(parentCheck.CeUses, parent.RawUsage.CeUses);
@@ -161,7 +161,7 @@ public sealed class PrefixNetworkTests
         Assert.Equal(3, children.Count);
         foreach (var child in children)
         {
-            Assert.Equal(prefix, SimpleSorterModel.getPrefix(child.Model));
+            Assert.Equal(prefix, SorterEncodingModel.getPrefix(child.Model));
             Assert.Equal(prefix.Length, child.Usage.FixedCes.Count(fixedCe => fixedCe));
             Assert.Equal(513, child.RequestedSamples);
             var expected = inputs.Evaluate(child.RawNetwork.ToSorter(), token);
@@ -179,15 +179,15 @@ public sealed class PrefixNetworkTests
         settings.Prefix.Selected = settings.Prefix.Choices.Single(choice => choice.Key == "Prefix2/2");
         ce[] expected = [ce.create(0, 1), ce.create(2, 3), ce.create(4, 5), ce.create(6, 7),
                          ce.create(0, 2), ce.create(1, 3), ce.create(4, 6), ce.create(5, 7)];
-        Assert.Equal(expected, SimpleSorterModel.getPrefix(settings.Snapshot().CreateModel()));
+        Assert.Equal(expected, SorterEncodingModel.getPrefix(settings.Snapshot().CreateModel()));
         settings.Prefix.Selected = settings.Prefix.Choices.Single(choice => choice.Key == "Prefix1/1");
         var recipe = settings.Snapshot();
         settings.ChannelCount = 9;
         Assert.Equal("Prefix1/1", settings.Prefix.Selected.Key);
         Assert.Equal(2, settings.Prefix.Choices.Count);
         Assert.Equal(4, settings.Prefix.Selected.Comparators.Length);
-        Assert.Equal(8, SimpleSorterModel.getChannelCount(recipe.CreateModel()));
-        Assert.Equal(recipe.Prefix, SimpleSorterModel.getPrefix(recipe.CreateModel()));
+        Assert.Equal(8, SorterEncodingModel.getChannelCount(recipe.CreateModel()));
+        Assert.Equal(recipe.Prefix, SorterEncodingModel.getPrefix(recipe.CreateModel()));
         settings.ChannelCount = 4;
         Assert.Equal("None", settings.Prefix.Selected.Name);
         Assert.Single(settings.Prefix.Choices);
@@ -250,7 +250,7 @@ public sealed class PrefixNetworkTests
     {
         var token = TestContext.Current.CancellationToken;
         var prefix = SorterDataParse.getCeArrayFromPrefixLib(prefixLibId.create(8, 3, prefixLibVariant.PrefixA)).Value;
-        var model = simpleSorterModel.NewMsce(msceRandGen.create(rngFactory.SmxFactory, 8, prefix, true, 5).MakeSorterModelFromIndex(0));
+        var model = sorterEncodingModel.NewMsce(msceRandGen.create(rngFactory.SmxFactory, 8, prefix, true, 5).MakeSorterModelFromIndex(0));
         var inputs = new NetworkCheck(8, null, simd, token);
         var candidate = NetworkSearch.Prepare("PrefixA", model, null, token, inputs);
         var expected = new NetworkCheck(8, null, useSimd: false, token)

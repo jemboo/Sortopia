@@ -41,7 +41,7 @@ string Category(TraceEvent e, string[] names, bool sample)
     if (sample && (stack.Contains("TimerQueue.TimerThread") || stack.Contains("GateThread.GateThreadStart"))) return "RuntimeMaintenance";
     if (stack.Contains("Msuf4RandMutate") || stack.Contains("msuf4RandMutate") || stack.Contains("MapStages") || stack.Contains("MapSteps") || stack.Contains("makeMutantSorterModel")) return "Mutation";
     if (stack.Contains("MakeSuffix") || stack.Contains("MakePerm_Si") || stack.Contains("TwoOrbitUf") || stack.Contains("twoOrbitUf")) return "StageExpansion";
-    if (stack.Contains("ModelPrefix.") || stack.Contains("SimpleSorterModel.makeSorter") || stack.Contains("SorterSetEval+sorters@")) return "Materialization";
+    if (stack.Contains("ModelPrefix.") || stack.Contains("SorterEncodingModel.makeSorter") || stack.Contains("SorterSetEval+sorters@")) return "Materialization";
     if (stack.Contains("CeBlockOpsBitv512") || stack.Contains("SimdBatch") || stack.Contains("SorterEval.") || stack.Contains("SorterEvalFunctions.") || stack.Contains("SorterSetEval.evaluateSorters")) return "Evaluation";
     return "Other";
 }

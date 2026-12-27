@@ -108,7 +108,7 @@ module SimpleSorterStageLengths =
     /// Return the provisional suffix length and its provenance. All requested widths have values,
     /// including unsupported model/width pairs; inspect IsSupported before constructing a generator.
     /// No prefix identity or weights are supplied, so a requested percentage is a target, not a guarantee.
-    let recommend percent (cc: int<channelCount>) (prefixStageLength: int<stageLength>) (smt: simpleSorterModelType) =
+    let recommend percent (cc: int<channelCount>) (prefixStageLength: int<stageLength>) (smt: sorterEncoding) =
         validate cc prefixStageLength
         let baseStages, estimated, basis = fullEstimate percent cc smt
         // Independently extrapolated percentile curves can cross far outside the observations.
@@ -129,19 +129,19 @@ module SimpleSorterStageLengths =
             | _ -> suffix, source
         { Stages = stages
           IsEstimate = stages <> suffix || estimated || fullStages <> baseStages || prefixStageLength > 0<stageLength>
-          IsSupported = SimpleSorterModelType.supportsChannelCount (int cc) smt
+          IsSupported = SorterEncoding.supportsChannelCount (int cc) smt
           Source = if prefixStageLength = 0<stageLength> then source else source + "; provisional prefix credit" }
 
     /// Additional suffix stages targeting 50% fully successful generated networks.
-    let stageLength50 (cc: int<channelCount>) (prefixStageLength: int<stageLength>) (smt: simpleSorterModelType) : int<stageLength> =
+    let stageLength50 (cc: int<channelCount>) (prefixStageLength: int<stageLength>) (smt: sorterEncoding) : int<stageLength> =
         (recommend 50 cc prefixStageLength smt).Stages
 
     /// Additional suffix stages targeting 90% fully successful generated networks.
-    let stageLength90 (cc: int<channelCount>) (prefixStageLength: int<stageLength>) (smt: simpleSorterModelType) : int<stageLength> =
+    let stageLength90 (cc: int<channelCount>) (prefixStageLength: int<stageLength>) (smt: sorterEncoding) : int<stageLength> =
         (recommend 90 cc prefixStageLength smt).Stages
 
     /// Additional suffix stages targeting 99% fully successful generated networks.
-    let stageLength99 (cc: int<channelCount>) (prefixStageLength: int<stageLength>) (smt: simpleSorterModelType) : int<stageLength> =
+    let stageLength99 (cc: int<channelCount>) (prefixStageLength: int<stageLength>) (smt: sorterEncoding) : int<stageLength> =
         (recommend 99 cc prefixStageLength smt).Stages
 
     /// Typed success target used by model-generation parameters and their previews.
@@ -149,10 +149,10 @@ module SimpleSorterStageLengths =
         recommend (SorterSuccessFraction.percent fraction) cc prefixStageLength smt
 
     /// Kept separate from arbitrary-input sorting, including the prefix heuristic above.
-    let recommendHalfMerge99 (smt: simpleSorterModelType) (cc: int<channelCount>) =
+    let recommendHalfMerge99 (smt: sorterEncoding) (cc: int<channelCount>) =
         validate cc 0<stageLength>
         let stages, estimated, basis = curve halfMerge 99 cc smt
         { Stages = stages; IsEstimate = estimated || smt = MsufK
-          IsSupported = SimpleSorterModelType.supportsChannelCount (int cc) smt
+          IsSupported = SorterEncoding.supportsChannelCount (int cc) smt
           Source = if smt = MsufK then "provisional MSUF_K estimate from MSRS half-merge"
                    elif estimated then basis + " half-merge" else "GeneSort legacy half-merge reference" }

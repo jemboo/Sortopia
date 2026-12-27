@@ -25,8 +25,8 @@ module ToroidalScanTests =
         Array.init 16 (fun mask -> sortableBoolArray.create(Array.init 4 (fun bit -> mask &&& (1 <<< bit) <> 0), 4<channelCount>))
         |> sortableBinaryTests.create (UMX.tag (guid "scan-tests")) 4<channelCount> |> sortableTests.Bools
     let private mutator =
-        SimpleSorterModelMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
-            (UMX.tag 0.0) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.Simple
+        SorterEncodingMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
+            (UMX.tag 0.0) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.allActive
     let private fixture lengths =
         let rec points = function
             | [] -> [|[||]|]
@@ -34,7 +34,7 @@ module ToroidalScanTests =
         let coordinates = points (Array.toList lengths)
         let good = [|ce.create 0 1; ce.create 2 3; ce.create 0 2; ce.create 1 3; ce.create 1 2|] |> Array.map Ce.toIndex
         let pools: sorterPool array = coordinates |> Array.mapi (fun index _ ->
-            let model = msce.create (UMX.tag (guid $"scan-model-{index}")) 4<channelCount> [||] good |> simpleSorterModel.Msce |> sorterModel.Simple
+            let model = msce.create (UMX.tag (guid $"scan-model-{index}")) 4<channelCount> [||] good |> sorterEncodingModel.Msce |> sorterModel.allActive
             let memberValue: sorterPoolMember = {
                 Id = UMX.tag (guid $"scan-member-{index}"); Model = model
                 Evaluation = (StandardSgd.evaluateModels options tests 5<ceIndex> [|model|])[0]
@@ -151,8 +151,8 @@ module ToroidalScanTests =
         let configuration = { settings source 6<generation> track with
                                 SortersPerPool = 4<sorterCount>; ParentSorterFraction = 1.0; ChildrenPerParent = 3<sorterCount>
                                 DistinctSorterHashes = (if distinct then distinctSorterHashes.Global else distinctSorterHashes.None); AdjustCeLengthFrequency = 2<adjustCeLengthFrequency> }
-        let mutator = SimpleSorterModelMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
-                        (UMX.tag 0.3) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.Simple
+        let mutator = SorterEncodingMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
+                        (UMX.tag 0.3) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.allActive
         let scan = { DwellTime = 2<generation> }
         let boundaries = set [0<generation>; 2<generation>; 4<generation>; 6<generation>]
         let evolve workers =

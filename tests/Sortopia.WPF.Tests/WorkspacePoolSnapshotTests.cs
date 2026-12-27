@@ -47,8 +47,10 @@ public sealed partial class ResultsExecutionSetupQueriesTests
         Assert.Equal(initial.Id, input.sourceProjectId);
     }
 
-    [Fact]
-    public async Task Clearing_a_snapshot_restores_the_previous_local_sources_and_query_keys()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Clearing_a_snapshot_restores_the_previous_local_sources_and_query_keys(bool unified)
     {
         var workspace = await Generate(sgd: true, generations: 2, snapshotInterval: 2);
         try
@@ -67,7 +69,7 @@ public sealed partial class ResultsExecutionSetupQueriesTests
             IEnumerable<WorkspaceSourceProject> Sources() => [initial, tests, evolution];
             var module = new WorkspaceConfigurationViewModel(WorkspaceEntityKind.Module, true, () => null, () => "Module", Sources);
             module.SetupFunctionName = SetupFunctionNames.poolSource;
-            module.ResultsFunctionName = ResultsFunctionNames.toroidalMsuf4SimpleSgd;
+            module.ResultsFunctionName = unified ? ResultsFunctionNames.toroidalSgd : ResultsFunctionNames.toroidalMsuf4SimpleSgd;
             var project = new WorkspaceConfigurationViewModel(WorkspaceEntityKind.Project, true, () => module, () => "Project", Sources);
             project.LoadLocalSettings(new projectLocalSettingsDto
             {
@@ -89,6 +91,19 @@ public sealed partial class ResultsExecutionSetupQueriesTests
             await picker.ApplyAsync();
             Assert.Empty(picker.Error);
             Assert.False(project.ShowSetupSourceSettings);
+            if (unified)
+            {
+                Assert.Contains("Msuf4", project.ToroidalSourceHint);
+                Assert.Contains("AllActive", project.ToroidalSourceHint);
+                Assert.Contains("Channels · 8", project.ToroidalSourceHint);
+                var keys = project.PhaseContract(false).RequiredKeys;
+                Assert.Contains("SeedModificationRate", keys);
+                Assert.Contains("SelfSymRate", keys);
+                Assert.DoesNotContain("ActivatorMutationRate", keys);
+                Assert.DoesNotContain("MinPathCount", keys);
+                Assert.DoesNotContain("SeedOrthoRate", keys);
+                Assert.DoesNotContain("InsertionRate", keys);
+            }
             picker.ClearCommand.Execute(null);
             Assert.True(project.ShowSetupSourceSettings);
             Assert.Equal(MessagePackSetup.serialize(before), MessagePackSetup.serialize(project.ToProjectSettings()));

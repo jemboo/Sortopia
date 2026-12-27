@@ -54,26 +54,27 @@ module SorterPoolGenealogyTests =
         let channels = UMX.tag<channelCount> width
         let rng = rngFactory.SmxFactory
         let prefix = [|ce.create 0 1|]
-        let gen = SimpleSorterModelGen.makeUniform rng channels prefix 6<stageLength> (SimpleSorterModelType.fromString kind) (UMX.tag true)
-        let models = SimpleSorterModelGen.makeSorterModelsFromIndexSpan 0<sorterCount> 6<sorterCount> gen
+        let gen = SorterEncodingGen.makeUniform rng channels prefix 6<stageLength> (SorterEncoding.fromString kind) (UMX.tag true)
+        let models = SorterEncodingGen.makeSorterModelsFromIndexSpan 0<sorterCount> 6<sorterCount> gen
         let underlying =
             match kind with
-            | "Msce" -> SimpleSorterModelMutator.getMsceModelMutator rng (UMX.tag true) (UMX.tag rate) (UMX.tag 1.0) (UMX.tag 0.2) (UMX.tag 0.2) mutatorVariant.V1
-            | "Mssi" -> SimpleSorterModelMutator.getMssiModelMutator rng (UMX.tag true) (UMX.tag rate) (UMX.tag 1.0) (UMX.tag 1.0) mutatorVariant.V2
-            | "Msrs" -> SimpleSorterModelMutator.getMsrsModelMutator rng (UMX.tag true) (UMX.tag rate) (UMX.tag 1.0) (UMX.tag 1.0) (UMX.tag 1.0) mutatorVariant.V1
-            | "Msuf4" -> SimpleSorterModelMutator.getMsuf4ModelMutator channels rng (UMX.tag true) (UMX.tag rate) (UMX.tag rate) (UMX.tag 1.0) (UMX.tag 1.0) (UMX.tag 1.0) mutatorVariant.V2
-            | _ -> SimpleSorterModelMutator.getMsuf6ModelMutator channels rng (UMX.tag true) (UMX.tag rate) (UMX.tag rate) (UMX.tag 1.0) (UMX.tag 1.0) (UMX.tag 1.0) mutatorVariant.V1
+            | "Msce" -> SorterEncodingMutator.getMsceModelMutator rng (UMX.tag true) (UMX.tag rate) (UMX.tag 1.0) (UMX.tag 0.2) (UMX.tag 0.2) mutatorVariant.V1
+            | "Mssi" -> SorterEncodingMutator.getMssiModelMutator rng (UMX.tag true) (UMX.tag rate) (UMX.tag 1.0) (UMX.tag 1.0) mutatorVariant.V2
+            | "Msrs" -> SorterEncodingMutator.getMsrsModelMutator rng (UMX.tag true) (UMX.tag rate) (UMX.tag 1.0) (UMX.tag 1.0) (UMX.tag 1.0) mutatorVariant.V1
+            | "Msuf4" -> SorterEncodingMutator.getMsuf4ModelMutator channels rng (UMX.tag true) (UMX.tag rate) (UMX.tag rate) (UMX.tag 1.0) (UMX.tag 1.0) (UMX.tag 1.0) mutatorVariant.V2
+            | _ -> SorterEncodingMutator.getMsuf6ModelMutator channels rng (UMX.tag true) (UMX.tag rate) (UMX.tag rate) (UMX.tag 1.0) (UMX.tag 1.0) (UMX.tag 1.0) mutatorVariant.V1
         let wrap model =
             match activation with
-            | "R" -> simpleSorterModelR.create model 2 (Array.create (SimpleSorterModel.getLength model) 1) |> sorterModel.SimpleR
-            | "S" -> simpleSorterModelS.create model (Array.create (SimpleSorterModel.getLength model) true) |> sorterModel.SimpleS
-            | "MaxPaths" -> simpleSorterModelS.createWithMinPathCount model 28<stagePathCount> |> sorterModel.SimpleS
-            | _ -> sorterModel.Simple model
+            | "R" -> sorterModel.bounded model 2 (Array.create (SorterEncodingModel.getLength model) 1)
+            | "S" -> sorterModel.independent model (Array.create (SorterEncodingModel.getLength model) true)
+            | "MaxPaths" -> sorterModel.createWithMinPathCount model 28<stagePathCount>
+            | _ -> sorterModel.allActive model
         let mutator =
             match activation with
-            | "R" -> simpleSorterModelRMutator.create underlying rate |> sorterModelMutator.SimpleR
-            | "S" | "MaxPaths" -> simpleSorterModelSMutator.create underlying rate |> sorterModelMutator.SimpleS
-            | _ -> sorterModelMutator.Simple underlying
+            | "R" -> sorterModelMutator.bounded underlying rate
+            | "MaxPaths" -> sorterModelMutator.inheritPaths underlying
+            | "S" -> sorterModelMutator.independent underlying rate
+            | _ -> sorterModelMutator.allActive underlying
         let tests =
             Array.init 64 (fun mask -> sortableBoolArray.create(Array.init width (fun bit -> mask &&& (1 <<< bit) <> 0), channels))
             |> fun rows -> sortableBinaryTests.create (UMX.tag (guid kind)) channels rows |> sortableTests.Bools

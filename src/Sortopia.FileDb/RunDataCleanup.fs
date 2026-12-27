@@ -60,4 +60,8 @@ module RunDataCleanup =
                                 let dependencies = DataEnvelope.dependencies header
                                 if not (references.Contains reference.Id || keepData reference dependencies) then
                                     deleted.Add path
+                                    let metadata = PoolModelMetadata.indexPath path
+                                    if header.Kind = "SorterPoolSet" && File.Exists metadata then
+                                        check metadata
+                                        deleted.Add metadata
         deleted.ToArray()

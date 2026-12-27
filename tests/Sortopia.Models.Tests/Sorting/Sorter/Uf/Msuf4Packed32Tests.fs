@@ -54,13 +54,13 @@ module Msuf4Packed32Tests =
     [<Fact>]
     let ``network stages and activator models preserve order when skipping packed stages`` () =
         let originals = [|stage 123; stage 456; stage 789|]
-        let model = msuf4.create id 32<channelCount> [||] originals |> simpleSorterModel.Msuf4
+        let model = msuf4.create id 32<channelCount> [||] originals |> sorterEncodingModel.Msuf4
         let expected = originals |> Array.map (fun s -> Ce.fromPermSi s.MakePerm_Si)
         let stages = expected |> Array.map (fun ces -> Sortopia.Sorting.Networks.stage.create ces 32<channelCount>)
         Assert.Equal<stage>(stages, (RandomNetwork.toStages model).Stages)
         let active = Array.append expected[0] expected[2] |> Array.take 19
-        let s = simpleSorterModelS.create model [|true; false; true|]
-        let r = simpleSorterModelR.create model 2 [|2; -1; 1|]
+        let s = sorterModel.independent model [|true; false; true|]
+        let r = sorterModel.bounded model 2 [|2; -1; 1|]
         Assert.Equal<ce>(active, (s.MakeSorter (Some 19<ceLength>)).Ces)
         Assert.Equal<ce>(active, (r.MakeSorter (Some 19<ceLength>)).Ces)
 
@@ -113,12 +113,12 @@ module Msuf4Packed32Tests =
     let ``legacy and packed model payloads agree and atypical shapes stay expanded`` () =
         let values = Array.init 128 (fun i -> stage (i * 99991))
         let original = msuf4.create id 32<channelCount> prefix values
-        let old = simpleSorterModelDto.Msuf4 (Msuf4Dto.fromDomain original) |> MessagePackSetup.serialize
-        let current = simpleSorterModel.Msuf4 original |> SimpleSorterModelDto.fromDomain |> MessagePackSetup.serialize
+        let old = sorterEncodingModelDto.Msuf4 (Msuf4Dto.fromDomain original) |> MessagePackSetup.serialize
+        let current = sorterEncodingModel.Msuf4 original |> SorterEncodingModelDto.fromDomain |> MessagePackSetup.serialize
         Assert.True(current.Length < old.Length / 8)
         for bytes in [old; current] do
-            match MessagePackSetup.deserialize<simpleSorterModelDto> bytes |> SimpleSorterModelDto.toDomain with
-            | simpleSorterModel.Msuf4 restored ->
+            match MessagePackSetup.deserialize<sorterEncodingModelDto> bytes |> SorterEncodingModelDto.toDomain with
+            | sorterEncodingModel.Msuf4 restored ->
                 Assert.Equal(id, restored.Id)
                 Assert.Equal<ce>(prefix, restored.Prefix)
                 Assert.Equal<byte>(packed original, packed restored)

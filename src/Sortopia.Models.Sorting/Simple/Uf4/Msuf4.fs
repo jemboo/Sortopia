@@ -141,6 +141,13 @@ type msuf4 =
             this.prefix = other.prefix &&
             this.id = other.id
 
+    member internal this.CopyStage(index, target: ce[], offset, count) =
+        let ces =
+            match this.stages with
+            | Packed32 bytes -> PackedStages32.stageAt bytes index
+            | Unfolders stages -> Stages16.expand stages[index]
+        Array.Copy(ces, 0, target, offset, count)
+
     /// Preserve stage boundaries for activator models and network displays.
     member internal this.SelectedStages keep =
         match this.stages with
@@ -149,7 +156,7 @@ type msuf4 =
             [| for i = 0 to stages.Length - 1 do
                    if keep i then yield Ce.fromPermSi stages[i].MakePerm_Si |]
 
-    member private this.MakeSuffix (maxCeLength: int<ceLength> option) =
+    member internal this.MakeSuffix (maxCeLength: int<ceLength> option) =
         match this.stages, maxCeLength with
         | _, Some length when int length < 0 -> invalidArg "maxCeLength" "Suffix CE limit must be nonnegative."
         | Packed32 bytes, limit ->

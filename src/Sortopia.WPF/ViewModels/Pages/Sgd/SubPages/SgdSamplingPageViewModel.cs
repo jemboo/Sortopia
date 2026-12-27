@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Windows.Threading;
-using Sortopia.Models.Sorting.Simple;
+using Sortopia.Models.Sorting;
 using Sortopia.WPF.Commands;
 using Sortopia.WPF.Models;
 using Sortopia.WPF.ViewModels.Shared.Controls;
@@ -14,7 +14,7 @@ public sealed class SgdSamplingPageViewModel : SgdResultsViewModel
     private readonly SgdSetupPageViewModel setup;
     private readonly SgdOperation operation;
     private GenerationDraw? generationResult;
-    private simpleSActivation? latestActivation;
+    private activationGenerator? latestActivation;
     private bool sampleToB;
 
     internal SgdSamplingPageViewModel(SgdSetupPageViewModel setup, SgdOperation operation, Action<SearchCandidate> evolve)
@@ -50,7 +50,7 @@ public sealed class SgdSamplingPageViewModel : SgdResultsViewModel
         && draw.Method == Generator.Method && draw.Channels == Generator.ChannelCount
         && int.TryParse(Generator.CountText, out var stages) && stages == draw.Stages
         && setup.MatchesActivation(latestActivation)
-        && Generator.Prefix.Selected.Matches(SimpleSorterModel.getPrefix(LatestCandidate.Model));
+        && Generator.Prefix.Selected.Matches(LatestCandidate.Source.Prefix);
     public NetworkCheckResult? Usage => LatestCandidate?.RawUsage;
     public long GeneratedCount { get; private set; }
     public string GenerationOutcomes => $"{FirstGroup.Success.TotalVisits + SecondGroup.Success.TotalVisits:N0} / {FirstGroup.Failure.TotalVisits + SecondGroup.Failure.TotalVisits:N0}";

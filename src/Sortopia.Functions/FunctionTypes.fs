@@ -237,6 +237,8 @@ type functionDefinition<'executor> = {
     Description: string
     ParameterSupport: functionParameterSupport
     RequiredParameters: paramKeyDescriptor list
+    /// Deferred until the result function can inspect its frozen inputs.
+    SourceSpecificKeys: Set<string<paramKeyName>>
     /// Copy functions take their required keys from the selected source output projections.
     ParametersFromSources: bool
     Outputs: functionOutputDefinition list
@@ -251,6 +253,11 @@ type functionDefinition<'executor> = {
     Execute: 'executor
 }
 with
+    member this.ParametersFor (keys: seq<string<paramKeyName>>) =
+        if this.SourceSpecificKeys.IsEmpty then this.RequiredParameters else
+        let supplied = Set.ofSeq keys
+        this.RequiredParameters |> List.filter (fun p -> not (this.SourceSpecificKeys.Contains p.Name) || supplied.Contains p.Name)
+
     member this.DataTypes = this.Outputs |> List.map (fun output -> output.DataType, output.ParameterKeys) |> Map.ofList
     member this.OutputDependencies = this.Outputs |> List.map (fun output -> output.DataType, output.Dependencies) |> Map.ofList
     /// Setup: source-project outputs. Results: inputs consumed from setup.
@@ -325,11 +332,12 @@ module FunctionValidation =
         definition.InputError defaults [] |> require
 
     let validateInputs (definition: functionDefinition<'executor>) queryKeys defaults spans =
-        FunctionParameters.validateInputs definition.RequiredParameters queryKeys defaults spans
+        let keys = Seq.append queryKeys (defaults |> Seq.map (fun (b: parameterBinding) -> b.KeyName))
+        FunctionParameters.validateInputs (definition.ParametersFor keys) queryKeys defaults spans
         definition.InputError defaults spans |> require
 
     let validate (definition: functionDefinition<'executor>) (parameters: parameterSet) =
-        let required = if definition.ParametersFromSources then FunctionParameters.sourceRequirements (parameters.ParamMap |> Map.toList |> List.map fst) else definition.RequiredParameters
+        let required = if definition.ParametersFromSources then FunctionParameters.sourceRequirements (parameters.ParamMap |> Map.toList |> List.map fst) else definition.ParametersFor parameters.ParamMap.Keys
         FunctionParameters.validate required parameters
         parameters.ParamMap |> Map.toList |> List.map snd |> validateDefaults definition
 
@@ -367,18 +375,24 @@ module FunctionDefinition =
         outputs
 
     /// Build a results function with one declaration per output and shared validation.
-    let results version required outputs support (execute: resultsFunction) : functionDefinition<resultsFunction> =
+    let resultsWithSourceKeys sourceKeys version required outputs support (execute: resultsFunction) : functionDefinition<resultsFunction> =
         let outputs = contract version required outputs
         let inputError = FunctionParameterSupport.inputError support
-        { Version = version; Description = ""; ParameterSupport = support; RequiredParameters = required; ParametersFromSources = false; Outputs = outputs
+        { Version = version; Description = ""; ParameterSupport = support; RequiredParameters = required; SourceSpecificKeys = sourceKeys; ParametersFromSources = false; Outputs = outputs
           SupportsEvolutionReporting = false; InputError = inputError; Prepare = (fun _ -> Set.empty)
           Execute = fun host ->
               if host.Phase <> runExecutionPhase.Results then invalidArg "host" "A results function requires a results host."
               host.CancellationToken.ThrowIfCancellationRequested()
-              FunctionParameters.validate required host.Parameters
+              let active =
+                  if Set.isEmpty sourceKeys then required else
+                  required |> List.filter (fun p -> not (Set.contains p.Name sourceKeys) || host.Parameters.ParamMap.ContainsKey p.Name)
+              FunctionParameters.validate active host.Parameters
               inputError (host.Parameters.ParamMap |> Map.toList |> List.map snd) [] |> FunctionValidation.require
               execute host
               saved host }
+
+    let results version required outputs support execute =
+        resultsWithSourceKeys Set.empty version required outputs support execute
 
     /// Build a setup function with declared or source-derived requirements and shared validation.
     let setup version parameterRequirements outputs support (execute: setupFunction) : functionDefinition<setupFunction> =
@@ -392,7 +406,7 @@ module FunctionDefinition =
             if not (outputs |> List.exists (fun output -> output.DataType = source)) then invalidArg "sources" "Each source must match a declared output type."
         if fromSources && sources.IsEmpty then invalidArg "sources" "Source-derived parameters require source inputs."
         let inputError = FunctionParameterSupport.inputError support
-        { Version = version; Description = ""; ParameterSupport = support; RequiredParameters = required; ParametersFromSources = fromSources; Outputs = outputs
+        { Version = version; Description = ""; ParameterSupport = support; RequiredParameters = required; SourceSpecificKeys = Set.empty; ParametersFromSources = fromSources; Outputs = outputs
           SupportsEvolutionReporting = false; InputError = inputError; Prepare = (fun _ -> Set.empty)
           Execute = fun host projects ->
               if host.Phase <> runExecutionPhase.Setup then invalidArg "host" "A setup function requires a setup host."

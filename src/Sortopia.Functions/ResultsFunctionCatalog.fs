@@ -19,6 +19,7 @@ module ResultsFunctionCatalog =
             ResultsFunctionNames.fromPoolsMsuf4SimpleSgd, SgdFunctions.fromPoolsMsuf4Simple
             ResultsFunctionNames.fromPoolsMsufKSimpleSgd, SgdFunctions.fromPoolsMsufKSimple
             ResultsFunctionNames.fromPoolsMsrsSimpleSgd, SgdFunctions.fromPoolsMsrsSimple
+            ResultsFunctionNames.toroidalSgd, SgdFunctions.toroidal
             ResultsFunctionNames.toroidalStandardMsuf4SimpleSgd, SgdFunctions.toroidalStandardMsuf4Simple
             ResultsFunctionNames.toroidalStandardMsrsSimpleSgd, SgdFunctions.toroidalStandardMsrsSimple
             ResultsFunctionNames.toroidalScanMsuf4SimpleSgd, SgdFunctions.toroidalScanMsuf4Simple

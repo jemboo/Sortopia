@@ -82,6 +82,7 @@ public sealed partial class WorkspaceTreeNode : ViewModelBase
         if (kind != WorkspaceEntityKind.Workspace)
         {
             Editor = new(kind, IsBranch, () => Parent?.Editor, () => Name, SourceProjects, () => Children.Where(node => node.Editor is not null).Select(node => node.Editor!));
+            Editor.SourceFolder = SourceFolder;
             Editor.Changed += ConfigurationChanged;
             Editor.DescriptionChanged += DescriptionChanged;
         }
@@ -116,6 +117,14 @@ public sealed partial class WorkspaceTreeNode : ViewModelBase
         RefreshInheritedSubtree();
         OnPropertyChanged(nameof(IsSealed)); OnPropertyChanged(nameof(ProjectState));
     }
+    private string? SourceFolder(Guid id)
+    {
+        var root = this;
+        while (root.Parent is not null) root = root.Parent;
+        var project = root.DescendantsAndSelf().FirstOrDefault(node => node.IsProject && node.Id == id);
+        return project?.SavedFolderPath ?? project?.PendingCopy?.SourceFolder;
+    }
+
     private IEnumerable<WorkspaceSourceProject> SourceProjects()
     {
         var root = this;

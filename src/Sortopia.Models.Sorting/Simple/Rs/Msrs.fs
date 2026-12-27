@@ -73,7 +73,7 @@ type msrs =
             this.prefix = other.prefix &&
             this.id = other.id
 
-    member private this.MakeSuffix (maxCeLength: int<ceLength> option) =
+    member internal this.MakeSuffix (maxCeLength: int<ceLength> option) =
         let stages = this.perm_Rss
         let expand (stage: permRs) =
             stage.PermSi |> PermSi.getTwoOrbits |> Array.map (fun orbit -> ce.create orbit.First orbit.Second)

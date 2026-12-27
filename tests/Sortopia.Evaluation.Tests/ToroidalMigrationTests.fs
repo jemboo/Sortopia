@@ -43,15 +43,15 @@ module ToroidalMigrationTests =
         Array.init 16 (fun mask -> sortableBoolArray.create(Array.init 4 (fun bit -> mask &&& (1 <<< bit) <> 0), 4<channelCount>))
         |> sortableBinaryTests.create (UMX.tag (guid "migration-tests")) 4<channelCount> |> sortableTests.Bools
     let private mutator =
-        SimpleSorterModelMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
-            (UMX.tag 0.0) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.Simple
+        SorterEncodingMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
+            (UMX.tag 0.0) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.allActive
     let private fixture lengths coordinates memberCount =
         let good = [|ce.create 0 1; ce.create 2 3; ce.create 0 2; ce.create 1 3; ce.create 1 2|] |> Array.map Ce.toIndex
         let pools: sorterPool array = coordinates |> Array.mapi (fun poolIndex _ ->
             let models = Array.init memberCount (fun memberIndex ->
                 msce.create (UMX.tag (guid $"migration-model-{poolIndex}-{memberIndex}")) 4<channelCount> [||]
                     (if poolIndex = 0 then good else [|Ce.toIndex (ce.create 0 1)|])
-                |> simpleSorterModel.Msce |> sorterModel.Simple)
+                |> sorterEncodingModel.Msce |> sorterModel.allActive)
             let evaluations = StandardSgd.evaluateModels options tests 5<ceIndex> models
             let members: sorterPoolMember array = models |> Array.mapi (fun index model -> {
                 Id = UMX.tag (guid $"migration-member-{poolIndex}-{index}"); Model = model; Evaluation = evaluations[index]
@@ -126,8 +126,8 @@ module ToroidalMigrationTests =
         let configuration = { settings source 6<generation> track with
                                 SortersPerPool = 4<sorterCount>; ChildrenPerParent = 3<sorterCount>
                                 AdjustCeLengthFrequency = 2<adjustCeLengthFrequency>; DistinctSorterHashes = DistinctSorterHashes.fromString scope }
-        let mutator = SimpleSorterModelMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
-                        (UMX.tag 0.3) (UMX.tag 1.) (UMX.tag 0.) (UMX.tag 0.) mutatorVariant.V1 |> sorterModelMutator.Simple
+        let mutator = SorterEncodingMutator.getMsceModelMutator rngFactory.SmxFactory (UMX.tag true)
+                        (UMX.tag 0.3) (UMX.tag 1.) (UMX.tag 0.) (UMX.tag 0.) mutatorVariant.V1 |> sorterModelMutator.allActive
         let migration = { Interval = 2<generation>; Count = 2<sorterCount> }
         let boundaries = set [0<generation>; 2<generation>; 4<generation>; 6<generation>]
         let evolve workers =

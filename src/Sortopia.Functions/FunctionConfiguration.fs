@@ -57,7 +57,7 @@ module FunctionConfiguration =
         let extra = config.QueryParameterKeys |> List.filter (canCarrySetupKey definition)
         if extra.IsEmpty then FunctionValidation.validate definition parameters
         else
-            FunctionParameters.validate (definition.RequiredParameters @ FunctionParameters.sourceRequirements extra) parameters
+            FunctionParameters.validate (definition.ParametersFor parameters.ParamMap.Keys @ FunctionParameters.sourceRequirements extra) parameters
             FunctionParameters.project definition.RequiredParameters parameters |> FunctionValidation.validate definition
 
     let requiresSource name dataType =

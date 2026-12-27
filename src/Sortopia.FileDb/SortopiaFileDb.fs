@@ -122,6 +122,9 @@ type SortopiaFileDb(projectFolder: string, projectId: Guid<projectId>) =
             File.Move(temporary, destination, false)
         finally
             if File.Exists temporary then File.Delete temporary
+        match value with
+        | sortopiaStorageData.SorterPoolSet pools when not dto.IsSetup -> PoolModelMetadata.save destination dto pools
+        | _ -> ()
         { Reference = reference; Value = value }
 
     member _.ProjectFolder = projectFolder
@@ -192,13 +195,15 @@ type SortopiaFileDb(projectFolder: string, projectId: Guid<projectId>) =
 
     /// Validate one pool at a time and atomically copy its saved payload. Cached
     /// copies receive the same bounded validation and semantic replay check.
-    member internal _.CopyPoolSource(key: dataKey, sourcePath: string, sourceReference: storedDataReference,
-                                     testsId: Guid, channelCount: int, generation: int option, token: CancellationToken) =
+    member internal _.CopyPoolSourceChecked(key: dataKey, sourcePath: string, sourceReference: storedDataReference,
+                                     testsId: Guid, channelCount: int, generation: int option, token: CancellationToken,
+                                     check: poolFileValidation -> unit) =
         if key.Reference.Phase <> runExecutionPhase.Setup || not key.Reference.DataType.IsSorterPoolSet
            || key.Reference.DataType <> sourceReference.DataType then invalidArg "key" "Expected a copied setup pool output."
         use source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read)
         let sourceHeader = DataEnvelope.readStreamHeader source token
         let expected = PoolSourceFile.validate source sourceHeader sourceReference (Some testsId) (Some channelCount) token
+        check expected
         if generation |> Option.exists (fun generation -> expected.Generation <> generation) then
             invalidArg "source" "Source pool generation does not match the requested snapshot."
         let destination = filePath key.Reference
@@ -236,6 +241,9 @@ type SortopiaFileDb(projectFolder: string, projectId: Guid<projectId>) =
                 if File.Exists temporary then File.Delete temporary
             false
         if reused then validateExisting () else { Reference = key.Reference; Reused = false }
+
+    member internal this.CopyPoolSource(key, sourcePath, sourceReference, testsId, channelCount, generation, token) =
+        this.CopyPoolSourceChecked(key, sourcePath, sourceReference, testsId, channelCount, generation, token, ignore)
 
     /// Fast, read-only file integrity check for status displays. This verifies
     /// the envelope and compressed payload checksum, without decoding models.

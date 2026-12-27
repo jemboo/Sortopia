@@ -267,36 +267,36 @@ public sealed partial class ToroidalLatticeTests
     [Fact]
     public void MaxPaths_analysis_uses_the_runs_threshold_for_children_and_inherits_for_old_snapshots()
     {
-        var generator = SimpleSorterModelGen.makeUniform(rngFactory.SmxFactory, 20, [], 24, simpleSorterModelType.MsufK, true);
-        var parent = sorterModel.NewSimpleS(simpleSorterModelSGen.createWithMinPathCount(generator, 76).MakeSorterModelFromIndex(0));
+        var generator = SorterEncodingGen.makeUniform(rngFactory.SmxFactory, 20, [], 24, sorterEncoding.MsufK, true);
+        var parent = sorterModelGen.createWithMinPathCount(generator, 76).MakeSorterModelFromIndex(0);
         var settings = AnalysisSettings().WithBinding(ParameterBinding.create(ParamKeys.seedModificationRateKey, 0.1));
         var groups = PoolMutationRateGroup.Create(parent, settings, () => { });
         Assert.Equal(new[] { "MSRS seed", "Unfolding" }, groups.Select(row => row.Label));
         var mutator = SgdFunctions.modelMutator(settings, parent);
         var child = SorterModelMutator.makeMutantSorterModelFromIndexAndMod(mutator, parent, 0, 0);
-        var activated = Assert.IsType<sorterModel.SimpleS>(child).Item;
+        var activated = child;
         Assert.Equal(76, activated.MinPathCount.Value);
-        Assert.Equal(simpleSorterModelS.createWithMinPathCount(activated.Model, 76).Activators, activated.Activators);
+        Assert.Equal(sorterModel.createWithMinPathCount(activated.Encoding, 76).ActiveMask, activated.ActiveMask);
         var edited = settings.WithBinding(ParameterBinding.create(ParamKeys.minPathCountKey, 80));
         var configured = SgdFunctions.modelMutator(edited, parent);
         var mutant = SorterModelMutator.makeMutantSorterModelFromIndexAndMod(configured, parent, 0, 0);
-        var selected = Assert.IsType<sorterModel.SimpleS>(mutant).Item;
+        var selected = mutant;
         Assert.Equal(80, selected.MinPathCount.Value);
-        Assert.Equal(simpleSorterModelS.createWithMaxPaths(selected.Model).Activators, selected.Activators);
-        Assert.Equal(76, SorterModel.asSimpleSorterModelS(parent).MinPathCount.Value);
+        Assert.Equal(sorterModel.createWithMaxPaths(selected.Encoding).ActiveMask, selected.ActiveMask);
+        Assert.Equal(76, parent.MinPathCount.Value);
         Assert.Throws<ArgumentException>(() => SgdFunctions.modelMutator(
             settings.WithBinding(ParameterBinding.create(ParamKeys.minPathCountKey, 81)), parent));
-        var independent = sorterModel.NewSimpleS(simpleSorterModelSGen.create(generator, 0.5).MakeSorterModelFromIndex(0));
+        var independent = sorterModelGen.independent(generator, 0.5).MakeSorterModelFromIndex(0);
         Assert.Throws<ArgumentException>(() => SgdFunctions.modelMutator(settings, independent));
     }
 
     [Fact]
     public void Unfolding_editors_keep_seed_weights_and_source_rates_independent()
     {
-        foreach (var family in new[] { simpleSorterModelType.Msuf4, simpleSorterModelType.MsufK })
+        foreach (var family in new[] { sorterEncoding.Msuf4, sorterEncoding.MsufK })
         {
-            var generator = SimpleSorterModelGen.makeUniform(rngFactory.SmxFactory, family.IsMsuf4 ? 16 : 20, [], 12, family, true);
-            var parent = sorterModel.NewSimple(SimpleSorterModelGen.makeSorterModelsFromIndexSpan(0, 1, generator).First());
+            var generator = SorterEncodingGen.makeUniform(rngFactory.SmxFactory, family.IsMsuf4 ? 16 : 20, [], 12, family, true);
+            var parent = sorterModel.allActive(SorterEncodingGen.makeSorterModelsFromIndexSpan(0, 1, generator).First());
             var source = AnalysisSettings().WithBinding(ParameterBinding.create(ParamKeys.seedModificationRateKey, 0.27));
             var legacy = PoolMutationRateGroup.Create(parent, source, () => { });
             if (family.IsMsufK)

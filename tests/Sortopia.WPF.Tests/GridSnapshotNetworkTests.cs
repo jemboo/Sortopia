@@ -38,8 +38,8 @@ public sealed partial class ToroidalLatticeTests
         ce[] prefix = prefixed ? [ce.create(0, 1), ce.create(2, 3)] : [];
         var tests = sortableTests.NewBools(sortableBinaryTests.create(Guid.NewGuid(), 4,
             Enumerable.Range(0, 16).Select(mask => sortableBoolArray.create(Enumerable.Range(0, 4).Select(bit => (mask & (1 << bit)) != 0).ToArray(), 4).SortByCes(prefix)).ToArray()));
-        var models = new[] { 30, 1 }.SelectMany(length => SimpleSorterModelGen.makeSorterModelsFromIndexSpan(0, 2,
-            SimpleSorterModelGen.makeUniform(rngFactory.SmxFactory, 4, prefix, length, simpleSorterModelType.Msrs, true))).Select(sorterModel.NewSimple).ToArray();
+        var models = new[] { 30, 1 }.SelectMany(length => SorterEncodingGen.makeSorterModelsFromIndexSpan(0, 2,
+            SorterEncodingGen.makeUniform(rngFactory.SmxFactory, 4, prefix, length, sorterEncoding.Msrs, true))).Select(sorterModel.allActive).ToArray();
         var evaluations = SorterSetEval.makeSorterModelEvalsWithOptions(new ParallelOptions { MaxDegreeOfParallelism = 1 }, models,
             FSharpOption<int>.Some(100), tests, sorterEvalType.V1, false);
         Assert.Contains(evaluations, evaluation => SorterEval.getUnsortedCount(evaluation) == 0);

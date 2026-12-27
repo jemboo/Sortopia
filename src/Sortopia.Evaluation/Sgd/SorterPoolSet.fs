@@ -234,6 +234,21 @@ module SorterPoolHistory =
     let flatten pool = flattenAt (UMX.tag Int32.MaxValue) pool
 
 module SorterPoolSet =
+    /// A pool may be empty. A source as a whole must have one unambiguous model kind.
+    let getModelKind (value: sorterPoolSet) =
+        let mutable detected = ValueNone
+        for pool in value.Pools do
+            for memberValue in pool.Members do
+                let kind = memberValue.Model.Kind
+                match detected with
+                | ValueNone -> detected <- ValueSome kind
+                | ValueSome expected when expected <> kind ->
+                    invalidArg "source" $"A toroidal source must have one model kind. Found {SorterModelKind.toString expected} and {SorterModelKind.toString kind}."
+                | _ -> ()
+        match detected with
+        | ValueSome kind -> kind
+        | ValueNone -> invalidArg "source" "Cannot determine the model kind from an entirely empty SorterPoolSet."
+
     let private validateGenealogyHeader generation (genealogy: sorterPoolGenealogy) =
         let invalid () = invalidArg "value" "Invalid or incomplete survivor genealogy."
         if isNull (box genealogy) || (genealogy.Version <> 1<genealogyVersion> && genealogy.Version <> 2<genealogyVersion>)
@@ -330,3 +345,6 @@ module SorterPoolSet =
             match flattened.TryGetValue pool.Id with
             | true, history -> Some history
             | _ -> None)
+
+type sorterPoolSet with
+    member this.ModelKind = SorterPoolSet.getModelKind this

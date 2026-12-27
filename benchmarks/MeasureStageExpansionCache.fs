@@ -34,8 +34,8 @@ let main args =
                        |> Sortopia.MeasureRetainedPopulation.canonicalize
     let snapshotHash = Sortopia.MeasureRetainedPopulation.verifyPayload folder item canonical
     let models = canonical.Pools |> Array.collect _.Members |> Array.take 512 |> Array.map (fun m ->
-        match m.Model with
-        | sorterModel.Simple (simpleSorterModel.Msuf4 model) -> model
+        match SorterModel.requireAllActive m.Model with
+        | sorterEncodingModel.Msuf4 model -> model
         | _ -> failwith "Expected MSUF4.")
     let cache = Dictionary<twoOrbitUf4, ce array>(HashIdentity.Reference)
     let allocatedBefore = GC.GetTotalAllocatedBytes(true)

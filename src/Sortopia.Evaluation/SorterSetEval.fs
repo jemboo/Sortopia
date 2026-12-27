@@ -70,9 +70,7 @@ module SorterSetEval =
 
 
     let private modelSuffixes options (models: sorterModel array) maxCeCount =
-        models |> EvaluationParallel.map options (fun model ->
-            let complete = SorterModel.makeSorter model maxCeCount
-            sorter.create complete.SorterId complete.ChannelCount (complete.Ces |> Array.skip (SorterModel.getPrefix model).Length))
+        models |> EvaluationParallel.map options (fun model -> model.MakeEvaluationSuffix maxCeCount)
 
     let inline private evaluateModelV1 options models maxCeCount tests collect create =
         let sorters = modelSuffixes options models maxCeCount

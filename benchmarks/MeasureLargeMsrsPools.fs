@@ -76,9 +76,9 @@ let main args =
     let preparationSeconds = timer.Elapsed.TotalSeconds
     let tests = sortableTests.Bitv512 packed
     let prefix = [|for low in 0 .. 2 .. width - 2 -> ce.create low (low + 1)|]
-    let mutator = SimpleSorterModelMutator.getMsrsModelMutator rngFactory.LcgFactory (UMX.tag true)
+    let mutator = SorterEncodingMutator.getMsrsModelMutator rngFactory.LcgFactory (UMX.tag true)
                       (UMX.tag 0.1) (UMX.tag 0.3) (UMX.tag 0.3) (UMX.tag 0.4) mutatorVariant.V2
-                  |> sorterModelMutator.Simple
+                  |> sorterModelMutator.allActive
     let db = SortopiaFileDb(destination, projectId) :> ISortopiaDb
     let save kind value =
         match db.GetOrCreate(keyFor kind, (fun () -> Ok value), CancellationToken.None) with
@@ -97,9 +97,9 @@ let main args =
     let final =
         let options = ParallelOptions(MaxDegreeOfParallelism = workers)
         if mode = "measure" then
-            let generator = SimpleSorterModelGen.makeUniform rngFactory.LcgFactory (UMX.tag width) prefix (UMX.tag stages) simpleSorterModelType.Msrs (UMX.tag true)
+            let generator = SorterEncodingGen.makeUniform rngFactory.LcgFactory (UMX.tag width) prefix (UMX.tag stages) sorterEncoding.Msrs (UMX.tag true)
             let models = Array.init (2 * population) (fun index ->
-                SimpleSorterModelGen.makeSorterModelFromId (UMX.tag (guid $"{caseName}-model-{index}")) generator |> sorterModel.Simple)
+                SorterEncodingGen.makeSorterModelFromId (UMX.tag (guid $"{caseName}-model-{index}")) generator |> sorterModel.allActive)
             let modelSet = sorterModelSet.create (UMX.tag (guid $"{caseName}-models")) models (UMX.tag (width / 2 * stages))
             StandardSgd.runObserved observe options settings mutator modelSet tests
         else

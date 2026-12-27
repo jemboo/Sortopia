@@ -35,8 +35,8 @@ let main args =
         match load (sortopiaDataType.SorterPoolSet "") with
         | sortopiaStorageData.SorterPoolSet source ->
             let members = source.Pools |> Array.collect _.Members
-            match members[0].Model with
-            | sorterModel.Simple (simpleSorterModel.MsufK m) when int m.ChannelCount = 20 ->
+            match SorterModel.requireAllActive members[0].Model with
+            | sorterEncodingModel.MsufK m when int m.ChannelCount = 20 ->
                 printfn "%d pools, %d members, %d stages, %d tests" source.Pools.Length members.Length
                     (int m.StageLength) (int (SortableTests.getSortableCount tests))
             | _ -> failwith "Expected a 20-channel MSUF_K population"
@@ -65,12 +65,12 @@ let main args =
         | toroidalMode.Diffuse seed -> { RngType = rng; GridDiffusionSeed = seed }
         | _ -> failwith "Expected the Ls_cc-20 Diffuse source"
     let mutator =
-        SimpleSorterModelMutator.getMsufKModelMutator (RngFactory.create rng)
+        SorterEncodingMutator.getMsufKModelMutator (RngFactory.create rng)
             (required ParamKeys.seedModificationRateKey |> UMX.tag) (required ParamKeys.modificationRateKey |> UMX.tag)
             (required ParamKeys.seedOrthoRateKey |> UMX.tag) (required ParamKeys.seedParaRateKey |> UMX.tag)
             (required ParamKeys.seedSelfSymRateKey |> UMX.tag) (required ParamKeys.orthoRateKey |> UMX.tag)
             (required ParamKeys.paraRateKey |> UMX.tag) (required ParamKeys.selfSymRateKey |> UMX.tag)
             (required ParamKeys.mutatorVariantKey |> MutatorVariant.fromString)
-        |> sorterModelMutator.Simple
+        |> sorterModelMutator.allActive
     ToroidalPacking.exercise "msufk20" settings mutator tests diffuse makeSource args[1..]
     0

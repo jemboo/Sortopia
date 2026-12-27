@@ -228,3 +228,104 @@ module internal SgdParameterContract =
     let migrationSupport original = modeSupport (Some toroidalModeKind.Standard) original
     let scanSupport original = modeSupport (Some toroidalModeKind.Scan) original
     let diffuseSupport original = modeSupport (Some toroidalModeKind.Diffuse) original
+
+    // The editor specializes the contract as soon as the source is known. The
+    // catalog also needs a declaration for incomplete projects and portable files.
+    let private indelWeights = [ParamKeys.mutationRateKey; ParamKeys.insertionRateKey; ParamKeys.deletionRateKey]
+    let private pairWeights = [ParamKeys.orthoRateKey; ParamKeys.paraRateKey]
+    let private describeWeights keys = List.map ParamKey.describe keys
+    let private rankerRate = ParamKey.describe ParamKeys.rankerMutationRateKey
+    let private activationRate = ParamKey.describe ParamKeys.activatorMutationRateKey
+    let private minimum = ParamKey.describe ParamKeys.minPathCountKey
+
+    let private common =
+        let weights = describeWeights actionWeights
+        toroidalParameters msrsParameters |> List.filter (fun key -> weights |> List.exists (fun w -> key.Name = w.Name) |> not)
+
+    let allToroidalParameters =
+        toroidalParameters msufKParameters @ describeWeights indelWeights @
+            [ParamKey.describe ParamKeys.excludeSelfCeKey; activationRate; minimum; rankerRate]
+
+    let sourceSpecificKeys =
+        let fixedKeys = common |> List.map _.Name |> Set.ofList
+        allToroidalParameters |> List.map _.Name |> Set.ofList |> fun all -> Set.difference all fixedKeys
+
+    let parametersFor (kind: sorterModelKind) =
+        let encoding =
+            match kind.Encoding with
+            | sorterEncoding.Msce -> common @ describeWeights indelWeights @ [ParamKey.describe ParamKeys.excludeSelfCeKey]
+            | sorterEncoding.Mssi -> common @ describeWeights pairWeights
+            | sorterEncoding.Msrs -> toroidalParameters msrsParameters
+            | sorterEncoding.Msuf4 | sorterEncoding.Msuf6 -> toroidalParameters requiredParameters
+            | sorterEncoding.MsufK -> toroidalParameters msufKParameters
+        let encoding = if kind.IsRanked then encoding @ [rankerRate] else encoding
+        match kind.Activation with
+        | activationKind.AllActive -> encoding
+        | activationKind.BoundedInteger | activationKind.IndependentBoolean -> encoding @ [activationRate]
+        | activationKind.PathThreshold -> encoding @ [minimum]
+
+    let private mutationDefaults _ =
+        [ParameterBinding.create ParamKeys.mutationRateKey 1.
+         ParameterBinding.create ParamKeys.insertionRateKey 0.
+         ParameterBinding.create ParamKeys.deletionRateKey 0.
+         ParameterBinding.create ParamKeys.excludeSelfCeKey true
+         ParameterBinding.create ParamKeys.activatorMutationRateKey 0.01
+         ParameterBinding.create ParamKeys.rankerMutationRateKey 0.01]
+
+    let private mutationRules = Map.ofList [
+        for key in indelWeights do
+            ParameterRules.create key [] "Relative weight for replacing, inserting or deleting a CE. At least one weight must be positive."
+                (fun n -> Double.IsFinite n && n >= 0.)
+        ParameterRules.create ParamKeys.rankerMutationRateKey []
+            "Probability per suffix unit of flipping exactly one uniformly chosen bit in its 64-bit rank. Lower ranks run first. Zero preserves existing ranks."
+            (fun n -> Double.IsFinite n && n >= 0. && n <= 1.)
+        ParameterRules.create ParamKeys.activatorMutationRateKey []
+            "Probability per suffix entry of flipping a Boolean or stepping a bounded integer by one."
+            (fun n -> Double.IsFinite n && n >= 0. && n <= 1.)
+        ParameterRules.create ParamKeys.mutatorVariantKey ["V1"; "V2"] "Choose the encoding's mutation algorithm."
+            (fun value -> value = "V1" || value = "V2") ]
+
+    let private checkWeights defaults spans keys =
+        let values = keys |> List.map (fun key -> inputValues key defaults spans)
+        if values |> List.exists List.isEmpty then ""
+        elif values |> List.forall (List.contains 0.) || not (Double.IsFinite (values |> List.sumBy List.max)) then
+            let names = System.String.Join(", ", keys |> List.map (fun key -> string key.Name))
+            $"Supply a finite positive sum of weights for every combination of {names}."
+        else ""
+
+    let sourceSupport (kind: sorterModelKind option) =
+        let encoding = kind |> Option.map _.Encoding
+        let original =
+            match encoding with
+            | Some sorterEncoding.Msrs -> msrsSupport
+            | Some sorterEncoding.MsufK | None -> msufKSupport
+            | _ -> support
+            |> toroidalSupport
+        let rules =
+            match encoding with
+            | Some sorterEncoding.Msce | Some sorterEncoding.Msuf6 ->
+                Map.ofList [ParameterRules.create ParamKeys.mutatorVariantKey ["V1"] "This encoding supports V1." ((=) "V1")]
+            | Some sorterEncoding.Mssi ->
+                Map.ofList [for key in pairWeights do
+                                ParameterRules.create key [] "Relative weight for this permutation action. At least one of OrthoRate and ParaRate must be positive."
+                                    (fun n -> Double.IsFinite n && n >= 0.)]
+            | _ -> Map.empty
+        let validate defaults spans =
+            match original.CombinationError defaults spans with
+            | "" ->
+                let groups =
+                    match encoding with
+                    | Some sorterEncoding.Msce -> [indelWeights]
+                    | Some sorterEncoding.Mssi -> [pairWeights]
+                    | Some sorterEncoding.MsufK -> [actionWeights; seedWeights]
+                    | None -> [indelWeights; actionWeights; seedWeights]
+                    | _ -> [actionWeights]
+                groups |> List.map (checkWeights defaults spans) |> List.tryFind ((<>) "") |> Option.defaultValue ""
+            | error -> error
+        let configured =
+            { original with Defaults = ParameterDefaults.combine [original.Defaults; mutationDefaults]
+                            CombinationError = validate
+                            EditorRules = ParameterRules.combine [original.EditorRules; mutationRules; rules] }
+        match kind with
+        | Some k when k.Activation <> activationKind.PathThreshold -> configured
+        | _ -> withMutantPaths configured

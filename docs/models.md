@@ -12,9 +12,61 @@ The GeneSort model migration separates model definitions from generated networks
 
 The model libraries are ordinary libraries, with no console entry points. The commented-out orbit generator and placeholder `Assert.True(true)` test are omitted. Test-only unfolder builders live in the tests. The mixed `Sorting.Simple.V1` and `Sorting.V1.Simple` namespaces are consolidated under `Sortopia.Models.Sorting.Simple`. Serialization depends on sorting models and permutation serialization; it does not need the sorting-dataset serialization assembly.
 
-## Retained functionality
+## Encoding and activation
 
-Sorting models retain CE, self-inverse permutation, reflection-symmetric permutation, Uf4 and Uf6 representations, their generators and mutators, model sets and the Simple/SimpleR/SimpleS unions. SimpleR uses bounded signed activators; SimpleS uses boolean activators. Inactive entries are filtered before CE conversion, preserving support for dormant entries that cannot themselves be expanded. Models can retain their original IDs, and model sets may contain different widths. Duplicate IDs are rejected rather than silently overwriting entries.
+A `sorterModelKind` describes encoding, activation and ordering. `Encoding` is one of `Msce`, `Mssi`, `Msrs`, `Msuf4`, `Msuf6`, or `MsufK`. `Activation` determines which suffix entries contribute to the network. Each encoding supports all four activation kinds with either index order or ranked order.
+
+| Workspace choice | Activation kind | Stored state | Mutation |
+| --- | --- | --- | --- |
+| Simple | `AllActive` | No activators | Mutate the encoding |
+| SimpleR | `BoundedInteger` | Maximum and signed values | Step by ±1 within bounds. Positive values enable entries |
+| SimpleS | `IndependentBoolean` | One flag per entry | Flip flags independently |
+| SimpleS MaxPaths | `PathThreshold` | Minimum path count | Recompute the mask after changing the encoding |
+
+The model, generator and mutator expose `.Kind`. A mutator must match the parent's encoding, activation and ordering. Its rate or threshold can differ from the generator settings. `SorterModelKind.toString` and `fromString` use names such as `MsufK/PathThreshold` and `MsufK/PathThreshold/Ranked`. An unknown kind is rejected during decoding.
+
+```fsharp
+let encoding =
+    SorterEncodingGen.makeUniform rngFactory.LcgFactory 20<channelCount> [||]
+        40<stageLength> sorterEncoding.MsufK (UMX.tag true)
+let policy = activationGenerator.PathThreshold 76<stagePathCount>
+let generator = sorterModelGen.create encoding policy
+let parent = generator.MakeSorterModelFromIndex 0<sortingGenIndex>
+let enabled = parent.ActiveMask
+let sorter = parent.MakeSorter None
+
+// encodingMutator is a sorterEncodingMutator configured for MsufK.
+let mutate encodingMutator =
+    let mutator = sorterModelMutator.create encodingMutator (activationMutation.PathThreshold None)
+    mutator.MakeSorterModelFromIndexAndMod parent 0<mutationIndex> 0<mutationMod>
+```
+
+The encoding contains the full suffix, including dormant entries. `sorterModel.create` validates the activation against the encoding and copies stored activators. `.ActiveMask` returns a copy. For MSCE, insertions start inactive before independent activation mutation, and deletions remove the corresponding activator. For path activation, the model groups MSCEs into stages again after mutation.
+
+The MessagePack adapters retain existing model and generator tags and seeded identities. They serialize the encoding and the state needed for the selected activation. The derived path mask stays in memory and is rebuilt on load. `SorterModelMutatorDto` records both components explicitly, including whether a threshold is inherited. Model sets can contain different widths and reject duplicate model IDs.
+
+## Ranked ordering
+
+The Workspace generator choices `ranked`, `ranked-r`, `ranked-s` and `ranked-s-max-paths` correspond to the four rows above. For example, choose `sorter-model-set.prefix.msrs.ranked-s-max-paths` for ranked MSRS stages with a fixed prefix and path filtering.
+
+Each `rankedSorterModel` owns a copy of one `uint64` per suffix unit. A unit is a CE for MSCE and a whole stage for the other encodings. The fixed prefix runs first. New rankers start evenly spaced from zero to `UInt64.MaxValue` in encoding order. A single entry starts at zero. Lower ranks run first and ties use the original array index.
+
+For example, three MSRS stages with ranks `[| 40UL; 10UL; 10UL |]` run in order **1, 2, 0**. Boolean and bounded activators stay attached to those original indices. MaxPaths walks the ranked order, starting with the last prefix stage when present. For MSCE it first groups the reordered CEs into stages. The CE cutoff applies to the resulting active suffix.
+
+```fsharp
+// encodingGen and encodingMutator use the same encoding.
+let generator = sorterModelGen.createRanked encodingGen (activationGenerator.IndependentBoolean 0.8)
+let parent = generator.MakeSorterModelFromIndex 0<sortingGenIndex>
+let mutator =
+    sorterModelMutator.withRanker (sorterModelMutator.independent encodingMutator 0.02) 0.1
+let child = mutator.MakeSorterModelFromIndexAndMod parent 0<mutationIndex> 0<mutationMod>
+let ranks = child.Ranking.Value.Ranker
+let order = child.Ranking.Value.Order
+```
+
+Use `sorterModel.ranked encoding ranks` for an all-active model, or `sorterModel.withRanker model ranks` to keep an existing activation policy. The ranker length must match the number of encoding units. The model ID incorporates the encoding ID and every rank in original index order, including inactive entries. Two rankers can give the same CE sequence and still have different model IDs. For deterministic replay by seed, pass the encoding ID from `MakeEncodingId` or `SorterEncodingModel.getId model.Encoding` to `MakeSorterModelFromId`. The ranked model ID identifies the finished model.
+
+In `sorter-sgd.toroidal`, `RankerMutationRate` is a probability per rank entry. The default is `0.01`. A selected entry flips exactly one of its 64 bits, uniformly at random. A flip can leave the ordering unchanged. Set the rate to zero to preserve existing ranks. MSCE insertions get a fresh seeded rank, and deletions remove the rank with its CE. Mutation also covers inactive entries.
 
 Input models retain full binary datasets, permutation orbits, merge inputs and prefix-reduced inputs, including their original supported scalar/SIMD formats and partitioning entry point. The prefix-input model returns its reduced dataset directly in Boolean or BitVector512 form. Unsupported format combinations remain explicit failures; this migration does not add a sortable-model DTO contract.
 
@@ -47,7 +99,7 @@ let generator =
 let model = generator.MakeSorterModelFromIndex (UMX.tag 0)
 ```
 
-All five stages use that same seed and pair of unfolding distributions. RNG choice, suffix stages, and fixed prefixes work across all five representations. Wrap a concrete generator in its `simpleSorterModelGen` case to use it with `simpleSorterModelRGen.create modelGen aMax aInitial` or `simpleSorterModelSGen.create`. SimpleR starts every suffix activator at `aInitial`, which must be within inclusive `[-aMax, aMax]`; `aMax` must be nonnegative. Both values are serialized and included in the generator ID. Positive activators enable entries; zero and negative values disable them. Initialization no longer samples random activator values. `SimpleSorterModelGen.makeUniform` remains a convenience dispatcher to the model-specific initializers with equal probabilities; existing valid uniform configurations retain their generator IDs and seeded output.
+All five stages use that same seed and pair of unfolding distributions. `SorterEncodingGen.makeUniform` supplies equal weights. Use `sorterModelGen.bounded encoding aMax aInitial` to initialize every entry to the same value. `aMax` must be nonnegative and `aInitial` must be within `[-aMax, aMax]`. Both values participate in the generator ID. Use `sorterModelGen.independent encoding probability` to sample a Boolean flag per entry.
 
 SGD's `SimpleGenerationSettings` uses typed OPS and six-channel seed editors, preserves existing unfolding controls when width changes, and calls the appropriate model-specific initializer. Weight normalization lives in the model library. Its sliders, RNG labels, prefix picker, seeded replay, and sampling snapshots retain their existing behavior. Invalid weights or RNG selections disable sampling. The UI explicitly labels the controls as weights shared by every stage.
 
@@ -132,29 +184,29 @@ expanded representation. No configuration or parameter changes are required.
 In the Workspace, select a function ending in `.simple-s-max-paths` and set `MinPathCount` to an integer from zero through `Stage.getMaxPairPathCount` for the model width. For 20 channels the maximum is 80. To accept stage pairs with at least 76 paths, use the following constructors.
 
 ```fsharp
-let generator = simpleSorterModelSGen.createWithMinPathCount baseGenerator 76<stagePathCount>
-let selected = simpleSorterModelS.createWithMinPathCount model 76<stagePathCount>
+let generator = sorterModelGen.createWithMinPathCount baseGenerator 76<stagePathCount>
+let selected = sorterModel.createWithMinPathCount model 76<stagePathCount>
 ```
 
 All prefix stages stay active. The last prefix stage is the starting point for `Stage.getPathCount`. Each suffix stage becomes active when its path count with the last active stage meets or exceeds the threshold. If the first suffix stage falls short, the next candidate is still compared with the last prefix stage. If none qualify, the sorter contains only the prefix. Without a prefix, the first suffix stage is always active. The `createWithMaxPaths` constructors use the exact maximum and preserve the original generator identity at that setting.
 
-The prefix and the MSCE suffix are grouped separately in source order with `stageSequence.createFromCes`. All CEs in an MSCE suffix group receive the same Boolean activator. The other models use one activator per native suffix stage. The returned model retains the original suffix and stores the selection in `Activators`.
+The prefix and the MSCE suffix are grouped separately in source order with `stageSequence.createFromCes`. All CEs in an MSCE suffix group receive the same Boolean activator. The other models use one activator per native suffix stage. The returned model retains the original suffix and exposes the derived selection through `ActiveMask`.
 
-By default, children inherit `MinPathCount`. Use `simpleSorterModelSMutator.createWithMinPathCount` to set a threshold for new mutants. This leaves the source model and its activation unchanged. The SimpleS mutator changes the underlying model first, then recomputes all stage decisions, including MSCE grouping. The effective threshold participates in the child's identity. The flip rate has no effect on the child or its ID. Saved path-based models store the threshold and derive the flags on load. Older saved models contain only flags and retain their original independent activation behavior. Ordinary `.simple-s` models still use `ActivationProbability` and independent flips.
+Use `sorterModelMutator.inheritPaths` to inherit the parent's `MinPathCount` or `sorterModelMutator.createWithMinPathCount` to override it for new mutants. The effective threshold participates in the child's identity. The parent retains its own threshold and active stages. The independent flip policy only applies to `.simple-s` models.
 
 ## Fixed prefixes
 
-Each concrete simple model (`msce`, `mssi`, `msrs`, `msuf4`, `msuf6`, `msuf_k`) and generator owns a `prefix: ce array`. Constructors take it immediately after the channel count, for example `msce.create id channelCount prefix ceCodes` and `SimpleSorterModelGen.makeUniform rng channelCount prefix stages modelType excludeSelfCe`. Empty prefixes are allowed; null arrays and endpoints outside the model width are rejected. Inputs and exposed `Prefix` arrays are copied. Prefix contents participate in model and generator equality. SimpleR/S and their generators expose the underlying prefix without storing another copy.
+Each concrete simple model (`msce`, `mssi`, `msrs`, `msuf4`, `msuf6`, `msuf_k`) and generator owns a `prefix: ce array`. Constructors take it immediately after the channel count, for example `msce.create id channelCount prefix ceCodes` and `SorterEncodingGen.makeUniform rng channelCount prefix stages modelType excludeSelfCe`. Empty prefixes are allowed; null arrays and endpoints outside the model width are rejected. Inputs and exposed `Prefix` arrays are copied. Prefix contents participate in model and generator equality. Models and generators expose the underlying prefix without storing another copy.
 
 `MakeSorter maxCeLength` expands the active suffix, limits its CE count, and prepends the complete fixed prefix. The prefix is never truncated or filtered by activators. `None` takes the whole suffix, `Some 0` returns the prefix alone, and negative limits are rejected. Model `CeLength`, `StageLength`, and underlying entry counts continue to describe the suffix representation; they are not complete-network property evaluations.
 
 The shared model modules and `SorterModel` expose `makeSorter`; model sets expose `makeSorterSet`. These always include each model's prefix. For example, `SorterModel.makeSorter model (Some 10<ceLength>)` returns the complete prefix followed by at most ten active suffix CEs. Every mutation path inherits the parent's prefix unchanged, including insertion/deletion and activated-model mutations. Mutators do not have their own prefix configuration.
 
-Evaluation accepts the complete sorter and independent test data. Tests do not track construction CEs, and evaluators accept no separate prefix metadata. Each model's prefix executes against the supplied tests just like its suffix.
+`SorterSetEval` evaluates the active suffix against inputs already prepared with the prefix. `MakeEvaluationSuffix` computes the same sorter ID as `MakeSorter` and omits the prefix CEs. The evaluation retains the prefix with usage markers of `-1`. Interactive network checks use the complete sorter on ordinary inputs.
 
 Compute complete-sorter properties, fingerprints, and stage depth from the combined CE sequence. `RandomNetwork.toStages` always places the prefix stages before the suffix's native stages. It preserves those suffix boundaries, including empty stages, without merging stages across the prefix/suffix boundary. Search then compacts the combined network for scoring, keeps all fixed-prefix CEs even when unused, and removes only unused suffix CEs.
 
-Sampling and Evolution expose a prefix selector with `None` and the catalog entries for the current channel count. Sampling snapshots the selection into its generator. Evolution inherits the sampled prefix; changing it between runs retains the suffix, derives a new model ID through `SimpleSorterModel.withPrefix`, reevaluates the parent, and resets the generation count. Cancellation retains the previous parent and selection. Mutation itself continues to inherit the prefix unchanged.
+Sampling and Evolution expose a prefix selector with `None` and the catalog entries for the current channel count. Sampling snapshots the selection into its generator. Evolution inherits the sampled prefix; changing it between runs retains the suffix, derives a new model ID through `SorterModel.withPrefix`, reevaluates the parent, and resets the generation count. Cancellation retains the previous parent and selection. Mutation itself continues to inherit the prefix unchanged.
 
 Both pages prepare one ordinary binary input set per run with the shared `NetworkCheck` evaluator and reuse it for each complete sorter returned by `makeSorter`. It caches inputs by width and requested sample coverage, without tracking a prefix or extracting a suffix. Exhaustive runs evaluate every original input; sampled runs retain every requested draw, including duplicates. Both scalar and SIMD checks measure every CE, including the model's prefix. `NetworkSearch` separately marks the model's fixed-prefix CEs for display and compaction. These pages request `includeCounterexample: false`; one-off checks can retain the first failing original input using the same evaluator. Preparation and evaluation support cancellation, and prepared inputs reject a mismatched width or requested sample coverage while allowing different model prefixes.
 
@@ -167,7 +219,7 @@ Display networks are constructed from `MakeSorter`; full-network compaction supp
 - `msasPfx.Equals(obj)` compares the correct type. Prefix construction rejects unavailable catalog entries.
 - Merge-input equality and hashing include width, dimension, suffix and library variant. Its component sorter key uses the segment width, and `CeArray` expands that component over all segments.
 - Merge dimensions are checked before division. Orbit limits must be positive. Full-input generation rejects a width different from its model. Self-inverse permutation entries must match the model width. CE generation rejects excluding self-comparisons at width one. Rank-swap generators require a positive stage length. Model sets reject negative CE limits and duplicate IDs.
-- `SorterModelType.Unknown` now round-trips through its text representation.
+
 
 ## IDs and saved data
 

@@ -64,7 +64,7 @@ type msce =
             this.ceCodes = other.ceCodes
 
     // take up to n ces if n is Some, otherwise take all ces
-    member private this.MakeSuffix (maxCeLength: int<ceLength> option) =
+    member internal this.MakeSuffix (maxCeLength: int<ceLength> option) =
         let allCes = this.ceCodes |> Array.map (Ce.fromIndex)
         ModelPrefix.truncate maxCeLength allCes
 

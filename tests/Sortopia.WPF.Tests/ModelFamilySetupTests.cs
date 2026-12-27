@@ -73,7 +73,7 @@ public sealed class ModelFamilySetupTests
         editor.SetupParameterDefaults.Single(row => row.Key == "AInitial").Value.Text = initial.ToString();
         var parameters = parameterSet.fromBindings(editor.ToProjectSettings().setupParameterDefaults.Select(ParameterBindingDto.toDomain));
         var models = Assert.IsType<sortopiaStorageData.SorterModelSet>(Assert.Single(CatalogTestHost.Invoke(true, editor.SetupFunctionName, parameters))).Item;
-        Assert.All(models.SorterModels, model => Assert.All(Assert.IsType<sorterModel.SimpleR>(model).Item.Activators,
+        Assert.All(models.SorterModels, model => Assert.All(Assert.IsType<sorterActivation.BoundedInteger>(model.Activation).activators,
             actual => Assert.Equal(initial, actual)));
     }
 }

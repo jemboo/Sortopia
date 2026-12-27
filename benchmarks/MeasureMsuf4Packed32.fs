@@ -41,19 +41,19 @@ let settings: standardSgdSettings =
       Lifespan = 0<generation>
       SelectionMeasure = SorterEvalFunctions.fromCompactString "CeSt(stW=1.1000000000000001, fUnsorted=true, fRefl=false, stcXW=0)" }
 let mutator =
-    SimpleSorterModelMutator.getMsuf4ModelMutator width rngFactory.LcgFactory (UMX.tag true)
+    SorterEncodingMutator.getMsuf4ModelMutator width rngFactory.LcgFactory (UMX.tag true)
         (UMX.tag 0.03) (UMX.tag 0.03) (UMX.tag 2.5) (UMX.tag 1.) (UMX.tag 0.05) mutatorVariant.V2
-    |> sorterModelMutator.Simple
+    |> sorterModelMutator.allActive
 
 let makeSource () =
     let rates = opsGenRates.create (2.5 / 3.55, 1. / 3.55, 0.05 / 3.55)
     let ces = SorterDataParse.getCeArrayFromPrefixLib prefix |> Option.get
     let generator =
         Msuf4RandGen.create rngFactory.LcgFactory width ces 512<stageLength> rates [rates; rates; rates]
-        |> simpleSorterModelGen.SmmMsuf4RandGen
+        |> sorterEncodingGen.SmmMsuf4RandGen
     let models = Array.init count (fun i ->
         let id = UMX.tag (guid $"msuf4-profile-32-v1-{i}")
-        SimpleSorterModelGen.makeSorterModelFromId id generator |> sorterModel.Simple)
+        SorterEncodingGen.makeSorterModelFromId id generator |> sorterModel.allActive)
     let modelSet = sorterModelSet.create (UMX.tag (guid "sample")) models 8192<ceLength>
     ToroidalPoolSet.create options (UMX.tag side) (UMX.tag side) modelSet tests
 

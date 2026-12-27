@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.Intrinsics.X86;
+using Sortopia.Models.Sorting;
 using Sortopia.Models.Sorting.Simple;
 using Sortopia.Sorting.Networks;
 using Sortopia.WPF.Commands;
@@ -83,13 +84,13 @@ public sealed class SgdSetupPageViewModel : ViewModelBase
         && p is >= 0 and <= 1 ? p : null;
     public string ActivationError => UsesPaths && Minimum is null ? $"Enter a whole path count from 0 to {MaxPathCount}."
         : UsesProbability && Probability is null ? "Enter an activation probability from 0 to 1." : "";
-    internal simpleSorterModelSGen? ActivatedGenerator(simpleSorterModelGen generator) =>
-        UsesPaths ? simpleSorterModelSGen.createWithMinPathCount(generator, Minimum!.Value)
-        : UsesProbability ? simpleSorterModelSGen.create(generator, Probability!.Value) : null;
-    internal bool MatchesActivation(simpleSActivation? activation) => activation switch
+    internal sorterModelGen? ActivatedGenerator(sorterEncodingGen generator) =>
+        UsesPaths ? sorterModelGen.createWithMinPathCount(generator, Minimum!.Value)
+        : UsesProbability ? sorterModelGen.independent(generator, Probability!.Value) : null;
+    internal bool MatchesActivation(activationGenerator? activation) => activation switch
     {
-        simpleSActivation.MaxPaths paths => UsesPaths && Minimum == paths.minPathCount,
-        simpleSActivation.Probability chance => UsesProbability && Probability == chance.Item,
+        activationGenerator.PathThreshold paths => UsesPaths && Minimum == paths.minPathCount,
+        activationGenerator.IndependentBoolean chance => UsesProbability && Probability == chance.probability,
         _ => !IsSimpleS
     };
 

@@ -33,10 +33,7 @@ public sealed class UniformModelFunctionTests
     }
     private static sorterModelSet Generate(bool setup, string model, parameterSet parameters, string family = "Simple") =>
         Assert.IsType<sortopiaStorageData.SorterModelSet>(Assert.Single(CatalogTestHost.Invoke(setup, Function(model, setup, family), parameters))).Item;
-    private static simpleSorterModel Simple(sorterModel model) => model switch {
-        sorterModel.Simple value => value.Item, sorterModel.SimpleR value => value.Item.Model, sorterModel.SimpleS value => value.Item.Model,
-        _ => throw new InvalidOperationException()
-    };
+    private static sorterEncodingModel Simple(sorterModel model) => model.Encoding;
     public static IEnumerable<object[]> Choices =>
         from setup in new[] { false, true }
         from model in new[] { "msce", "mssi", "msrs", "msuf4", "msuf6" }
@@ -56,7 +53,7 @@ public sealed class UniformModelFunctionTests
         Assert.Equal(results.DataTypes, preparation.DataTypes);
         Assert.Equal(results.RequiredParameters.Select(key => key.Name), Assert.Single(results.DataTypes).Value);
         Assert.Empty(results.SourceDataTypes); Assert.Empty(preparation.SourceDataTypes);
-        Assert.DoesNotContain(results.RequiredParameters, key => key.Name is "SimpleSorterModelType" or "PrefixLibId");
+        Assert.DoesNotContain(results.RequiredParameters, key => key.Name is "SorterEncoding" or "PrefixLibId");
         Assert.Equal(model == "msce", results.RequiredParameters.Any(key => key.Name == "ExcludeSelfCe"));
         Assert.Equal(model == "msrs", results.RequiredParameters.Any(key => key.Name == "StageWeights"));
         Assert.DoesNotContain(results.RequiredParameters, key => key.Name == "Seed4Weights");
@@ -68,7 +65,7 @@ public sealed class UniformModelFunctionTests
         Assert.Equal(2, generated.Count);
         Assert.All(generated.SorterModels, value => {
             Assert.Empty(SorterModel.getPrefix(value));
-            Assert.True(family switch { "Simple" => value.IsSimple, "SimpleR" => value.IsSimpleR, _ => value.IsSimpleS });
+            Assert.True(family switch { "Simple" => value.Kind.Activation.IsAllActive, "SimpleR" => value.Kind.Activation.IsBoundedInteger, _ => value.Kind.Activation.IsIndependentBoolean });
             var simple = Simple(value);
             Assert.True(model switch { "msce" => simple.IsMsce, "mssi" => simple.IsMssi, "msrs" => simple.IsMsrs, "msuf4" => simple.IsMsuf4, _ => simple.IsMsuf6 });
         });
@@ -97,7 +94,7 @@ public sealed class UniformModelFunctionTests
         var generated = Generate(setup, model, Parameters(editor, setup));
         foreach (var value in generated.SorterModels) {
             var simple = Simple(value);
-            Assert.All(((simpleSorterModel.Msuf6)simple).Item.TwoOrbitUnfolder6s, stage => {
+            Assert.All(((sorterEncodingModel.Msuf6)simple).Item.TwoOrbitUnfolder6s, stage => {
                 Assert.True(stage.Seed6TwoOrbitType.IsPara4);
                 Assert.All(stage.TwoOrbitUnfolderSteps[0].TwoOrbitPairTypes, pair => Assert.True(pair.IsPara));
                 Assert.All(stage.TwoOrbitUnfolderSteps[1].TwoOrbitPairTypes, pair => Assert.True(pair.IsOrtho));

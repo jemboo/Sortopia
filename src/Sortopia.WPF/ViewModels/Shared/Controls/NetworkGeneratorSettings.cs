@@ -45,7 +45,7 @@ public sealed class NetworkGeneratorSettings : ViewModelBase
     {
         if (Options is null) return;
         // Keep the full-sort recommendation as a conservative suffix budget.
-        var recommendation = SimpleSorterStageCounts.fullSortDefault(SimpleSorterModelType.fromString(Method), ChannelCount);
+        var recommendation = SimpleSorterStageCounts.fullSortDefault(SorterEncoding.fromString(Method), ChannelCount);
         var source = recommendation.IsEstimate ? "estimate" : "reference";
         StageDefaultDescription = $"{recommendation.Stages} ({source}, full sort)";
         OnPropertyChanged(nameof(StageDefaultDescription));
@@ -170,10 +170,10 @@ public sealed class NetworkGeneratorSettings : ViewModelBase
 }
 
 internal sealed record NetworkRecipe(string Method, int Width, int Size, int Seed,
-    simpleSorterModelGen? ConfiguredGenerator = null, PrefixChoice? PrefixSelection = null)
+    sorterEncodingGen? ConfiguredGenerator = null, PrefixChoice? PrefixSelection = null)
 {
     internal Sortopia.Sorting.Networks.ce[] Prefix => ConfiguredGenerator is null
-        ? PrefixSelection?.Comparators ?? [] : SimpleSorterModelGen.getPrefix(ConfiguredGenerator);
+        ? PrefixSelection?.Comparators ?? [] : SorterEncodingGen.getPrefix(ConfiguredGenerator);
     internal string PrefixName => PrefixSelection?.Name ?? "None";
     internal string Label => $"{Method} · {Width} channels" + (Prefix.Length == 0 ? "" : $" · {PrefixName}");
     internal Guid ModelId
@@ -186,7 +186,7 @@ internal sealed record NetworkRecipe(string Method, int Width, int Size, int See
             return new Guid(bytes);
         }
     }
-    internal simpleSorterModel CreateModel() =>
-        ConfiguredGenerator is null ? SimpleSorterModel.withPrefix(Prefix, RandomNetwork.generateModel(Method, Width, Size, ModelId))
-            : SimpleSorterModelGen.makeSorterModelFromId(ModelId, ConfiguredGenerator);
+    internal sorterEncodingModel CreateModel() =>
+        ConfiguredGenerator is null ? SorterEncodingModel.withPrefix(Prefix, RandomNetwork.generateModel(Method, Width, Size, ModelId))
+            : SorterEncodingGen.makeSorterModelFromId(ModelId, ConfiguredGenerator);
 }

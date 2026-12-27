@@ -34,7 +34,7 @@ module StandardSgdTests =
     let private models prefix suffix =
         let models = Array.init 4 (fun index ->
             msce.create (UMX.tag (guid (string index))) 4<channelCount> prefix (suffix |> Array.map Ce.toIndex)
-            |> simpleSorterModel.Msce |> sorterModel.Simple)
+            |> sorterEncodingModel.Msce |> sorterModel.allActive)
         sorterModelSet.create (UMX.tag (guid "sgd-models")) models (UMX.tag suffix.Length)
     let private settings = {
         PoolCount = 1<sorterPoolCount>; SortersPerPool = 4<sorterCount>; InitialSorterModelCount = 1 * 4<sorterCount>; ParentSorterFraction = 1.0; ChildrenPerParent = 1<sorterCount>
@@ -43,8 +43,8 @@ module StandardSgdTests =
         PrioritizeNewMutants = UMX.tag false; DistinctSorterHashes = distinctSorterHashes.None; Lifespan = 0<generation>; TrackGenealogy = true
         SelectionMeasure = SorterEvalMeasure.stageBiasedFilterUnsorted }
     let private mutator =
-        SimpleSorterModelMutator.getMsceModelMutator (RngFactory.create rngType.Lcg) (UMX.tag true)
-            (UMX.tag 0.0) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.Simple
+        SorterEncodingMutator.getMsceModelMutator (RngFactory.create rngType.Lcg) (UMX.tag true)
+            (UMX.tag 0.0) (UMX.tag 1.0) (UMX.tag 0.0) (UMX.tag 0.0) mutatorVariant.V1 |> sorterModelMutator.allActive
     let private run settings models tests = StandardSgd.run (ParallelOptions(MaxDegreeOfParallelism = 1)) settings mutator models tests
 
     [<Theory>]
@@ -125,7 +125,7 @@ module StandardSgdTests =
                Array.append [|ce.create 0 0|] (Array.append prefix suffix) |]
             |> Array.mapi (fun index ces ->
                 let model = msce.create (UMX.tag (guid $"ordering-model-{index}")) 4<channelCount> [||] (Array.map Ce.toIndex ces)
-                            |> simpleSorterModel.Msce |> sorterModel.Simple
+                            |> sorterEncodingModel.Msce |> sorterModel.allActive
                 { Id = UMX.tag (guid $"ordering-member-{index}"); Model = model
                   Evaluation = (StandardSgd.evaluateModels (ParallelOptions(MaxDegreeOfParallelism = 1)) allTests 20<ceIndex> [|model|])[0]
                   Birthday = 0<generation>; Lifespan = 0<generation>; MutationIndex = 0<mutationIndex>; MutationMod = 0<mutationMod>
@@ -196,7 +196,7 @@ module StandardSgdTests =
     let private samplingSource () =
         Array.init 40 (fun index ->
             msce.create (UMX.tag (guid ("sample-" + string index))) 4<channelCount> prefix (suffix |> Array.map Ce.toIndex)
-            |> simpleSorterModel.Msce |> sorterModel.Simple)
+            |> sorterEncodingModel.Msce |> sorterModel.allActive)
         |> fun models -> sorterModelSet.create (UMX.tag (guid "sampling-source")) models (UMX.tag suffix.Length)
 
     let private sampledIds (value: sorterPoolSet) =
@@ -331,8 +331,8 @@ module StandardSgdTests =
         let reversed = sorterModelSet.create source.Id (source.SorterModels |> Array.rev) source.RawCeLength
         let initial = { settings with Generations = 0<generation>; InitialSorterSelection = initialSorterSelection.Random (rngType.Smx, 7) }
         let expected = run initial source (inputs prefix)
-        let otherMutator = SimpleSorterModelMutator.getMsceModelMutator (RngFactory.create rngType.Smx) (UMX.tag true)
-                               (UMX.tag 0.1) (UMX.tag 0.8) (UMX.tag 0.1) (UMX.tag 0.1) mutatorVariant.V1 |> sorterModelMutator.Simple
+        let otherMutator = SorterEncodingMutator.getMsceModelMutator (RngFactory.create rngType.Smx) (UMX.tag true)
+                               (UMX.tag 0.1) (UMX.tag 0.8) (UMX.tag 0.1) (UMX.tag 0.1) mutatorVariant.V1 |> sorterModelMutator.allActive
         let actual = StandardSgd.run (ParallelOptions(MaxDegreeOfParallelism = 4)) { initial with MutationMod = 15<mutationMod> }
                          otherMutator reversed (inputs prefix)
         Assert.Equal<Guid>((sampledIds expected)[0], (sampledIds actual)[0])
@@ -348,7 +348,7 @@ module StandardSgdTests =
                         network; network; [|ce.create 0 2; ce.create 1 3; ce.create 0 1; ce.create 2 3; ce.create 1 2|] |]
         let models = arrays |> Array.mapi (fun i ces ->
             msce.create (UMX.tag (Guid(sprintf "00000000-0000-0000-0000-%012d" (i+1)))) 4<channelCount> [||] (ces |> Array.map Ce.toIndex)
-            |> simpleSorterModel.Msce |> sorterModel.Simple)
+            |> sorterEncodingModel.Msce |> sorterModel.allActive)
         let source = sorterModelSet.create (UMX.tag (guid "ranked-source")) models 7<ceLength>
         let baseline = run { settings with Generations = 0<generation>; SortersPerPool = 5<sorterCount>; InitialSorterModelCount = 5<sorterCount>; ParentSorterFraction = 1.0 } source (inputs [||])
         let measure = SorterEvalFunctions.getFunctionForMeasure SorterEvalMeasure.stageBiasedFilterUnsorted
@@ -376,7 +376,7 @@ module StandardSgdTests =
     let ``initial ranking filters and scores are independent of evolution and prepared seeds`` () =
         let make name ces =
             msce.create (UMX.tag (guid name)) 4<channelCount> [||] (ces |> Array.map Ce.toIndex)
-            |> simpleSorterModel.Msce |> sorterModel.Simple
+            |> sorterEncodingModel.Msce |> sorterModel.allActive
         let short = make "short-unsorted-seed" [|ce.create 0 1|]
         let complete = make "complete-seed" (Array.append prefix suffix)
         let source = sorterModelSet.create (UMX.tag (guid "independent-measures")) [|short; complete|] 5<ceLength>
@@ -439,7 +439,7 @@ module StandardSgdTests =
         let memberFor name ces : sorterPoolMember =
             let id = guid name
             let model = msce.create (UMX.tag id) 4<channelCount> [||] (ces |> Array.map Ce.toIndex)
-                        |> simpleSorterModel.Msce |> sorterModel.Simple
+                        |> sorterEncodingModel.Msce |> sorterModel.allActive
             let evaluation =
                 SorterSetEval.makeSorterEvals [|sorter.create (UMX.tag id) 4<channelCount> ces|]
                     (inputs [||]) version (UMX.tag false) |> Array.exactlyOne
@@ -532,7 +532,7 @@ module StandardSgdTests =
     let ``partial batches preserve snapshots across workers and checkpoint resume`` best =
         let source = Array.init 267 (fun index ->
             msce.create (UMX.tag (guid ("batch-" + string index))) 4<channelCount> prefix (suffix |> Array.map Ce.toIndex)
-            |> simpleSorterModel.Msce |> sorterModel.Simple)
+            |> sorterEncodingModel.Msce |> sorterModel.allActive)
                      |> fun models -> sorterModelSet.create (UMX.tag (guid "batch-source")) models (UMX.tag suffix.Length)
         let configuration = { settings with PoolCount = 2<sorterPoolCount>; SortersPerPool = 129<sorterCount>; InitialSorterModelCount = 2 * 129<sorterCount>; ParentSorterFraction = 1.0
                                             ChildrenPerParent = 3<sorterCount>; Generations = 4<generation>
@@ -611,7 +611,7 @@ module StandardSgdTests =
         let source =
             modelPrefixes |> Array.mapi (fun index prefix ->
                 msce.create (UMX.tag (guid ("independent-prefix-" + string index))) 4<channelCount> prefix [|Ce.toIndex (ce.create 0 0)|]
-                |> simpleSorterModel.Msce |> sorterModel.Simple)
+                |> sorterEncodingModel.Msce |> sorterModel.allActive)
             |> fun models -> sorterModelSet.create (UMX.tag (guid "independent-prefixes")) models 1<ceLength>
         let configuration = { settings with Generations = 1<generation>; SortersPerPool = 3<sorterCount>; InitialSorterModelCount = 3<sorterCount>; ParentSorterFraction = 1.0
                                             InitialSorterSelection = if best then (initialSorterSelection.Best (SorterEvalMeasure.stageBiased_UnsortedCount, false)) else (initialSorterSelection.Random (rngType.Smx, 0))

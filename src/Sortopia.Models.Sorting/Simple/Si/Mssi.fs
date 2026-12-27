@@ -65,7 +65,7 @@ type mssi =
             this.channelCount = other.channelCount &&
             this.perm_Sis = other.perm_Sis
 
-    member private this.MakeSuffix (maxCeLength: int<ceLength> option) =
+    member internal this.MakeSuffix (maxCeLength: int<ceLength> option) =
         let allCes = this.perm_Sis
                         |> Array.collect ModelPrefix.expandPermutation
         ModelPrefix.truncate maxCeLength allCes

@@ -42,9 +42,9 @@ let options = ParallelOptions(MaxDegreeOfParallelism = 8)
 let scan = { DwellTime = 2<generation> }
 let boundaries = set [3<generation>; 6<generation>]
 let mutator =
-    SimpleSorterModelMutator.getMsuf4ModelMutator 32<channelCount> rngFactory.LcgFactory (UMX.tag true)
+    SorterEncodingMutator.getMsuf4ModelMutator 32<channelCount> rngFactory.LcgFactory (UMX.tag true)
         (UMX.tag 0.03) (UMX.tag 0.03) (UMX.tag 2.5) (UMX.tag 1.) (UMX.tag 0.05) mutatorVariant.V2
-    |> sorterModelMutator.Simple
+    |> sorterModelMutator.allActive
 let inputs () =
     let name = "msrs-inputs-v1-32-4194307-64-3-128"
     let project = UMX.tag<projectId> (guid name)
@@ -69,9 +69,9 @@ let main args =
         let rates = opsGenRates.create (2.5 / 3.55, 1.0 / 3.55, 0.05 / 3.55)
         let prefix = [|for low in 0 .. 2 .. 30 -> ce.create low (low+1)|]
         let generator = Msuf4RandGen.create rngFactory.LcgFactory 32<channelCount> prefix 128<stageLength> rates [rates; rates; rates]
-                        |> simpleSorterModelGen.SmmMsuf4RandGen
+                        |> sorterEncodingGen.SmmMsuf4RandGen
         let models = Array.init 1024 (fun index ->
-            SimpleSorterModelGen.makeSorterModelFromId (UMX.tag (guid $"msuf4-profile-32-v1-{index}")) generator |> sorterModel.Simple)
+            SorterEncodingGen.makeSorterModelFromId (UMX.tag (guid $"msuf4-profile-32-v1-{index}")) generator |> sorterModel.allActive)
         let modelSet = sorterModelSet.create (UMX.tag (guid "msuf4-profile-32-v1-models")) models 2048<ceLength>
         let source = ToroidalPoolSet.create options 16<latticeDistance> 16<latticeDistance> modelSet tests
         phase.Dispose()

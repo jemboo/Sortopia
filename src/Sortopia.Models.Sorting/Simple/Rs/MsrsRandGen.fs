@@ -103,7 +103,7 @@ module MsrsRandGen =
 
     /// One OPS probability distribution is reused for every suffix stage.
     let create rngFactory channelCount prefix stageLength (stageProbabilities: opsGenRates) =
-        GenerationValidation.dimensions simpleSorterModelType.Msrs channelCount stageLength
+        GenerationValidation.dimensions sorterEncoding.Msrs channelCount stageLength
         GenerationValidation.ops "stageProbabilities" stageProbabilities
         msrsRandGen.create rngFactory channelCount prefix stageProbabilities stageLength
 

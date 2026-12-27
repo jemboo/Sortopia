@@ -50,7 +50,7 @@ public sealed class SgdEvolutionPageViewModel : SgdResultsViewModel
     public bool CanRun => operation.IsIdle && HasParent && setup.IsValid;
     public bool IsRunning => operation.Activity is SgdActivity.Evolve or SgdActivity.ChangePrefix;
     public bool CanChooseMutation => operation.IsIdle;
-    public bool ShowActivatorRate => Parent?.ActivatedModel is { MinPathCount: null };
+    public bool ShowActivatorRate => Parent?.Source.Kind.Activation.IsIndependentBoolean == true;
     public double ActivatorMutationRate
     {
         get => activatorMutationRate;
@@ -112,7 +112,7 @@ public sealed class SgdEvolutionPageViewModel : SgdResultsViewModel
         syncingPrefix = true;
         try
         {
-            if (Parent is { } parent) Prefix.SelectPrefix(parent.Network.Width, SimpleSorterModel.getPrefix(parent.Model));
+            if (Parent is { } parent) Prefix.SelectPrefix(parent.Network.Width, SorterEncodingModel.getPrefix(parent.Model));
         }
         finally { syncingPrefix = false; }
     }
