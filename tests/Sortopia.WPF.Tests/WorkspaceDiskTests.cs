@@ -53,13 +53,11 @@ public sealed class WorkspaceDiskTests : IDisposable
 
 
     [Fact]
-    public async Task Copying_guid_definitions_assigns_new_filenames_and_does_not_modify_the_source()
+    public async Task Copying_within_a_workspace_without_generated_files_assigns_new_filenames_and_does_not_modify_the_source()
     {
         WorkspaceFileStore.CreateDocument(Root, Sample(), Token);
-        var source = Path.Combine(temporary.FullName, "Library");
-        WorkspaceFileStore.CreateDocument(source, Sample(), Token);
-        var sourceProject = Path.Combine(source, "sorting", "search");
-        var originalFiles = Files(source);
+        var sourceProject = ProjectFolder;
+        var originalFiles = Files(sourceProject);
         var page = Open(_ => sourceProject);
         page.AddModuleCommand.Execute(null);
         page.Selected!.Name = "Destination";
@@ -74,7 +72,7 @@ public sealed class WorkspaceDiskTests : IDisposable
         var destination = Path.Combine(Root, "Destination", "search");
         Assert.Equal(2, Markers(destination).Length);
         Assert.Empty(Markers(sourceProject).Select(Path.GetFileName).Intersect(Markers(destination).Select(Path.GetFileName)));
-        AssertFilesEqual(originalFiles, source);
+        AssertFilesEqual(originalFiles, sourceProject);
         Assert.Equal("search", WorkspaceFileStore.LoadProjectDocument(destination, Token).Definition.projectName);
     }
 

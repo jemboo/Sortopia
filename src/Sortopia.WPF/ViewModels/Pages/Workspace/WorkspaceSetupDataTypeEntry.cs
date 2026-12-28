@@ -73,10 +73,14 @@ public sealed class WorkspaceSetupDataTypeEntry : WorkspaceFormItem
         }
     }
     public WorkspaceConfigurationViewModel? SourceEditor => Source?.Editor;
+    public bool ShowSourceLink => RequiresSource && SourceEditor is not null;
+    public bool ShowSourcePickerLink => RequiresSource && CanChooseSource && SourceOverride?.CanOverride == true && SourceEditor is null;
     public string SourceLabel => !RequiresSource ? "Generated from parameters; no source project needed" : Source?.Label ?? "Choose a source project";
     public string QueryKeysSummary => QueryKeys.Length == 0 ? "No setup query keys" : string.Join(", ", QueryKeys);
     public string SourceQueryHint => !RequiresSource ? "Generated from parameters; no source project needed."
         : Source is { } p ? QuerySummary(p)
+        : SourceOverride is null ? SourceProjectId != Guid.Empty ? "The source project is missing from this workspace."
+            : allowUnassignedSource ? "Check the child project for its source selection." : "No source project is selected."
         : !SourceProjects.Any(p => p.IsCompatible) ? "No compatible source projects. Open the list to see why each project is unavailable."
         : allowUnassignedSource ? "Choose a shared source here, or let descendant projects choose. Unavailable projects are listed with the reason."
         : "Choose a compatible project. Unavailable projects are listed with the reason.";

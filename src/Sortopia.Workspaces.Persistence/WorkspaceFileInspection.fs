@@ -6,6 +6,7 @@ open System.Text.Json
 open System.Threading
 open MessagePack
 open Sortopia.Core.Serialization
+open Sortopia.Workspaces.Serialization
 
 type inspectionEntry = {
     Name: string; FullPath: string; IsDirectory: bool; IsLink: bool
@@ -36,6 +37,20 @@ module WorkspaceFileInspection =
                 invalidOp $"Filesystem links are not followed by the inspector: {current}"
             current <- Path.GetDirectoryName current
         path
+
+    /// A project can be inspected without its workspace. A missing or damaged
+    /// display name must not make an otherwise readable invocation unavailable.
+    let tryReadRunName (project: string) (runId: Guid) (projectId: Nullable<Guid>) =
+        try
+            let path = Path.Combine(project, "runs", $"{runId:D}.msgpack") |> checkedPath project
+            let run = WorkspaceFileSystem.readDefinition path |> MessagePackSetup.deserialize<runDto>
+            if isNull (box run) || run.id <> runId || (projectId.HasValue && run.parentProjectId <> projectId.Value) then None
+            else
+                RunDto.readId run |> ignore
+                Some run.runName
+        with
+        | :? IOException | :? InvalidDataException | :? UnauthorizedAccessException
+        | :? ArgumentException | :? InvalidOperationException | :? MessagePackSerializationException -> None
 
     let entry (path: string) =
         let attributes = File.GetAttributes path

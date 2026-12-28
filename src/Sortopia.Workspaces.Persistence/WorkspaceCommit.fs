@@ -45,7 +45,7 @@ module internal WorkspaceCommit =
                 let beforeStaging = if plan.Copies.Length > 0 then (capture root token "workspace").Fingerprint else null
                 for copy in plan.Copies do
                     token.ThrowIfCancellationRequested()
-                    stagedCopies.Add(copy, copy.Stage(root, token))
+                    stagedCopies.Add(copy.Stage(root, token))
                 // Staging is outside the typed containers and must not change the managed workspace.
                 if plan.Copies.Length > 0 && (capture root token "workspace").Fingerprint <> beforeStaging then
                     raise (IOException("The file system changed while staging imports. Try saving again."))

@@ -143,9 +143,9 @@
                     <Button x:Name="NewProjectButton" Content="{Binding AddProjectLabel}" Visibility="{Binding ShowProjectAction, Converter={StaticResource WorkspaceBoolVisibility}}" Command="{Binding AddProjectCommand}" />
                     <Button x:Name="NewRunButton" Content="{Binding AddRunLabel}" Visibility="{Binding ShowRunAction, Converter={StaticResource WorkspaceBoolVisibility}}" Command="{Binding AddRunCommand}" />
                     <Button x:Name="AddExistingModuleButton" Content="Add module…" Command="{Binding AddExistingModuleCommand}"
-                            ToolTip="Choose a module folder anywhere on disk. Saving copies it and all contents into the selected parent's modules container." />
+                            ToolTip="Choose a module folder. Saving captures its published results and checkpoints, even while source runs continue. Later progress stays in the source." />
                     <Button x:Name="AddExistingProjectButton" Content="Add project…" Command="{Binding AddExistingProjectCommand}"
-                            ToolTip="Choose a project folder anywhere on disk. Saving copies it and all contents into the selected parent's projects container." />
+                            ToolTip="Choose a project folder. Saving captures its published results and checkpoints, even while a source run continues. Later progress stays in the source." />
                     <Button x:Name="ExecutePageButton" Content="Execution" Command="{Binding ExecutePageCommand}"
                             ToolTip="Select a saved run to open its Results execution page." ToolTipService.ShowOnDisabled="True" />
                     <Button x:Name="CopyEntityButton" Content="Copy" Command="{Binding CopyCommand}" ToolTip="{Binding CopyHint}" />

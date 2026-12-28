@@ -257,7 +257,10 @@
                             </Style>
                         </ComboBox.ItemContainerStyle>
                     </ComboBox>
-                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SetupSourceLink}" Visibility="{Binding RequiresSource, Converter={StaticResource VisibleWhen}}" />
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SetupSourceLink}" Visibility="{Binding ShowSourceLink, Converter={StaticResource VisibleWhen}}" />
+                    <TextBlock Margin="0,6,0,6" Visibility="{Binding ShowSourcePickerLink, Converter={StaticResource VisibleWhen}}">
+                        <Hyperlink x:Name="ChooseSetupSourceLink" Click="OnChooseSetupSource" Foreground="{DynamicResource Workspace.Accent}">Choose a source project</Hyperlink>
+                    </TextBlock>
                     <TextBlock Text="You can save unfinished sources and runs as drafts. Complete and save each source's first run before generating this project's run parameters." Style="{StaticResource Help}" />
                     <TextBlock Text="{Binding SourceQueryHint}" Style="{StaticResource Help}" />
                     </StackPanel>
@@ -283,7 +286,7 @@
                     <TextBlock Text="{Binding DataType.Kind}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding DataType.TextSummary}" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding SelectionOrigin}" Style="{StaticResource Help}" Visibility="{Binding RequiresSource, Converter={StaticResource VisibleWhen}}" />
-                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SetupSourceLink}" Visibility="{Binding RequiresSource, Converter={StaticResource VisibleWhen}}" />
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SetupSourceLink}" Visibility="{Binding ShowSourceLink, Converter={StaticResource VisibleWhen}}" />
                     <TextBlock Text="{Binding SourceQueryHint}" Style="{StaticResource Help}" />
                     <TextBlock Text="Query keys" FontWeight="SemiBold" Margin="0,6,0,4" />
                     <TextBlock Text="{Binding QueryKeysSummary}" TextWrapping="Wrap" />
@@ -543,6 +546,8 @@
                 <StackPanel Visibility="{Binding CanEditDefaults, Converter={StaticResource VisibleWhen}}">
                     <ItemsControl x:Name="SetupDataTypesList" ItemsSource="{Binding SetupDataTypes}" ItemTemplate="{StaticResource SetupDataTypeEntry}" />
                 </StackPanel>
+                <TextBlock x:Name="SetupSourceLockHint" Style="{StaticResource Help}" Visibility="{Binding IsReadOnly, Converter={StaticResource VisibleWhen}}"
+                           Text="Generated run parameter files lock these source settings. To change sources and keep existing results, copy the module or project and edit the copy." />
                 <ItemsControl x:Name="InheritedSetupDataTypesList" ItemsSource="{Binding InheritedSetupDataTypes}" ItemTemplate="{StaticResource SetupDataTypePreview}"
                               Visibility="{Binding ShowSetupSourcePreview, Converter={StaticResource VisibleWhen}}" />
             </StackPanel>

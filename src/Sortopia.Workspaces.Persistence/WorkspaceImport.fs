@@ -1,12 +1,13 @@
 namespace Sortopia.Workspaces.Persistence
 
+open System.IO
 open System.Threading
 open Sortopia.Workspaces.Serialization
 
 /// A loaded import and its deferred copy. A null copy means attaching in place.
 type WorkspaceImport<'T> = { Definition: 'T; Copy: WorkspaceFolderCopy }
 
-/// Prepares imports without writing files, including new IDs for copied subtrees.
+/// Prepares imports without writing files. Project and run identities travel with their data.
 [<AbstractClass; Sealed>]
 type WorkspaceImport private () =
     static member private Prepare(workspaceRoot: string, source: string, destination: string, token: CancellationToken, load, reidentify) =
@@ -15,7 +16,12 @@ type WorkspaceImport private () =
         let result =
             if isNull copy then { Definition = definition; Copy = null }
             else
-                let identities = WorkspaceImportIdentity()
+                // Modules may arrive in separate saves, in either order. Their source references
+                // resolve by project ID in the receiving workspace. Generated files also embed run IDs.
+                let root = Path.GetFullPath workspaceRoot
+                let externalSource = not (WorkspaceFolderCopy.Inside(root, copy.SourceFolder))
+                let keepProjectIds folder = externalSource || WorkspaceGeneratedFiles.hasFiles root folder token
+                let identities = WorkspaceImportIdentity(copy.SourceFolder, keepProjectIds)
                 let definition = reidentify definition identities
                 let copy = copy.WithOriginalIds(identities.OriginalIds)
                 copy.ValidateSource(token)

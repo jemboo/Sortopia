@@ -266,6 +266,7 @@ public sealed class ResultsExecutionTests : IDisposable
         Assert.Equal(4, page.FileCount); Assert.Equal(0, page.SelectedCount);
         Assert.Equal(new[] { "MergeLibId", "SortableDataFormat" }, page.ParameterColumns);
         var broken = page.Rows.Single(row => row.State == outputState.Invalid);
+        Assert.Equal("—", broken.RunName);
         Assert.Equal(Path.GetFileName(invalid), broken.FileName); Assert.NotEmpty(broken.Error);
         foreach (var row in page.Rows.Where(row => row.CanExecute))
         {
@@ -368,6 +369,107 @@ public sealed class ResultsExecutionTests : IDisposable
     }
 
     [Fact]
+    public async Task Run_filter_reads_the_saved_name_once_per_run_and_keeps_detached_files_selectable()
+    {
+        var workspace = await GenerateFiles();
+        try
+        {
+            var folder = workspace.RunParametersFolder;
+            var run = workspace.Selected!;
+            using var model = await WorkspaceRunExecutionTests.OpenExecutionAsync(workspace);
+            var choice = Assert.Single(model.Runs, item => item.Id == run.Id);
+            var function = model.Rows[0].FunctionName;
+            Assert.Equal($"{run.Name} · 3 files · {function}", choice.Label);
+            Assert.DoesNotContain(run.Id.ToString(), choice.Label);
+            Assert.Equal("All runs · 3 files", model.Runs[0].Label);
+            var empty = RunFileChoice.Read(folder, [], run.Id, TestContext.Current.CancellationToken);
+            Assert.StartsWith($"{run.Name} · 0 files", empty[1].Label);
+
+            var definition = Path.Combine(Path.GetDirectoryName(folder)!, "runs", $"{run.Id:D}.msgpack");
+            var bytes = File.ReadAllBytes(definition);
+            var saved = Sortopia.Core.Serialization.MessagePackSetup.deserialize<Sortopia.Workspaces.Serialization.runDto>(bytes);
+            saved.parentProjectId = Guid.NewGuid();
+            File.WriteAllBytes(definition, Sortopia.Core.Serialization.MessagePackSetup.serialize(saved));
+            await model.RefreshAsync();
+            Assert.StartsWith($"{run.Id} · 3 files", model.SelectedRun!.Label);
+            File.Delete(definition);
+            await model.RefreshAsync();
+            Assert.Equal(run.Id, model.SelectedRun!.Id);
+            Assert.StartsWith($"{run.Id} · 3 files", model.SelectedRun.Label);
+            Assert.Equal(3, model.Rows.Count);
+            Assert.All(model.Rows, row => Assert.Equal(run.Id.ToString(), row.RunName));
+            Assert.All(model.Rows, row => Assert.False(row.HasError));
+            File.WriteAllBytes(definition, bytes);
+            await model.RefreshAsync();
+            Assert.Equal(choice, model.SelectedRun);
+            Assert.All(model.Rows, row => Assert.Equal(run.Name, row.RunName));
+        }
+        finally { workspace.Cancel(); }
+    }
+
+    [Fact]
+    public async Task All_runs_shows_a_sortable_run_name_and_honors_visibility_when_switching_filters()
+    {
+        var workspace = WorkspaceRunExecutionTests.Create(temporary.FullName, false);
+        try
+        {
+            var first = workspace.Selected!;
+            first.Name = "Zulu";
+            WorkspaceParameterSetsPreviewTests.AddSpan(first, "SortableDataFormat", false, "Bools", "Ints");
+            first.Parent!.Editor!.ResultsQueryOutputs.Single().Keys.Single().Selected = true;
+            workspace.Selected = first.Parent;
+            workspace.AddRunCommand.Execute(null);
+            var second = workspace.Selected!;
+            second.Name = "Alpha";
+            WorkspaceParameterSetsPreviewTests.AddSpan(second, "SortableDataFormat", false, "BitVector512");
+            await workspace.SaveWorkspaceAsync();
+            Assert.Empty(workspace.Error);
+            foreach (var run in new[] { first, second })
+            {
+                workspace.Selected = workspace.Roots.SelectMany(root => root.DescendantsAndSelf()).Single(node => node.Id == run.Id);
+                await workspace.GenerateRunParametersAsync();
+                Assert.Empty(workspace.Error);
+            }
+            var folder = workspace.RunParametersFolder;
+            WpfTestThread.RunWithDispatcher(async () =>
+            {
+                using var model = new ResultsExecutionPageViewModel(() => { }, _ => null);
+                await model.SetFolderAsync(folder);
+                Assert.Equal(3, model.Rows.Count);
+                Assert.All(model.Rows, row => Assert.Equal(row.RunId == first.Id ? "Zulu" : "Alpha", row.RunName));
+                var panel = new ResultsExecutionPanel { DataContext = model };
+                var grid = (DataGrid)panel.FindName("RunParametersGrid");
+                void Layout()
+                {
+                    panel.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                    panel.Measure(new Size(1300, 800)); panel.Arrange(new Rect(0, 0, 1300, 800)); panel.UpdateLayout();
+                }
+                Layout();
+                var column = grid.Columns.Single(c => Equals(c.Header, "Run name"));
+                Assert.Equal(nameof(WorkItemStatusRow.RunName), column.SortMemberPath);
+                grid.Items.SortDescriptions.Add(new(column.SortMemberPath, System.ComponentModel.ListSortDirection.Ascending));
+                model.ShowVaryingParametersOnly = true;
+                Layout();
+                Assert.Equal(Visibility.Visible, column.Visibility);
+                Assert.Equal(new[] { "Alpha", "Zulu", "Zulu" }, grid.Items.Cast<WorkItemStatusRow>().Select(row => row.RunName));
+                model.ColumnSettings.SetVisible([ExecutionColumnId.File("Run name")], false);
+                model.SelectedRun = model.Runs.Single(choice => choice.Id == first.Id);
+                Layout();
+                Assert.DoesNotContain(grid.Columns, c => Equals(c.Header, "Run name"));
+                Assert.Equal(2, model.Rows.Count);
+                model.SelectedRun = model.Runs[0];
+                Layout();
+                Assert.Equal(Visibility.Collapsed, grid.Columns.Single(c => Equals(c.Header, "Run name")).Visibility);
+                model.ColumnSettings.SetVisible([ExecutionColumnId.File("Run name")], true);
+                Layout();
+                Assert.Equal(Visibility.Visible, grid.Columns.Single(c => Equals(c.Header, "Run name")).Visibility);
+                Assert.Equal(new[] { "Alpha", "Zulu", "Zulu" }, grid.Items.Cast<WorkItemStatusRow>().Select(row => row.RunName));
+            });
+        }
+        finally { workspace.Cancel(); }
+    }
+
+    [Fact]
     public async Task Wpf_grid_checks_execution_independently_of_row_selection_and_keeps_scrolling()
     {
         var workspace = await GenerateFiles(8);
@@ -383,6 +485,20 @@ public sealed class ResultsExecutionTests : IDisposable
             }
             Layout();
             var panel = (ResultsExecutionPanel)view.FindName("ExecutionPanel");
+            var filter = (ComboBox)panel.FindName("RunFilterInput");
+            Assert.Same(model.SelectedRun, filter.SelectedItem);
+            Assert.Equal(model.SelectedRun!.Label, filter.ToolTip);
+            var top = filter.TranslatePoint(new Point(), panel).Y;
+            var right = filter.TranslatePoint(new Point(filter.ActualWidth, 0), panel).X;
+            foreach (var name in new[] { "ParallelFilesInput", "CpuLimitInput", "MemoryLimitInput", "HardMemoryLimitInput" })
+            {
+                var input = (TextBox)panel.FindName(name);
+                var position = input.TranslatePoint(new Point(), panel);
+                Assert.InRange(Math.Abs(position.Y - top), 0, 2);
+                Assert.True(position.X > right);
+                right = position.X + input.ActualWidth;
+            }
+            Assert.True(right <= panel.ActualWidth);
             var terminalButton = (Button)panel.FindName("ExecuteCommandLineButton");
             Assert.Same(model.ExecuteCommandLineCommand, terminalButton.Command);
             Assert.Same(model.ExecuteCommandLineCommand, ((Button)panel.FindName("ExecuteSelectedButton")).Command);

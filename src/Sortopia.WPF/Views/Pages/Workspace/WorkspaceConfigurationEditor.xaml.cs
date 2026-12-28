@@ -16,6 +16,19 @@ public partial class WorkspaceConfigurationEditor : UserControl
     public static readonly DependencyProperty ActiveItemKeyProperty = DependencyProperty.Register(nameof(ActiveItemKey), typeof(string),
         typeof(WorkspaceConfigurationEditor), new PropertyMetadata("description", (owner, _) => ((WorkspaceConfigurationEditor)owner).ShowActiveItem()));
     public string ActiveItemKey { get => (string)GetValue(ActiveItemKeyProperty); set => SetValue(ActiveItemKeyProperty, value); }
+    private void OnChooseSetupSource(object sender, RoutedEventArgs args)
+    {
+        if (sender is not FrameworkContentElement { DataContext: WorkspaceSetupDataTypeEntry { ShowSourcePickerLink: true } row }
+            || DataContext is not WorkspaceConfigurationViewModel { CanEditDefaults: true } editor) return;
+        editor.PrepareSetupSource(row.DataType.Kind, row.DataType.Text);
+        UpdateLayout();
+        if (SetupDataTypesList.ItemContainerGenerator.ContainerFromItem(row) is ContentPresenter container
+            && SetupDataTypesList.ItemTemplate.FindName("SetupSourceProjectInput", container) is ComboBox { IsEnabled: true } picker)
+        {
+            picker.Focus();
+            picker.IsDropDownOpen = true;
+        }
+    }
     private void OnOpenFunctionParameter(object sender, RoutedEventArgs args)
     {
         if (sender is not FrameworkElement { DataContext: WorkspaceFunctionParameter { CanNavigate: true } parameter }) return;

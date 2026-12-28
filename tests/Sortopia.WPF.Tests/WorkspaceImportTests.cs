@@ -53,7 +53,8 @@ public sealed class WorkspaceImportTests : IDisposable
         Assert.True(page.HasUnsavedChanges);
         var imported = page.Selected!; var importedProject = imported.Children.Single();
         Assert.False(importedProject.IsSealed);
-        Assert.NotEqual(project.Id, importedProject.Id);
+        Assert.Equal(project.Id, importedProject.Id);
+        Assert.Equal(run.Id, importedProject.Children.Single().Id);
         Assert.Equal("Own results", importedProject.Editor!.ResultsDatabaseName);
         Assert.Equal("typing", importedProject.Children.Single().Editor!.ResultsParameters.Single().Values.Single().Text);
         await page.SaveWorkspaceAsync();

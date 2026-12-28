@@ -6,9 +6,6 @@ open System.IO
 open System.Security.Cryptography
 open System.Threading
 
-type internal CopyEntry = { RelativePath: string; Length: int64; Hash: string; LastWriteTimeUtc: DateTime }
-type private CopySnapshot = { Directories: string array; Files: CopyEntry array }
-
 /// A folder or run-file snapshot, copied only when its workspace transaction is applied.
 [<Sealed; AllowNullLiteral>]
 type WorkspaceFolderCopy private (source: string, destination: string, snapshot: CopySnapshot, id: Guid,
@@ -49,8 +46,7 @@ type WorkspaceFolderCopy private (source: string, destination: string, snapshot:
         WorkspaceFolderCopy(source, destination, snapshot, id, excludedFolders, originalIds)
 
     member _.ValidateSource(token: CancellationToken) =
-        if WorkspaceFolderCopy.Capture(source, token) <> snapshot then
-            raise (IOException($"The import source changed. Remove it from the draft and add it again: {source}"))
+        WorkspaceImportFiles.validate source snapshot (WorkspaceFolderCopy.Capture(source, token))
 
     /// Splits a child out of this pending import while keeping its already allocated IDs.
     member this.PrepareChild(workspaceRoot: string, childSource: string, childDestination: string, token: CancellationToken) =
@@ -66,7 +62,13 @@ type WorkspaceFolderCopy private (source: string, destination: string, snapshot:
 
     member internal this.Stage(workspaceRoot: string, token: CancellationToken) =
         this.ValidateDestination(workspaceRoot)
-        this.CopyToStaging(workspaceRoot, token)
+        WorkspaceFolderCopy.CheckAncestors(source)
+        let rec stage retries =
+            match this.CopyToStaging(workspaceRoot, token) with
+            | Some result -> result
+            | None when retries > 0 -> stage (retries - 1)
+            | None -> raise (IOException($"New checkpoints are being published too quickly to capture a consistent copy. Try saving again: {source}"))
+        stage 4
 
     // Exports copy bytes once; import snapshots and their integrity checks are not needed.
     static member internal StageExport(sourceFolder: string, destinationFolder: string, token: CancellationToken) =
@@ -113,28 +115,53 @@ type WorkspaceFolderCopy private (source: string, destination: string, snapshot:
             WorkspaceFolderCopy.DeleteStaging(destination, staging)
             reraise ()
 
+    member private this.Included(files: CopySnapshot) =
+        { Directories = files.Directories |> Array.filter this.IncludesRelativePath
+          ExecutionDirectories = files.ExecutionDirectories |> Set.filter this.IncludesRelativePath
+          Files = files.Files |> Array.filter (fun file -> this.IncludesRelativePath(file.RelativePath)) }
+
     member private this.CopyToStaging(workspaceRoot: string, token: CancellationToken) =
-        WorkspaceFolderCopy.CheckAncestors(source)
         let staging = Path.Combine(WorkspaceFolderCopy.Normalize(workspaceRoot), ".sortopia-import-" + Guid.NewGuid().ToString("N"))
-        if this.Directories.Length > 0 then Directory.CreateDirectory(staging) |> ignore
+        let inventory () = WorkspaceImportFiles.inventory source token |> this.Included
+        let current = inventory ()
+        let copied = ResizeArray<CopyEntry>()
+        let copy (file: CopyEntry) =
+            token.ThrowIfCancellationRequested()
+            let path = if file.RelativePath = "" then source else Path.Combine(source, file.RelativePath)
+            WorkspaceFolderCopy.CheckAncestors(path)
+            let target = if file.RelativePath = "" then staging else Path.Combine(staging, file.RelativePath)
+            let receipt =
+                use guard =
+                    if file.Kind = ImportFileKind.Checkpoint then WorkspaceImportFiles.checkpointReader path token
+                    else null
+                use input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read ||| FileShare.Delete)
+                use output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None)
+                let hash = WorkspaceFolderCopy.Hash(input, token, Some output)
+                { file with Hash = hash; Length = input.Length; LastWriteTimeUtc = File.GetLastWriteTimeUtc(input.SafeFileHandle) }
+            File.SetLastWriteTimeUtc(target, receipt.LastWriteTimeUtc)
+            copied.Add(receipt)
         try
-            for directory in this.Directories do
+            for directory in current.Directories do
                 token.ThrowIfCancellationRequested()
                 Directory.CreateDirectory(Path.Combine(staging, directory)) |> ignore
-            for file in this.Files do
-                token.ThrowIfCancellationRequested()
-                let sourceFile = Path.Combine(source, file.RelativePath)
-                WorkspaceFolderCopy.CheckAncestors(sourceFile)
-                let target = Path.Combine(staging, file.RelativePath)
-                do
-                    use input = new FileStream(sourceFile, FileMode.Open, FileAccess.Read, FileShare.Read)
-                    use output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None)
-                    let hash = WorkspaceFolderCopy.Hash(input, token, Some output)
-                    if input.Length <> file.Length || hash <> file.Hash then
-                        raise (IOException($"The import source changed while copying: {sourceFile}"))
-                File.SetLastWriteTimeUtc(target, file.LastWriteTimeUtc)
-            this.ValidateSource(token) // Also detects added/removed files and empty directories.
-            staging
+            // Bracket replaceable checkpoints with two listings of append-only
+            // data. If a checkpoint was retired, retry before copying history.
+            let checkpoints, rest = current.Files |> Array.partition (fun file -> file.Kind = ImportFileKind.Checkpoint)
+            let stable =
+                try
+                    Array.iter copy checkpoints
+                    current.ExecutionDirectories.IsEmpty || WorkspaceImportFiles.published current = WorkspaceImportFiles.published (inventory ())
+                with :? FileNotFoundException -> false
+            if not stable then
+                WorkspaceFolderCopy.DeleteStaging(workspaceRoot, staging)
+                None
+            else
+                Array.iter copy rest
+                // Rollback must cover exactly what was staged, including new results.
+                let actual = { current with Files = copied.ToArray() }
+                WorkspaceImportFiles.validate source (this.Included snapshot) actual
+                WorkspaceImportFiles.validate source actual (WorkspaceFolderCopy.Capture(source, token) |> this.Included)
+                Some (WorkspaceFolderCopy(source, destination, actual, id, excludedFolders, originalIds), staging)
         with _ ->
             WorkspaceFolderCopy.DeleteStaging(workspaceRoot, staging)
             reraise ()
@@ -168,34 +195,17 @@ type WorkspaceFolderCopy private (source: string, destination: string, snapshot:
 
     static member private Capture(source: string, token: CancellationToken) =
         WorkspaceFolderCopy.CheckAncestors(source)
-        if File.Exists(source) then
-            use input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read)
-            { Directories = [||]
-              Files = [| { RelativePath = ""; Length = input.Length; Hash = WorkspaceFolderCopy.Hash(input, token, None); LastWriteTimeUtc = File.GetLastWriteTimeUtc(source) } |] }
-        else
-            if not (Directory.Exists(source)) then raise (DirectoryNotFoundException($"Import source is unavailable: {source}"))
-            let directories = ResizeArray<string>([| "" |])
-            let files = ResizeArray<CopyEntry>()
-            let pending = Stack<string>()
-            pending.Push(source)
-            while pending.Count > 0 do
-                let directory = pending.Pop()
+        let snapshot = WorkspaceImportFiles.inventory source token
+        let fingerprint file =
+            match file.Kind with
+            | ImportFileKind.Ordinary | ImportFileKind.Published ->
                 token.ThrowIfCancellationRequested()
-                WorkspaceFolderCopy.CheckLink(directory)
-                for path in Directory.GetFileSystemEntries(directory) |> Array.sortWith (fun a b -> StringComparer.OrdinalIgnoreCase.Compare(a, b)) do
-                    token.ThrowIfCancellationRequested()
-                    WorkspaceFolderCopy.CheckLink(path)
-                    let relative = Path.GetRelativePath(source, path)
-                    if Directory.Exists(path) then
-                        directories.Add(relative)
-                        pending.Push(path)
-                    else
-                        use input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)
-                        files.Add({ RelativePath = relative; Length = input.Length; Hash = WorkspaceFolderCopy.Hash(input, token, None); LastWriteTimeUtc = File.GetLastWriteTimeUtc(path) })
-            { Directories = directories |> Seq.sortWith (fun left right ->
-                  let length = compare left.Length right.Length
-                  if length <> 0 then length else StringComparer.OrdinalIgnoreCase.Compare(left, right)) |> Seq.toArray
-              Files = files |> Seq.sortWith (fun left right -> StringComparer.OrdinalIgnoreCase.Compare(left.RelativePath, right.RelativePath)) |> Seq.toArray }
+                let path = if file.RelativePath = "" then source else Path.Combine(source, file.RelativePath)
+                WorkspaceFolderCopy.CheckAncestors(path)
+                use input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read ||| FileShare.Delete)
+                { file with Hash = WorkspaceFolderCopy.Hash(input, token, None) }
+            | _ -> file
+        { snapshot with Files = Array.map fingerprint snapshot.Files }
 
     static member private Hash(input: Stream, token: CancellationToken, output: Stream option) =
         use hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256)

@@ -33,9 +33,16 @@
     <Button DockPanel.Dock="Right" Content="Browse…" Command="{Binding BrowseCommand}" Margin="8,0,0,0" />
     <TextBox Text="{Binding Folder, Mode=OneWay}" IsReadOnly="True" VerticalContentAlignment="Center" TextWrapping="Wrap" AutomationProperties.Name="Run parameters folder" />
    </DockPanel>
-   <TextBlock Text="Run filter" Margin="0,10,0,4" Foreground="{StaticResource Workspace.TextSecondary}" />
-   <ComboBox x:Name="RunFilterInput" ItemsSource="{Binding Runs}" SelectedItem="{Binding SelectedRun}" DisplayMemberPath="Label" IsEnabled="{Binding CanChooseRun}" AutomationProperties.Name="Filter parameter files by run" />
    <WrapPanel Margin="0,10,0,0">
+    <StackPanel Margin="0,0,16,8" Width="340">
+     <Label Content="Run filter" Target="{Binding ElementName=RunFilterInput}" Padding="0" Foreground="{StaticResource Workspace.TextPrimary}" />
+     <ComboBox x:Name="RunFilterInput" ItemsSource="{Binding Runs}" SelectedItem="{Binding SelectedRun}" IsEnabled="{Binding CanChooseRun}"
+               AutomationProperties.Name="Filter parameter files by run" ToolTip="{Binding SelectedRun.Label}">
+      <ComboBox.ItemTemplate>
+       <DataTemplate><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}" /></DataTemplate>
+      </ComboBox.ItemTemplate>
+     </ComboBox>
+    </StackPanel>
     <StackPanel Margin="0,0,16,8">
      <Label Content="Parallel file operations" Target="{Binding ElementName=ParallelFilesInput}" Padding="0" Foreground="{StaticResource Workspace.TextPrimary}" />
      <TextBox x:Name="ParallelFilesInput" Text="{Binding ParallelFiles, UpdateSourceTrigger=PropertyChanged}" Width="130" HorizontalAlignment="Left"
@@ -49,7 +56,7 @@
      <TextBlock Text="Memory target" />
      <TextBox x:Name="MemoryLimitInput" Text="{Binding MemoryLimit, UpdateSourceTrigger=PropertyChanged}" Width="150" AutomationProperties.Name="Soft memory target" ToolTip="Limits concurrency; a file running alone can exceed this target." />
     </StackPanel>
-    <StackPanel Margin="0,0,16,8">
+    <StackPanel Margin="0,0,0,8">
      <TextBlock Text="Hard memory cap (optional)" />
      <TextBox x:Name="HardMemoryLimitInput" Text="{Binding HardMemoryLimit, UpdateSourceTrigger=PropertyChanged}" Width="180" AutomationProperties.Name="Optional hard memory cap" ToolTip="Blank means no cap. Allocations can fail at an explicit cap." />
     </StackPanel>
@@ -79,6 +86,10 @@
       <ContextMenu x:Name="ColumnMenu" Opened="PopulateColumns" Placement="Bottom" MinWidth="240" />
      </Button.ContextMenu>
     </Button>
+    <CheckBox x:Name="VaryingParametersOnly" DockPanel.Dock="Right" Content="Show varying parameters only"
+              IsChecked="{Binding ShowVaryingParametersOnly, Mode=TwoWay}" VerticalAlignment="Center" Margin="12,0,0,0"
+              Foreground="{StaticResource Workspace.TextPrimary}"
+              ToolTip="Show setup and run parameters with at least two different values in the current run filter. Your column choices are preserved." />
     <TextBlock Text="{Binding SelectionSummary}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
    </DockPanel>
    <StackPanel Visibility="{Binding HasSnapshotProgress, Converter={StaticResource ErrorVisibility}}" Margin="0,6,0,2">
@@ -90,7 +101,7 @@
    <TextBlock Text="{Binding Error}" Style="{StaticResource InlineError}" TextWrapping="Wrap" />
   </StackPanel>
   <DataGrid x:Name="RunParametersGrid" Grid.Row="3" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedFile}" AutoGenerateColumns="False" IsReadOnly="True"
-            shared:SetupQueryColumns.InsertIndex="6" shared:SetupQueryColumns.Rows="{Binding Rows}" CanUserSortColumns="True"
+            shared:SetupQueryColumns.Rows="{Binding Rows}" CanUserSortColumns="True"
             CanUserAddRows="False" CanUserDeleteRows="False" SelectionMode="Extended" SelectionUnit="FullRow"
             HeadersVisibility="All" FrozenColumnCount="5" MinHeight="140"
             AreRowDetailsFrozen="True"

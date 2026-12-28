@@ -37,7 +37,8 @@ public sealed class DocumentImportTests : IDisposable
         var import = WorkspaceImport.PrepareModule(Destination, Path.Combine(Library, "sorting"), Path.Combine(Destination, "sorting"), Token);
         var imported = import.Definition; var copiedProject = imported.Projects[0];
         Assert.NotEqual(module.Definition.id, imported.Definition.id);
-        Assert.NotEqual(project.Definition.id, copiedProject.Definition.id);
+        Assert.Equal(project.Definition.id, copiedProject.Definition.id);
+        Assert.Equal(project.Runs[0].id, copiedProject.Runs[0].id);
         Assert.Equal(copiedProject.Definition.id, copiedProject.Runs[0].parentProjectId);
         Assert.Equal(copiedProject.Runs[0].id, WorkspaceDocumentModule.projectFile(copiedProject).runs[0]);
         Assert.Equal(imported.Definition.id, imported.Modules[0].Definition.inheritedFrom.moduleId);

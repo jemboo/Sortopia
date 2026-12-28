@@ -221,13 +221,109 @@ public sealed class WorkspacePersistenceTests : IDisposable
     }
 
     [Fact]
+    public async Task Import_reads_whole_published_versions_and_skips_only_execution_scratch_files()
+    {
+        WorkspaceFileStore.CreateDocument(Library, Sample(), Token);
+        var source = Path.Combine(Library, "sorting");
+        var project = Path.Combine(source, "search");
+        var timing = Directory.CreateDirectory(Path.Combine(project, "runParameters", ".timing")).FullName;
+        var snapshots = Directory.CreateDirectory(Path.Combine(project, "data", "results", "temporarySnapshots")).FullName;
+        var checkpoint = Path.Combine(snapshots, $"{Guid.NewGuid()}.msgpack");
+        var clock = Path.Combine(timing, $"{Guid.NewGuid()}.msgpack");
+        var temp = checkpoint + $".{Guid.NewGuid():N}.tmp";
+        var notes = Path.Combine(snapshots, "notes.tmp");
+        File.WriteAllText(notes, "keep this");
+        using var pending = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        var marker = checkpoint + ".lock";
+        File.WriteAllBytes(marker, []);
+        using var setupLock = new FileStream(Path.Combine(project, "data", ".write.lock"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        var destination = Path.Combine(Root, "sorting");
+        string Copied(string path) => Path.Combine(destination, Path.GetRelativePath(source, path));
+        static void Publish(string path, byte value, int length)
+        {
+            var next = path + $".{Guid.NewGuid():N}.tmp";
+            File.WriteAllBytes(next, Enumerable.Repeat(value, length).ToArray());
+            File.Move(next, path, true);
+        }
+        Publish(checkpoint, 1, 8192);
+        Publish(clock, 1, 82);
+        var import = WorkspaceImport.PrepareModule(Root, source, destination, Token);
+        Publish(checkpoint, 2, 8192);
+        Publish(clock, 2, 82);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writer = Task.Run(() =>
+        {
+            try
+            {
+                for (int n = 0; !stop.IsCancellationRequested; n++)
+                {
+                    // Timing is optional and the production timer skips a busy tick.
+                    try { Publish(clock, (byte)(3 + n % 2), 82); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                    FileStream guard;
+                    try { guard = new FileStream(marker, FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
+                    catch (IOException) { stop.Token.WaitHandle.WaitOne(5); continue; }
+                    using (guard) Publish(checkpoint, (byte)(3 + n % 2), 8192);
+                    started.TrySetResult();
+                    stop.Token.WaitHandle.WaitOne(5);
+                }
+            }
+            catch (Exception error) { started.TrySetException(error); throw; }
+        }, Token);
+        try
+        {
+            await started.Task.WaitAsync(Token);
+            WorkspaceFileStore.CreateDocument(Root, Imported(import.Definition), Token, [import.Copy]);
+        }
+        finally { stop.Cancel(); await writer; }
+        foreach (var (path, length) in new[] { (checkpoint, 8192), (clock, 82) })
+        {
+            var bytes = File.ReadAllBytes(Copied(path));
+            Assert.Equal(length, bytes.Length);
+            Assert.InRange(Assert.Single(bytes.Distinct()), (byte)3, (byte)4);
+        }
+        Assert.False(File.Exists(Copied(temp)));
+        Assert.False(File.Exists(Copied(marker)));
+        Assert.False(File.Exists(Copied(setupLock.Name)));
+        Assert.Equal("keep this", File.ReadAllText(Copied(notes)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Published_outputs_cannot_be_overwritten_or_removed_between_add_and_save(bool remove)
+    {
+        WorkspaceFileStore.CreateDocument(Library, Sample(), Token);
+        var source = Path.Combine(Library, "sorting");
+        Directory.CreateDirectory(Path.Combine(source, "search", "runParameters"));
+        var results = Directory.CreateDirectory(Path.Combine(source, "search", "data", "results", "SorterPoolSet")).FullName;
+        var file = Path.Combine(results, $"{Guid.NewGuid()}.msgpack");
+        File.WriteAllText(file, "Before");
+        var before = File.GetLastWriteTimeUtc(file);
+        var import = WorkspaceImport.PrepareModule(Root, source, Path.Combine(Root, "sorting"), Token);
+        if (remove) File.Delete(file);
+        else { File.WriteAllText(file, "After!"); File.SetLastWriteTimeUtc(file, before); }
+        Assert.Contains("source changed", Assert.Throws<IOException>(() =>
+            WorkspaceFileStore.CreateDocument(Root, Imported(import.Definition), Token, [import.Copy])).Message);
+        Assert.False(Directory.Exists(Path.Combine(Root, "sorting")));
+    }
+
+    [Fact]
     public void Failed_copy_commit_rolls_back_and_can_be_retried()
     {
         var saved = WorkspaceFileStore.CreateDocument(Root, WorkspaceFixtures.Workspace(Guid.NewGuid(), "Empty", "Workspace", []), Token).Workspace;
         WorkspaceFileStore.CreateDocument(Library, Sample(), Token);
+        Directory.CreateDirectory(Path.Combine(Library, "sorting", "search", "runParameters"));
         var destination = Path.Combine(Root, "sorting");
         var import = WorkspaceImport.PrepareModule(Root, Path.Combine(Library, "sorting"), destination, Token);
         var updated = Add(saved.CreateEditDocument(), import.Definition);
+        // The rollback manifest must include publications after the initial import.
+        var relative = Path.Combine("search", "data", "results", "SorterPoolSet", $"{Guid.NewGuid()}.msgpack");
+        var published = Path.Combine(Library, "sorting", relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(published)!);
+        File.WriteAllText(published, "late output");
         var before = Files(Root);
         using (var locked = new FileStream(WorkspaceDefinitionFiles.Require(Root, "workspace"), FileMode.Open, FileAccess.Read, FileShare.Read))
         {
@@ -239,6 +335,7 @@ public sealed class WorkspacePersistenceTests : IDisposable
         Assert.Empty(Directory.GetDirectories(Root, ".sortopia-*"));
         WorkspaceFileStore.SaveDocument(updated, saved, Token, [import.Copy!]);
         Assert.True(Directory.Exists(destination));
+        Assert.Equal("late output", File.ReadAllText(Path.Combine(destination, relative)));
     }
 
     [Fact]

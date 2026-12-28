@@ -3,6 +3,7 @@
     <Compile Include="WorkspaceFileSystem.fs" />
     <Compile Include="WorkspaceFileInspection.fs" />
     <Compile Include="WorkspaceDefinitionFiles.fs" />
+    <Compile Include="WorkspaceImportFiles.fs" />
     <Compile Include="WorkspaceFolderCopy.fs" />
     <Compile Include="WorkspaceFolderMove.fs" />
     <Compile Include="WorkspaceRemoval.fs" />

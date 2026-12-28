@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -107,6 +108,18 @@ public sealed class WorkspaceSetupSourceNavigationTests
                 Assert.Same(SourceInput("SorterModelSet"), FocusManager.GetFocusedElement(window));
                 Assert.Equal(owner.Editor!.IsModule ? "Define on this module" : "Define on this project", SourceToggle("SorterModelSet").Content);
                 Assert.Equal("Define SorterModelSet source", new CheckBoxAutomationPeer(SourceToggle("SorterModelSet")).GetName());
+                var input = SourceInput("SortableTests");
+                var missing = (WorkspaceSetupDataTypeEntry)input.DataContext;
+                Assert.True(missing.ShowSourcePickerLink);
+                Assert.False(missing.ShowSourceLink);
+                var editable = editor.SetupDataTypesList;
+                var presenter = (ContentPresenter)editable.ItemContainerGenerator.ContainerFromItem(missing);
+                var choose = (Hyperlink)editable.ItemTemplate.FindName("ChooseSetupSourceLink", presenter);
+                choose.RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent)); Draw();
+                Assert.True(SourceToggle("SortableTests").IsChecked);
+                Assert.True(input.IsDropDownOpen);
+                input.IsDropDownOpen = false;
+                SourceToggle("SortableTests").IsChecked = false; Draw();
                 Assert.False(SourceToggle("SortableTests").IsChecked);
                 Assert.Empty(owner.Editor!.SetupParameterDefaults); Assert.Empty(run.Editor!.SetupParameters);
                 SourceInput("SorterModelSet").SelectedValue = models.Id; Draw();
@@ -187,7 +200,18 @@ public sealed class WorkspaceSetupSourceNavigationTests
                 Click("SorterModelSet"); Assert.Same(owner, model.Selected);
                 Assert.False(source.SourceOverride!.CanEditValue);
                 var previews = (ItemsControl)editor.FindName("InheritedSetupDataTypesList");
-                Assert.Contains(previews.Items.Cast<WorkspaceSetupDataTypeEntry>(), row => row.SourceProjectId == models.Id);
+                Assert.True(editor.SetupSourceLockHint.IsVisible);
+                var resolved = previews.Items.Cast<WorkspaceSetupDataTypeEntry>().Single(row => row.SourceProjectId == models.Id);
+                Assert.True(resolved.ShowSourceLink);
+                Assert.False(resolved.ShowSourcePickerLink);
+                owner.Editor.SetGeneratedParametersLock(false);
+                source.SourceProjectId = Guid.NewGuid();
+                owner.Editor.SetGeneratedParametersLock(true);
+                Show(run); Click("SorterModelSet");
+                var broken = previews.Items.Cast<WorkspaceSetupDataTypeEntry>().Single(row => row.DataType.Kind == "SorterModelSet");
+                Assert.False(broken.ShowSourceLink);
+                Assert.False(broken.ShowSourcePickerLink);
+                Assert.Contains("missing from this workspace", broken.SourceQueryHint);
             }
             catch (Exception exception) { failure = exception; }
             finally { window?.Close(); Dispatcher.CurrentDispatcher.InvokeShutdown(); folder.Delete(true); }

@@ -193,6 +193,46 @@ public sealed class WorkspaceProjectSourcesTests : IDisposable
     }
 
     [Fact]
+    public async Task Adding_related_modules_in_separate_saves_resolves_sources_locally_and_rejects_duplicate_ids()
+    {
+        var source = Source();
+        var consumer = Consumer(source);
+        var library = Path.Combine(temporary.FullName, "Library");
+        WorkspaceFileStore.CreateDocument(library, WorkspaceFixtures.Workspace(Guid.NewGuid(), "Library", "Library", [
+            WorkspaceHierarchyTests.MakeModule(hierarchyKind.Branch, Guid.NewGuid(), "Inputs", [], [source]),
+            WorkspaceHierarchyTests.MakeModule(hierarchyKind.Branch, Guid.NewGuid(), "Analysis", [], [consumer])
+        ]), Token);
+        WorkspaceFileStore.CreateDocument(Root, WorkspaceFixtures.Workspace(Guid.NewGuid(), "Target", "Workspace", []), Token);
+        var settings = new WorkspaceFolderSettings(Path.Combine(temporary.FullName, "settings.txt"));
+        settings.Save(Root);
+        var folder = Path.Combine(library, "Analysis");
+        var page = new WorkspacePageViewModel(() => { }, _ => null, settings, pickExistingFolder: _ => folder);
+        await page.AddExistingAsync(WorkspaceEntityKind.Module);
+        Assert.Empty(page.OperationError);
+        Assert.Contains("missing from this workspace", page.Error);
+        await page.SaveWorkspaceAsync();
+        Assert.Empty(page.OperationError);
+        Assert.False(page.HasUnsavedChanges);
+        page.Selected = page.Roots.Single();
+        folder = Path.Combine(library, "Inputs");
+        await page.AddExistingAsync(WorkspaceEntityKind.Module);
+        Assert.Empty(page.Error);
+        await page.SaveWorkspaceAsync();
+        Assert.Empty(page.Error);
+        var saved = WorkspaceFileStore.LoadWorkspace(Root);
+        var local = new WorkspaceDocumentIndex(saved.CreateEditDocument()).FindProject(source.Definition.id);
+        Assert.Equal(Path.Combine("Inputs", "Source"), local.RelativeFolder);
+        var run = saved.ResolveRun(consumer.Runs[0].id).Run;
+        Assert.All(run.SourceProjectIds.Values, id => Assert.Equal(local.Document.Definition.id, id));
+        var analysis = page.Roots.Single().Children.Single(node => node.Name == "Analysis");
+        page.Selected = analysis;
+        await page.AddExistingAsync(WorkspaceEntityKind.Module);
+        Assert.Contains("same ID", page.Error);
+        Assert.Single(analysis.Children);
+        Assert.False(page.HasUnsavedChanges);
+    }
+
+    [Fact]
     public void Preparing_an_import_remaps_snapshots_captured_sources_and_retained_editing_choices()
     {
         var source = Source(); var consumer = Consumer(source);

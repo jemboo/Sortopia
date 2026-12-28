@@ -294,7 +294,7 @@ public sealed partial class WorkspaceTreeNode : ViewModelBase
             child.RememberImportLocations(childSource, originId, originalIds);
         }
     }
-    public string PendingCopyDescription => PendingCopy is null ? "" : $"Will copy this {(IsRun ? "run file" : "folder and all contents")} when saved: {PendingCopy.SourceFolder}";
+    public string PendingCopyDescription => PendingCopy is null ? "" : $"Will copy this {(IsRun ? "run file" : "folder with published results and checkpoints")} when saved: {PendingCopy.SourceFolder}";
     internal IEnumerable<WorkspaceFolderCopy> GetPendingCopies(string rootFolder)
     {
         var nodes = DescendantsAndSelf().ToArray();

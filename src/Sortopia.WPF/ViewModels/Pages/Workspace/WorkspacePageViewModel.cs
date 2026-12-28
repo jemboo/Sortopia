@@ -400,6 +400,9 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
                 }
                 token.ThrowIfCancellationRequested();
                 parent.ValidateChildPlacement(child);
+                var existingIds = Roots.SelectMany(root => root.DescendantsAndSelf()).Select(node => node.Id).ToHashSet();
+                if (child.DescendantsAndSelf().FirstOrDefault(node => existingIds.Contains(node.Id)) is { } duplicate)
+                    throw new ArgumentException($"'{duplicate.Name}' already exists in this workspace with the same ID. Use Copy and Paste on the existing item to create an editable copy without generated files.");
                 if (kind == WorkspaceEntityKind.Module && FindModuleFunctionConflicts(child, parent).Count > 0)
                 {
                     rejectedModuleImport = new(child, parent.Id, folder);
@@ -412,7 +415,7 @@ public sealed partial class WorkspacePageViewModel : ViewModelBase
                 if (copy is null) child.RememberSavedLocations(WorkspaceFolder);
                 Selected = child;
                 Status = copy is null ? $"Added existing {kind.ToString().ToLowerInvariant()} '{child.Name}'. Save workspace to keep it in the definition."
-                    : $"Added '{child.Name}' to the draft. Save workspace to copy it and all contents into {destination}.";
+                    : $"Added '{child.Name}' to the draft. Save workspace to copy it with its published results and checkpoints into {destination}.";
             });
         }
         catch (Exception exception) when (IsFolderError(exception)) { Error = exception.GetBaseException().Message; }

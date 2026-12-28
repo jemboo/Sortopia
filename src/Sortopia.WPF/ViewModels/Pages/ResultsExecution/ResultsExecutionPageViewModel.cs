@@ -1,14 +1,39 @@
 using System.ComponentModel;
 using System.IO;
 using Sortopia.FileDb;
-using Sortopia.Functions;
+using Sortopia.Workspaces.Persistence;
 using Sortopia.WPF.Commands;
 using Sortopia.WPF.Settings;
 using Sortopia.WPF.ViewModels.Shared;
 
 namespace Sortopia.WPF.ViewModels.Pages.ResultsExecution;
 
-public sealed record RunFileChoice(Guid? Id, string Label);
+public sealed record RunFileChoice(Guid? Id, string Label)
+{
+    internal static RunFileChoice[] Read(string folder, WorkItemStatusRow[] files, Guid? requested, CancellationToken token)
+    {
+        var project = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(folder));
+        string Name(Guid id, Guid? projectId)
+        {
+            token.ThrowIfCancellationRequested();
+            return project is { Length: > 0 }
+                ? WorkspaceFileInspection.tryReadRunName(project, id, projectId)?.Value ?? id.ToString()
+                : id.ToString();
+        }
+
+        var choices = new List<RunFileChoice> { new(null, $"All runs · {files.Length:N0} files") };
+        foreach (var group in files.Where(row => row.Parameters is not null).GroupBy(row => row.Parameters!.RunId))
+        {
+            var name = Name(group.Key, group.First().Parameters!.ProjectId);
+            foreach (var row in group) row.RunName = name;
+            var functions = string.Join(", ", group.Select(row => row.FunctionName).Distinct());
+            choices.Add(new(group.Key, $"{name} · {group.Count():N0} files · {functions}"));
+        }
+        if (requested is { } id && !choices.Any(choice => choice.Id == id))
+            choices.Add(new(id, $"{Name(id, null)} · 0 files · Generate this run's parameters first"));
+        return choices.ToArray();
+    }
+}
 
 public sealed class WorkItemStatusRow(string path, runParameters? parameters, workItemOutputStatus? initialInspection, string error = "", bool checking = false) : ViewModelBase, ISetupQueryRow
 {
@@ -30,6 +55,7 @@ public sealed class WorkItemStatusRow(string path, runParameters? parameters, wo
     public string FileName => System.IO.Path.GetFileName(path);
     public runParameters? Parameters => parameters;
     public Guid? RunId => parameters?.RunId;
+    public string RunName { get; internal set; } = "—";
     public string FunctionName => parameters?.Results.FunctionName ?? "Unreadable";
     public outputState State => generation is not null && inspection?.Outputs.State == outputState.Pending ? outputState.Partial : inspection?.Outputs.State ?? outputState.Invalid;
     public string Status => inspectionStatus.Length > 0 ? inspectionStatus : State.ToString();
@@ -102,6 +128,8 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
     private IReadOnlyList<RunFileChoice> runs = [];
     private IReadOnlyList<WorkItemStatusRow> rows = [];
     private string[] parameterColumns = [];
+    private HashSet<ExecutionColumnId> varyingColumns = [];
+    private bool showVaryingParametersOnly;
     private WorkItemStatusRow[] files = [];
     private ResultsOutputValidationCache validationCache = new();
     private bool changingSelection;
@@ -219,6 +247,13 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
     private bool CanOpenEvolutionHistory => !IsBusy && inspectHistory is not null
         && SelectedFile?.Parameters?.Sgd is not null && Rows.Contains(SelectedFile);
     public string[] ParameterColumns { get => parameterColumns; private set { if (!parameterColumns.SequenceEqual(value)) SetProperty(ref parameterColumns, value); } }
+    public bool ShowVaryingParametersOnly
+    {
+        get => showVaryingParametersOnly;
+        set => SetProperty(ref showVaryingParametersOnly, value);
+    }
+    internal bool IncludesColumn(ExecutionColumnId id) =>
+        !ShowVaryingParametersOnly || id.Group == "File" || varyingColumns.Contains(id);
     public RunFileChoice? SelectedRun
     {
         get => selectedRun;
@@ -280,7 +315,7 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
         SelectedFile = null;
         if (!string.Equals(Folder, path, StringComparison.OrdinalIgnoreCase)) validationCache = new();
         foreach (var row in files) row.SelectionChanged -= Notify;
-        files = []; Rows = []; Runs = []; ParameterColumns = [];
+        files = []; varyingColumns = []; Rows = []; Runs = []; ParameterColumns = [];
         selectedRun = null; OnPropertyChanged(nameof(SelectedRun));
         Folder = path;
         await WorkAsync(token => LoadCoreAsync(runId, [], token));
@@ -380,13 +415,12 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
     }
     private void ApplyFilter()
     {
-        Rows = files.Where(row => SelectedRun?.Id is not { } id || row.RunId == id).ToArray();
+        var filtered = files.Where(row => SelectedRun?.Id is not { } id || row.RunId == id).ToArray();
+        var columns = ExecutionParameterColumns.ForRows(filtered);
+        varyingColumns = columns.Varying;
+        Rows = filtered;
         if (SelectedFile is not null && !Rows.Contains(SelectedFile)) SelectedFile = null;
-        ParameterColumns = Rows.Where(row => row.Parameters is not null).SelectMany(row =>
-        {
-            var definition = ResultsFunctionCatalog.functions.TryGetValue(row.FunctionName, out var known) ? known : null;
-            return (definition?.RequiredParameters.Select(key => key.Name) ?? []).Concat(row.Parameters!.Parameters.ParamMap.Keys);
-        }).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        ParameterColumns = columns.Names;
         foreach (var row in Rows) row.SetColumns(ParameterColumns);
         UpdateStatus();
     }
@@ -407,10 +441,11 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
         var path = Folder;
         var selected = selectedPaths.ToHashSet(StringComparer.OrdinalIgnoreCase);
         Status = "Reading parameter files…";
-        var loaded = await Task.Run(() =>
+        WorkItemStatusRow[] ReadFiles()
         {
             if (path.Length == 0 || !Directory.Exists(path)) return [];
-            var setupQueries = new SavedSetupQueries(RunParameterFiles.projectFolder(path));
+            var project = RunParameterFiles.projectFolder(path);
+            var setupQueries = new SavedSetupQueries(project);
             return Directory.GetFiles(path, "*.msgpack").Order(StringComparer.Ordinal).Select(file =>
             {
                 token.ThrowIfCancellationRequested();
@@ -426,17 +461,19 @@ public sealed partial class ResultsExecutionPageViewModel : ViewModelBase, IDisp
                 catch (Exception e) { error = e.GetBaseException().Message; }
                 var row = new WorkItemStatusRow(file, parameters, null, error, checking: parameters is not null && error.Length == 0)
                     { InheritedSetupQueryValues = setup.Values, InheritedSetupQueryDetails = setup.Details, SetupQueries = setup.Queries };
-                if (parameters is not null) row.SetElapsedTime(RunExecutionTiming.tryRead(RunParameterFiles.projectFolder(path), parameters)?.Value);
+                if (parameters is not null) row.SetElapsedTime(RunExecutionTiming.tryRead(project, parameters)?.Value);
                 return row;
             }).ToArray();
+        }
+        var (loaded, choices) = await Task.Run(() =>
+        {
+            var rows = ReadFiles();
+            return (rows, RunFileChoice.Read(path, rows, runId, token));
         }, token);
         token.ThrowIfCancellationRequested();
         foreach (var row in files) row.SelectionChanged -= Notify;
         files = loaded;
-        Runs = [new(null, $"All runs · {files.Length:N0} files"), .. files.Where(row => row.RunId is not null).GroupBy(row => row.RunId)
-            .Select(group => new RunFileChoice(group.Key, $"{group.Key} · {group.Count():N0} files · {string.Join(", ", group.Select(row => row.FunctionName).Distinct())}"))];
-        if (runId is { } requested && !Runs.Any(item => item.Id == requested))
-            Runs = [.. Runs, new(requested, $"{requested} · 0 files · Generate this run's parameters first")];
+        Runs = choices;
         selectedRun = Runs.FirstOrDefault(item => item.Id == runId) ?? Runs[0]; OnPropertyChanged(nameof(SelectedRun));
         foreach (var row in files) row.SelectionChanged += Notify;
         ApplyFilter();

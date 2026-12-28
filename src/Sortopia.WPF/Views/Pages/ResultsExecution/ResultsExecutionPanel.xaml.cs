@@ -12,9 +12,18 @@ public partial class ResultsExecutionPanel : UserControl
 {
     private ResultsExecutionPageViewModel? model;
     private bool restoringSort, sortQueued;
+    private readonly DataGridTextColumn runNameColumn;
     public ResultsExecutionPanel()
     {
         InitializeComponent();
+        var runNameStyle = new Style(typeof(TextBlock));
+        runNameStyle.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
+        runNameStyle.Setters.Add(new Setter(ToolTipProperty, new Binding(nameof(WorkItemStatusRow.RunName))));
+        runNameColumn = new DataGridTextColumn
+        {
+            Header = "Run name", Binding = new Binding(nameof(WorkItemStatusRow.RunName)),
+            ElementStyle = runNameStyle, Width = 130, MinWidth = 85
+        };
         DataContextChanged += (_, _) => Attach();
         Loaded += (_, _) => Attach();
         Unloaded += (_, _) => Detach();
@@ -53,8 +62,21 @@ public partial class ResultsExecutionPanel : UserControl
     private void Changed(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(ResultsExecutionPageViewModel.ParameterColumns) or "" or null) UpdateColumns();
+        if (e.PropertyName == nameof(ResultsExecutionPageViewModel.SelectedRun)) UpdateRunNameColumn();
+        if (e.PropertyName == nameof(ResultsExecutionPageViewModel.ShowVaryingParametersOnly)
+            || (e.PropertyName == nameof(ResultsExecutionPageViewModel.Rows) && model?.ShowVaryingParametersOnly == true))
+            RefreshVisibility();
         if (e.PropertyName is nameof(ResultsExecutionPageViewModel.Rows) or nameof(ResultsExecutionPageViewModel.ParameterColumns) or "" or null)
             QueueSortRestore();
+    }
+    private void UpdateRunNameColumn()
+    {
+        var columns = RunParametersGrid.Columns;
+        var show = model?.SelectedRun is { Id: null };
+        if (show && !columns.Contains(runNameColumn)) columns.Insert(3, runNameColumn);
+        else if (!show) columns.Remove(runNameColumn);
+        // Setup query columns follow the file metadata, including the optional run name.
+        SetupQueryColumns.SetInsertIndex(RunParametersGrid, show ? 7 : 6);
     }
     private void RememberSort(object? sender, NotifyCollectionChangedEventArgs e)
     {
@@ -106,8 +128,12 @@ public partial class ResultsExecutionPanel : UserControl
         ParameterColumn => ExecutionColumnId.Parameter((string)column.Header),
         _ => ExecutionColumnId.File((string)column.Header)
     };
-    private void ApplyVisibility(DataGridColumn column) =>
-        column.Visibility = model?.ColumnSettings.IsVisible(Id(column)) == false ? Visibility.Collapsed : Visibility.Visible;
+    private void ApplyVisibility(DataGridColumn column)
+    {
+        var id = Id(column);
+        column.Visibility = model is null || (model.IncludesColumn(id) && model.ColumnSettings.IsVisible(id))
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void RefreshVisibility()
     {
@@ -125,12 +151,13 @@ public partial class ResultsExecutionPanel : UserControl
         ColumnMenu.Items.Clear();
         if (model is null) return;
         var settings = model.ColumnSettings;
-        var columns = RunParametersGrid.Columns.OrderBy(column => column.DisplayIndex).ToArray();
-        var all = new MenuItem { Header = "Show all columns", StaysOpenOnClick = true };
+        var columns = RunParametersGrid.Columns.Where(column => model.IncludesColumn(Id(column))).OrderBy(column => column.DisplayIndex).ToArray();
+        var all = new MenuItem { Header = model.ShowVaryingParametersOnly ? "Show all matching columns" : "Show all columns", StaysOpenOnClick = true };
         all.Click += (_, _) => settings.SetVisible(columns.Select(Id), true);
         ColumnMenu.Items.Add(all);
         var parameters = columns.Where(c => c is ParameterColumn or SetupQueryColumns.QueryColumn).ToArray();
-        var hide = new MenuItem { Header = "Hide setup and run parameters", IsEnabled = parameters.Length > 0, StaysOpenOnClick = true };
+        var hide = new MenuItem { Header = model.ShowVaryingParametersOnly ? "Hide varying parameters" : "Hide setup and run parameters",
+            IsEnabled = parameters.Length > 0, StaysOpenOnClick = true };
         hide.Click += (_, _) => settings.SetVisible(parameters.Select(Id), false);
         ColumnMenu.Items.Add(hide);
         foreach (var group in columns.GroupBy(column => Id(column).Group))
@@ -163,6 +190,7 @@ public partial class ResultsExecutionPanel : UserControl
             SortMemberPath = nameof(WorkItemStatusRow.ElapsedTime), Width = 115, ElementStyle = elapsedStyle });
         RunParametersGrid.Columns.Add(new DataGridTextColumn { Header = "Outputs", Binding = new Binding("OutputSummary"), Width = 100 });
         RunParametersGrid.Columns.Add(new DataGridTextColumn { Header = "Executor", Binding = new Binding("FunctionName"), Width = 230 });
+        UpdateRunNameColumn();
         SetupQueryColumns.Refresh(RunParametersGrid);
         if (model is null) return;
         for (var i = 0; i < model.ParameterColumns.Length; i++)

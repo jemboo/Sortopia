@@ -195,6 +195,35 @@ public sealed class WorkspaceCopyTests : IDisposable
     }
 
     [Fact]
+    public async Task Add_module_accepts_timing_ticks_and_checkpoint_publication_before_save()
+    {
+        var page = Open();
+        WorkspaceImportTests.WriteModule(Source);
+        var project = Path.Combine(Source, "child-project");
+        var clock = Path.Combine(Directory.CreateDirectory(Path.Combine(project, "runParameters", ".timing")).FullName, $"{Guid.NewGuid()}.msgpack");
+        var checkpoint = Path.Combine(Directory.CreateDirectory(Path.Combine(project, "data", "results", "temporarySnapshots")).FullName, $"{Guid.NewGuid()}.msgpack");
+        File.WriteAllText(clock, "first tick");
+        File.WriteAllText(checkpoint, "temporary");
+        selection = Source;
+        await page.AddExistingAsync(WorkspaceEntityKind.Module);
+        Assert.Empty(page.OperationError);
+        Assert.Contains("published results and checkpoints", page.Status);
+        var snapshot = Path.Combine(Directory.CreateDirectory(Path.Combine(project, "data", "results", "SorterPoolSet")).FullName, $"{Guid.NewGuid()}.msgpack");
+        File.WriteAllText(snapshot, "published");
+        File.Delete(checkpoint);
+        File.WriteAllText(clock, "second tick");
+        await page.SaveWorkspaceAsync();
+        Assert.Empty(page.OperationError);
+        Assert.False(page.HasUnsavedChanges);
+        string Target(string file) => Path.Combine(Root, "imported", Path.GetRelativePath(Source, file));
+        File.WriteAllText(clock, "later tick");
+        Assert.Equal("second tick", File.ReadAllText(Target(clock)));
+        Assert.Equal("published", File.ReadAllText(Target(snapshot)));
+        Assert.False(File.Exists(Target(checkpoint)));
+        AssertNoStaging();
+    }
+
+    [Fact]
     public async Task A_changed_source_after_adding_is_not_copied_or_overwritten()
     {
         var page = Open();

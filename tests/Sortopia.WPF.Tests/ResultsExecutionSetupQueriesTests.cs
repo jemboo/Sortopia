@@ -843,6 +843,67 @@ public sealed partial class ResultsExecutionSetupQueriesTests : IDisposable
     }
 
     [Fact]
+    public async Task Varying_only_filters_both_parameter_groups_without_rewriting_manual_choices()
+    {
+        var workspace = await Generate(sgd: true);
+        try
+        {
+            var folder = workspace.RunParametersFolder;
+            var path = Path.Combine(temporary.FullName, "columns.json");
+            var settings = new ExecutionColumnSettings(path);
+            settings.SetVisible([ExecutionColumnId.File("Time elapsed"), ExecutionColumnId.Parameter("MutationMod")], false);
+            var original = File.ReadAllText(path);
+            WpfTestThread.RunWithDispatcher(async () =>
+            {
+                using var model = new ResultsExecutionPageViewModel(() => { }, _ => null, columnSettings: settings);
+                await model.SetFolderAsync(folder);
+                Assert.Equal(4, model.Rows.Count);
+                var panel = new ResultsExecutionPanel { DataContext = model };
+                var grid = (DataGrid)panel.FindName("RunParametersGrid");
+                var toggle = (CheckBox)panel.FindName("VaryingParametersOnly");
+                var picker = ((Button)panel.FindName("ColumnsButton")).ContextMenu!;
+                void Layout()
+                {
+                    panel.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                    panel.Measure(new Size(1300, 850)); panel.Arrange(new Rect(0, 0, 1300, 850)); panel.UpdateLayout();
+                }
+                bool Visible(string name) => grid.Columns.Single(c => Equals(c.Header, name)).Visibility == Visibility.Visible;
+                Layout();
+                Assert.True(Visible("Lifespan"));
+                model.Rows[0].IsSelected = true;
+                toggle.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+                Layout();
+                Assert.True(model.ShowVaryingParametersOnly);
+                Assert.True(Visible("Setup · Repl"));
+                Assert.True(Visible("OrthoRate"));
+                Assert.False(Visible("Lifespan"));
+                Assert.True(Visible("Status"));
+                Assert.False(Visible("Time elapsed"));
+                Assert.Equal(1, model.SelectedCount);
+                picker.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+                var items = picker.Items.OfType<MenuItem>().ToArray();
+                Assert.DoesNotContain(items, item => Equals(item.Header, "Lifespan"));
+                Assert.Contains(items, item => Equals(item.Header, "OrthoRate"));
+                await model.RefreshAsync();
+                Layout();
+                Assert.False(Visible("Lifespan"));
+                Assert.True(Visible("Setup · Repl"));
+                Assert.Equal(original, File.ReadAllText(path));
+                settings.SetVisible([ExecutionColumnId.Parameter("OrthoRate")], false);
+                Assert.False(Visible("OrthoRate"));
+                toggle.SetCurrentValue(ToggleButton.IsCheckedProperty, false);
+                Layout();
+                Assert.True(Visible("Lifespan"));
+                Assert.False(Visible("OrthoRate"));
+                Assert.False(Visible("MutationMod"));
+                Assert.False(Visible("Time elapsed"));
+                Assert.False(new ExecutionColumnSettings(path).IsVisible(ExecutionColumnId.Parameter("OrthoRate")));
+            });
+        }
+        finally { workspace.Cancel(); }
+    }
+
+    [Fact]
     public async Task Setup_values_are_visible_and_copyable_without_an_execution_error()
     {
         var workspace = await Generate();

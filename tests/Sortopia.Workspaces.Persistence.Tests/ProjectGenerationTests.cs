@@ -19,6 +19,76 @@ public sealed class ProjectGenerationTests : IDisposable
     }
     private string ProjectFolder => Path.Combine(Root, "sorting", "search");
 
+    [Fact]
+    public void Add_module_saves_published_results_and_elapsed_time_while_execution_continues()
+    {
+        var original = Create();
+        var project = original.CreateEditDocument().Modules[0].Projects[0];
+        var run = project.Runs.Single();
+        var generated = WorkspaceRunGeneration.generate(original, run.id, null!, Token);
+        Assert.Equal(runExecutionStatus.Completed, generated.Report.Execution.Status);
+        var files = Path.Combine(ProjectFolder, "runParameters");
+        var jobs = RunParameterFiles.listWorkItems(files, Token);
+        Assert.Equal(2, jobs.Length);
+        void Execute(int i) => Assert.Equal(runExecutionStatus.Completed, RunParameterExecution.executeFile(
+            Path.Combine(files, jobs[i].Id + ".msgpack"), null!, Token).Status);
+        Execute(0);
+        var destination = Path.Combine(temporary.FullName, "Target");
+        var module = Path.Combine(destination, "sorting");
+        var import = WorkspaceImport.PrepareModule(destination, Path.Combine(Root, "sorting"), module, Token);
+        Assert.False(Directory.Exists(destination));
+        Execute(1);
+        using var timer = RunExecutionTiming.start(ProjectFolder, jobs[0]);
+        WorkspaceFileStore.CreateDocument(destination, WorkspaceFixtures.Workspace(Guid.NewGuid(), "Target", "Target", [import.Definition]), Token, [import.Copy]);
+
+        var folder = Path.Combine(module, "search");
+        var imported = RunParameterFiles.listWorkItems(Path.Combine(folder, "runParameters"), Token);
+        Assert.Equal(jobs.Select(item => item.Id).Order(), imported.Select(item => item.Id).Order());
+        Assert.All(imported, job =>
+        {
+            Assert.Equal(outputState.Complete, RunOutputFiles.inspect(folder, job, Token).State);
+            Assert.NotNull(RunExecutionTiming.tryRead(folder, job));
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Transferred_parameter_files_still_belong_to_the_imported_run(bool wholeModule)
+    {
+        var original = Create();
+        var project = original.CreateEditDocument().Modules[0].Projects[0];
+        var run = project.Runs[0];
+        var generated = WorkspaceRunGeneration.generate(original, run.id, null!, Token);
+        Assert.Equal(runExecutionStatus.Completed, generated.Report.Execution.Status);
+        var destination = Path.Combine(temporary.FullName, "Target");
+        var module = generated.Workspace.CreateEditDocument().Modules[0];
+        var folder = Path.Combine(destination, "sorting");
+        WorkspaceFolderCopy copy;
+        if (wholeModule)
+        {
+            var import = WorkspaceImport.PrepareModule(destination, Path.Combine(Root, "sorting"), folder, Token);
+            module = import.Definition;
+            copy = import.Copy;
+        }
+        else
+        {
+            var import = WorkspaceImport.PrepareProject(destination, ProjectFolder, Path.Combine(folder, "search"), Token);
+            module = WorkspaceDocumentModule.withModuleChildren(module, [], [import.Definition]);
+            copy = import.Copy;
+        }
+        WorkspaceFileStore.CreateDocument(destination, WorkspaceFixtures.Workspace(Guid.NewGuid(), "Target", "Target", [module]), Token, [copy]);
+        var reopened = WorkspaceFileStore.LoadWorkspace(destination);
+        Assert.Equal(project.Definition.id, reopened.ResolveRun(run.id).Run.ParentProjectId);
+        var items = RunParameterFiles.listWorkItems(Path.Combine(folder, "search", "runParameters"), Token);
+        Assert.NotEmpty(items);
+        Assert.All(items, item =>
+        {
+            Assert.Equal(project.Definition.id, item.ProjectId);
+            Assert.Equal(run.id, item.RunId);
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
