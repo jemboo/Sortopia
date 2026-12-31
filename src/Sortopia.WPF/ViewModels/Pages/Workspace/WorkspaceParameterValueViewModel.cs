@@ -52,7 +52,9 @@ public sealed class WorkspaceTypedValue : WorkspaceFormItem
     public bool IsWeights => ValueType is parameterValueType.OpsWeights or parameterValueType.Seed6Weights or parameterValueType.UnfoldingWeights;
     public WorkspaceGenerationWeights Weights { get; }
     public bool IsMeasure => ValueType == parameterValueType.Text &&
-        key?.Invoke() is { } name && (name == ParamKeys.sorterEvalMeasureKey.Name || name == ParamKeys.initialSorterEvalMeasureKey.Name || name == ParamKeys.sorterEvalMeasureInitialKey.Name);
+        key?.Invoke() is { } name && (name == ParamKeys.sorterEvalMeasureKey.Name ||
+            name == ParamKeys.sorterEvalLKey.Name || name == ParamKeys.sorterEvalRKey.Name ||
+            name == ParamKeys.initialSorterEvalMeasureKey.Name || name == ParamKeys.sorterEvalMeasureInitialKey.Name);
     public WorkspaceSorterEvalMeasure Measure => measure ??= new(this);
     internal bool CanEdit => canEdit();
     public bool IsTextEditor => !IsBoolean && !HasChoices && !IsLibraryId && !IsWeights && !IsMeasure && !IsInitialSelection && !IsToroidalMode;

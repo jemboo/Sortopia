@@ -157,6 +157,8 @@ module ParamKeys =
     let sorterCountPerPoolKey = ParamKey.integer "SorterCountPerPool"
     let sorterEvalMeasureInitialKey = ParamKey.text "SorterEvalMeasureInitial"
     let sorterEvalMeasureKey = ParamKey.text "SorterEvalMeasure"
+    let sorterEvalLKey = ParamKey.text "SorterEval_L"
+    let sorterEvalRKey = ParamKey.text "SorterEval_R"
     let sorterEvalTypeKey = ParamKey.text "SorterEvalType"
     let sorterLibIdKey = ParamKey.sorterLibraryId "SorterLibId"
     let sorterLibVariantKey = ParamKey.text "SorterLibVariant"
@@ -278,6 +280,8 @@ module ParamKeys =
         ParamKey.describe sorterCountPerPoolKey
         ParamKey.describe sorterEvalMeasureInitialKey
         ParamKey.describe sorterEvalMeasureKey
+        ParamKey.describe sorterEvalLKey
+        ParamKey.describe sorterEvalRKey
         ParamKey.describe sorterEvalTypeKey
         ParamKey.describe sorterLibIdKey
         ParamKey.describe sorterLibVariantKey

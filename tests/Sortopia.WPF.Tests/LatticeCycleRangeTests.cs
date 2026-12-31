@@ -173,23 +173,25 @@ public sealed partial class ToroidalLatticeTests
         var bins = Squares();
         Assert.True(axes.Length > 2);
         Assert.Equal(2, bins.Length);
-        Assert.Equal(new Rect(7, 40, 5, 12), plot.AllBufferBounds);
+        Assert.Equal(new Rect(7, 40, 15, 22), plot.AllBufferBounds);
         movie.SelectedPool = movie.PoolOptions[1];
         view.UpdateLayout();
         Assert.Equal(axes, Axes());
         Assert.Equal(bins[0], Assert.Single(Squares()));
-        Assert.Equal(("8", "8"), (legend.MinimumLabel, legend.MaximumLabel));
+        Assert.Equal(("8", "9"), (legend.MinimumLabel, legend.MaximumLabel));
         Assert.Equal("[ce:40, st:7, ct:8]", view.BinToolTipAt(new Point(bins[0].Left + bins[0].Width / 2, bins[0].Top + bins[0].Height / 2)));
         movie.SelectedPool = movie.PoolOptions[3];
         view.UpdateLayout();
         Assert.Equal(axes, Axes());
         Assert.Empty(Squares());
-        Assert.Equal(Visibility.Hidden, legend.Visibility);
+        Assert.Equal(Visibility.Visible, legend.Visibility);
+        Assert.Equal(("8", "9"), (legend.MinimumLabel, legend.MaximumLabel));
 
         movie.SelectedPool = movie.PoolOptions[2];
         movie.SelectedGeneration = 10;
         view.UpdateLayout();
-        Assert.Equal(new Rect(17, 50, 5, 12), plot.AllBufferBounds);
+        Assert.Equal(axes, Axes());
+        Assert.Equal(new Rect(7, 40, 15, 22), plot.AllBufferBounds);
         Assert.Equal(new Point(22, 62), Assert.Single(plot.Visits.Counts).Key);
         movie.SelectedHistogram = "Unsuccessful";
         view.UpdateLayout();
@@ -203,7 +205,7 @@ public sealed partial class ToroidalLatticeTests
     });
 
     [Fact]
-    public void Grid_histogram_axes_legend_and_colors_follow_occupied_bins_during_playback() => Sta(() =>
+    public void Grid_histogram_holds_the_endpoint_scale_and_clamps_intermediate_counts_during_playback() => Sta(() =>
     {
         var summary = Summary(0, 10, 20);
         foreach (var row in summary.Rows)
@@ -213,7 +215,7 @@ public sealed partial class ToroidalLatticeTests
             row.SuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some(row.Generation switch
             {
                 0 => [new(40, 7, 4), new(45, 8, 8), new(50, 9, 12)],
-                10 => [new(60, 12, 8), new(65, 16, 16)],
+                10 => [new(42, 8, 2), new(45, 8, 8), new(49, 9, 14)],
                 _ => []
             });
             row.UnsuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some([new(55, 10, 32 - row.SuccessfulCount)]);
@@ -228,7 +230,7 @@ public sealed partial class ToroidalLatticeTests
             view.Arrange(new Rect(0, 0, 500, 380));
             view.UpdateLayout();
         }
-        void CheckRange(string minimum, string maximum, Rect expectedBounds)
+        void CheckRange(string minimum, string maximum, Rect expectedBounds, params Color[] colors)
         {
             Layout();
             Assert.True(plot.FitToBins);
@@ -243,11 +245,11 @@ public sealed partial class ToroidalLatticeTests
                 var center = new Point(square.Bounds.Left + square.Bounds.Width / 2, square.Bounds.Top + square.Bounds.Height / 2);
                 Assert.NotNull(view.BinToolTipAt(center));
             }
-            var colors = squares.Select(shape => Assert.IsType<SolidColorBrush>(shape.Brush).Color).ToArray();
-            Assert.Contains(Colors.Blue, colors);
-            if (minimum != maximum) Assert.Contains(Colors.Red, colors);
+            var fills = squares.Select(shape => Assert.IsType<SolidColorBrush>(shape.Brush).Color).ToArray();
+            foreach (var color in colors) Assert.Contains(color, fills);
         }
-        CheckRange("12", "36", new Rect(7, 40, 2, 10));
+        CheckRange("12", "36", new Rect(7, 40, 2, 10), Colors.Blue, Colors.Red);
+        Assert.Equal((12L, 36L), (plot.FrequencyMinimum, plot.FrequencyMaximum));
         var visits = movie.Visits;
         DragMinimumCutoff(legend, .25);
         Assert.Same(visits, movie.Visits);
@@ -260,29 +262,27 @@ public sealed partial class ToroidalLatticeTests
         movie.SelectBinCommand.Execute(tracked);
         movie.PlayPauseCommand.Execute(null);
         movie.AdvanceFrame();
-        CheckRange("24", "48", new Rect(12, 60, 4, 5));
-        Assert.Equal(0, movie.LegendScale.MinimumSaturation);
-        Assert.Equal(0, plot.MinimumSaturation);
+        CheckRange("12", "36", new Rect(7, 40, 2, 10), Colors.Blue, Colors.Red, SpectralPalette.Shades[shade].Color);
+        Assert.Equal(.25, movie.LegendScale.MinimumSaturation, 6);
+        Assert.Equal(.25, plot.MinimumSaturation, 6);
         Assert.Equal(tracked, plot.SelectedPosition);
         Assert.Equal(0, movie.SelectedBinCount);
         Assert.DoesNotContain(HistogramShapes(VisualTreeHelper.GetDrawing(plot)),
             shape => shape.Geometry is RectangleGeometry && shape.Pen is not null);
         movie.AdvanceFrame();
-        Layout();
-        Assert.Equal(Visibility.Hidden, legend.Visibility);
+        CheckRange("12", "36", new Rect(7, 40, 2, 10));
         Assert.Empty(plot.Visits.Counts);
-        Assert.Equal(Rect.Empty, plot.AllBufferBounds);
         Assert.Null(plot.PointAt(new Point(plot.ActualWidth / 2, plot.ActualHeight / 2)));
         movie.SelectedGeneration = 0;
-        CheckRange("12", "36", new Rect(7, 40, 2, 10));
+        CheckRange("12", "36", new Rect(7, 40, 2, 10), Colors.Blue, Colors.Red);
         Assert.Equal(12, movie.SelectedBinCount);
         Assert.Contains(HistogramShapes(VisualTreeHelper.GetDrawing(plot)),
             shape => shape.Geometry is RectangleGeometry && shape.Pen is not null);
         movie.SelectedGeneration = 20;
         movie.SelectedHistogram = "Unsuccessful";
-        CheckRange("96", "96", new Rect(10, 55, 0, 0));
+        CheckRange("24", "96", new Rect(10, 55, 0, 0), Colors.Red);
         movie.SelectedGeneration = 0;
-        CheckRange("24", "24", new Rect(10, 55, 0, 0));
+        CheckRange("24", "96", new Rect(10, 55, 0, 0), Colors.Blue);
     });
 
     [Fact]

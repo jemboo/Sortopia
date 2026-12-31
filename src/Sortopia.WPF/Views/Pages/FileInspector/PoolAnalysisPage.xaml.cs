@@ -5,12 +5,17 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using Sortopia.WPF.ViewModels.Pages.FileInspector;
+using Sortopia.WPF.Views.Shared.Controls;
 
 namespace Sortopia.WPF.Views.Pages.FileInspector;
 
 public partial class PoolAnalysisPage : UserControl
 {
-    public PoolAnalysisPage() => InitializeComponent();
+    public PoolAnalysisPage()
+    {
+        InitializeComponent();
+        _ = new HistogramBinToolTip(MutantHistogram, MutantViewport);
+    }
 
     internal Action<DataObject> WriteClipboard { get; set; } = data => Clipboard.SetDataObject(data, true);
 

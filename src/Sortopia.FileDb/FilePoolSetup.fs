@@ -50,7 +50,7 @@ module internal FilePoolSetup =
                 let info = metadata.Model |> Option.defaultWith (fun () ->
                     invalidArg "source" "Toroidal evolution needs a nonempty SorterPoolSet with one encoding and activation kind.")
                 if metadata.Lattice.IsNone then invalidArg "source" "Toroidal evolution requires a lattice mapping."
-                let definition = SgdFunctions.toroidalForKind info.Kind
+                let definition = SgdFunctions.toroidalForSavedKind run.ProjectConfiguration.Results.FunctionVersion info.Kind
                 let keys = FunctionConfiguration.resultsSpanKeys run.ProjectConfiguration.Results
                 FunctionValidation.validateInputs definition keys run.ResultsParameterDefaults run.ResultsParameterSpans
                 for minimum in FunctionParameters.inputValues ParamKeys.minPathCountKey run.ResultsParameterDefaults run.ResultsParameterSpans do

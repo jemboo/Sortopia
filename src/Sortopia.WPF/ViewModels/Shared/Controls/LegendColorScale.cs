@@ -12,7 +12,8 @@ public sealed class LegendColorScale(bool isAdjustable) : ViewModelBase
     public const double SliderStep = .0025;
     private double minimumSaturation;
     private double maximumSaturation = 1;
-    private int? fittedGeneration;
+    private (int First, int Last)? fittedEndpoints;
+    private bool manuallyAdjusted;
     public bool IsAdjustable { get; } = isAdjustable;
     public LinearGradientBrush Gradient { get; private set; } =
         isAdjustable ? SpectralPalette.Gradient : SpectralPalette.HistogramGradient;
@@ -24,7 +25,7 @@ public sealed class LegendColorScale(bool isAdjustable) : ViewModelBase
         set
         {
             if (!IsAdjustable || !double.IsFinite(value)) return;
-            Apply(Math.Clamp(value, 0, Math.Max(0, maximumSaturation - SliderStep)), maximumSaturation);
+            Apply(Math.Clamp(value, 0, Math.Max(0, maximumSaturation - SliderStep)), maximumSaturation, manual: true);
         }
     }
 
@@ -34,7 +35,7 @@ public sealed class LegendColorScale(bool isAdjustable) : ViewModelBase
         set
         {
             if (!IsAdjustable || !double.IsFinite(value)) return;
-            Apply(minimumSaturation, Math.Clamp(value, Math.Min(1, minimumSaturation + SliderStep), 1));
+            Apply(minimumSaturation, Math.Clamp(value, Math.Min(1, minimumSaturation + SliderStep), 1), manual: true);
         }
     }
 
@@ -55,28 +56,22 @@ public sealed class LegendColorScale(bool isAdjustable) : ViewModelBase
         OnPropertyChanged(nameof(MaximumSaturationLabel));
     }
 
-    // Refreshes and history backfills can publish the same generation repeatedly.
-    // Preserve any manual changes until the displayed generation actually changes.
-    internal void AdjustForGeneration(int generation, PoolMetricRange distribution)
+    // Preserve slider edits across refreshes and navigation within the same saved range.
+    internal void AdjustForEndpoints((int First, int Last) endpoints, PoolMetricRange distribution)
     {
-        if (!IsAdjustable || fittedGeneration == generation) return;
-        fittedGeneration = generation;
+        if (!IsAdjustable || (manuallyAdjusted && fittedEndpoints == endpoints)) return;
+        fittedEndpoints = endpoints;
+        manuallyAdjusted = false;
         var fit = LegendColorFit.Fit(Range, distribution);
         Apply(fit.Minimum, fit.Maximum);
     }
 
-    internal void AdjustForGeneration(int generation, EvolutionVisits visits)
-    {
-        if (!IsAdjustable || fittedGeneration == generation) return;
-        // Each visible square is one observation, regardless of how many sorters are in it.
-        AdjustForGeneration(generation, PoolMetricRange.Read(visits.Counts.Values.Select(count => (double?)count)));
-    }
-
-    private void Apply(double minimum, double maximum)
+    private void Apply(double minimum, double maximum, bool manual = false)
     {
         var lowChanged = minimum != minimumSaturation;
         var highChanged = maximum != maximumSaturation;
         if (!lowChanged && !highChanged) return;
+        manuallyAdjusted = manual;
         minimumSaturation = minimum;
         maximumSaturation = maximum;
         Gradient = SpectralPalette.GridGradientFor(minimum, maximum);

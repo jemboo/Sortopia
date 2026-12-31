@@ -130,9 +130,9 @@ module EvolutionReports =
         let mean = meanOrZero values
         minOrZero counts, mean, sqrt (values |> Array.map (fun value -> (value - mean) * (value - mean)) |> meanOrZero)
 
-    let summarize measure (snapshot: sorterPoolSet) =
-        let score = SorterEvalFunctions.getFunctionForMeasure measure
+    let summarizeByPool scoreFor (snapshot: sorterPoolSet) =
         snapshot.Pools |> Array.mapi (fun index pool ->
+            let score = scoreFor index
             let evaluations = pool.Members |> Array.map _.Evaluation
             let minCe, meanCe, sdCe = stats SorterEval.getCeLength evaluations
             let minStage, meanStage, sdStage = stats SorterEval.getStageLength evaluations
@@ -162,6 +162,10 @@ module EvolutionReports =
               SuccessfulLengthHistogram = Some (histogram successful)
               UnsuccessfulLengthHistogram = Some (histogram unsuccessful)
               SuccessfulScores = successfulScores })
+
+    let summarize measure snapshot =
+        let score = SorterEvalFunctions.getFunctionForMeasure measure
+        summarizeByPool (fun _ -> score) snapshot
 
     let columns = [|
         for name in ["Generation"; "PoolIndex"; "MemberCount"; "SuccessfulCount"; "RawCeLength"; "MinimumCeLength"; "MinimumStageLength"] do

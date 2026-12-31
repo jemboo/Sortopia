@@ -75,6 +75,46 @@ module ToroidalMigrationTests =
     let private withoutHistory (value: sorterPoolSet) = { value with Pools = value.Pools |> Array.map SorterPoolGenealogy.clear }
 
     [<Fact>]
+    let ``every toroidal mode scores incoming children and residents by destination X even with reversed pool order`` () =
+        let baseGrid = ring 4
+        // Every pool has one working five-CE sorter and one failing one-CE sorter.
+        // The zero-rate mutator supplies a copy of each from the breeding pool.
+        let pools =
+            baseGrid.Pools |> Array.mapi (fun i pool ->
+                { pool with Members = [| baseGrid.Pools[0].Members[i]; baseGrid.Pools[1].Members[i] |] })
+        let source = { baseGrid with Pools = Array.rev pools }
+        let config = settings source 1<generation> false
+        let measures = { Left = sorterEvalMeasure.CeLength (ceLengthMeasure.create true false)
+                         Right = sorterEvalMeasure.CeLength (ceLengthMeasure.create false false) }
+        let modes = [toroidalMode.Standard { Interval = 1<generation>; Count = 1<sorterCount> }
+                     toroidalMode.Scan { DwellTime = 1<generation> }
+                     toroidalMode.Diffuse (UMX.tag 123)]
+        for mode in modes do
+            let run pair =
+                StandardSgd.runToroidalWithSnapshots pair mode rngType.Smx false Set.empty ignore options config mutator source tests
+            let result = run measures
+            for pool in result.Pools do
+                let x = source.Lattice.Value.Positions[pool.Id].Coords[0]
+                Assert.Equal(2, pool.Members.Length)
+                for m in pool.Members do
+                    Assert.Equal(int x < 2, SorterEval.getIsSorted m.Evaluation)
+            let same = PoolSelectionMeasures.uniform config.SelectionMeasure
+            let expected =
+                match mode with
+                | toroidalMode.Standard migration -> StandardSgd.runObservedMigratingPoolsWithSnapshots migration Set.empty ignore options config mutator source tests
+                | toroidalMode.Scan scan -> StandardSgd.runObservedScanningPoolsWithSnapshots scan Set.empty ignore options config mutator source tests
+                | toroidalMode.Diffuse seed ->
+                    StandardSgd.runObservedDiffusingPoolsWithSnapshots { RngType = rngType.Smx; GridDiffusionSeed = seed } Set.empty ignore options config mutator source tests
+            Assert.Equal(expected, run same)
+
+    [<Fact>]
+    let ``an odd width places the center column in the right half`` () =
+        let measures = { Left = SorterEvalMeasure.stageBiasedFilterUnsorted; Right = SorterEvalMeasure.stageBiased_UnsortedCount }
+        let at = PoolSelectionMeasures.byPosition measures id 5
+        let columns = [for x in 0..4 -> at (Some (latticePoint.create [|UMX.tag x; 0<latticeDistance>|]))]
+        Assert.Equal<sorterEvalMeasure list>([measures.Left; measures.Left; measures.Right; measures.Right; measures.Right], columns)
+
+    [<Fact>]
     let ``migration cannot reset a members lifespan and branch generation zero can choose a new limit`` () =
         let source = ring 1
         let migration = { Interval = 1<generation>; Count = 1<sorterCount> }

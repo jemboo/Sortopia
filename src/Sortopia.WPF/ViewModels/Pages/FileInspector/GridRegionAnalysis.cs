@@ -13,9 +13,17 @@ namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
 internal sealed record RegionMutationSource(mergedSorterPool Parents, sortableTests Tests, parameterSet Settings)
 {
-    internal FSharpOption<sorterEvalMeasure>? Measure { get; } =
-        Settings.TryFind(ParamKeys.sorterEvalMeasureKey)?.Value is { } text
-            ? SorterEvalFunctions.fromCompactStringOpt(text) : null;
+    internal FSharpOption<poolSelectionMeasures>? Measures { get; } = ReadMeasures(Settings);
+
+    private static FSharpOption<poolSelectionMeasures>? ReadMeasures(parameterSet settings)
+    {
+        if (settings.TryFind(ParamKeys.sorterEvalLKey) is not null || settings.TryFind(ParamKeys.sorterEvalRKey) is not null)
+            return FSharpOption<poolSelectionMeasures>.Some(EvolutionSampling.measures(settings));
+        // Older snapshots without a usable measure still support hash comparisons.
+        return settings.TryFind(ParamKeys.sorterEvalMeasureKey)?.Value is { } text &&
+            SorterEvalFunctions.fromCompactStringOpt(text) is { } measure
+            ? FSharpOption<poolSelectionMeasures>.Some(PoolSelectionMeasures.uniform(measure.Value)) : null;
+    }
 
     internal static RegionMutationSource Read(string root, GridSnapshotFile file, Guid testsId,
         IReadOnlySet<Guid> ids, GridSnapshotData? cached, CancellationToken token)

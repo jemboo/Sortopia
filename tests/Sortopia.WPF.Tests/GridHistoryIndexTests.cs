@@ -133,10 +133,10 @@ public sealed partial class ToroidalLatticeTests
         Assert.Equal(1, viewer.GridIndexHits);
         Assert.Equal(1, viewer.GridIndexWrites);
         Assert.Equal(new[] { 0, 5, 10, 15 }, viewer.Lattice!.Generations);
-        Assert.Equal(30, viewer.Lattice.Maximum);
+        Assert.Equal((25d, 45d), (viewer.Lattice.Minimum, viewer.Lattice.Maximum));
         viewer.Lattice.SelectedGeneration = 15;
         await viewer.PendingGridFrame;
-        Assert.Equal(45, viewer.Lattice.Maximum);
+        Assert.Equal((25d, 45d), (viewer.Lattice.Minimum, viewer.Lattice.Maximum));
     });
 
     [Fact]
@@ -179,10 +179,10 @@ public sealed partial class ToroidalLatticeTests
         Assert.Equal(1, changed.GridIndexHits);
         Assert.Equal(1, changed.GridIndexedFiles);
         Assert.Equal(1, changed.GridIndexWrites);
-        Assert.Equal(10, changed.Lattice!.Minimum);
+        Assert.Equal((1d, 1d), (changed.Lattice!.Minimum, changed.Lattice.Maximum));
         changed.Lattice.SelectedGeneration = 10;
         await changed.PendingGridFrame;
-        Assert.Equal(1, changed.Lattice.Minimum);
+        Assert.Equal((1d, 1d), (changed.Lattice.Minimum, changed.Lattice.Maximum));
     });
 
     [Fact]
@@ -247,15 +247,14 @@ public sealed partial class ToroidalLatticeTests
             Assert.Equal(original.Lattice.Cells, map.Cells);
             Assert.Equal(original.Lattice.LegendSteps, map.LegendSteps);
             Assert.Equal(3 * (10 + generation / 10), movie.SelectedBinCount);
-            Assert.Equal(3 * (10 + generation / 10), movie.FrequencyMinimum);
-            Assert.Equal(3 * (21 - generation / 10), movie.FrequencyMaximum);
+            Assert.Equal((30L, 63L), (movie.FrequencyMinimum, movie.FrequencyMaximum));
             Assert.Equal(3, map.HighlightedPoolIds!.Count);
             Assert.InRange(viewer.ResidentGridBatches, 1, 3);
         }
         map.SelectPoolCommand.Execute(map.At(0, 0));
-        Assert.Equal((13L, 18L), (movie.FrequencyMinimum, movie.FrequencyMaximum));
+        Assert.Equal((30L, 63L), (movie.FrequencyMinimum, movie.FrequencyMaximum));
         movie.SelectedHistogram = "Unsuccessful";
-        Assert.Equal((1L, 1L), (movie.FrequencyMinimum, movie.FrequencyMaximum));
+        Assert.Equal((3L, 3L), (movie.FrequencyMinimum, movie.FrequencyMaximum));
         Assert.Equal(1, movie.Visits.Counts[new Point(12, 65)]);
     });
 }

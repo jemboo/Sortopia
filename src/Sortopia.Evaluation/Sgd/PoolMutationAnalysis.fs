@@ -30,13 +30,14 @@ type mutationParentOrigin = {
 /// The merged pool retains every occurrence. Ranges preserve the original evaluation
 /// cutoff for each parent without keeping the rest of the snapshot alive.
 type mergedSorterPool internal (pool: sorterPool, testsId, ranges: (int * int * int<ceIndex>) array,
-                                origins: mutationParentOrigin array, maxChildren: int) =
+                                origins: mutationParentOrigin array, maxChildren: int, gridWidth: int) =
     member _.Pool = pool
     member _.TestsId: Guid<sortableTestsId> = testsId
     member _.MaxSgdCeLimit = StandardSgd.paddedCeLength pool.RawCeLength
     member _.MaxChildrenPerParent = maxChildren
     member internal _.Ranges = ranges
     member internal _.Origins = origins
+    member internal _.GridWidth = gridWidth
 
 type mutationProfile = {
     SuccessfulParents: int
@@ -66,6 +67,15 @@ with
     member this.Duplicates = this.Mutants - this.DistinctHashes
     member this.NovelMutants = this.Mutants - this.OwnParentMatches - this.OtherParentMatches
 
+/// One occupied bin for a single parent's evaluated offspring. Repeated hashes count separately.
+[<Struct>]
+type mutantLengthBin = {
+    CeLength: int<ceLength>
+    StageLength: int<stageLength>
+    Mutants: int
+    Successful: int
+}
+
 type parentMutationProfile = {
     Origin: mutationParentOrigin
     ParentSuccessful: bool
@@ -79,6 +89,7 @@ type parentMutationProfile = {
     SuccessfulOnly: parentMutationCounts
     /// Distinct new passing hashes that beat this parent's score, if a measure is available.
     ImprovedSuccessful: int option
+    LengthHistogram: mutantLengthBin array
 }
 
 type mutationProfiles = {
@@ -124,7 +135,8 @@ module PoolMutationAnalysis =
         let merged = { Id = UMX.tag (Guid.NewGuid()); Members = members; Genealogy = None
                        RawCeLength = ranges |> Array.map (fun (_, _, cutoff) -> cutoff) |> Array.max }
         let capacity = if maxIndex = 0 then Int32.MaxValue else Int32.MaxValue - maxIndex + 1
-        mergedSorterPool(merged, snapshot.TestsId, ranges, origins, capacity)
+        let width = snapshot.Lattice |> Option.map (fun lattice -> int lattice.Lengths[0]) |> Option.defaultValue 0
+        mergedSorterPool(merged, snapshot.TestsId, ranges, origins, capacity, width)
 
     // Children arrive in parent order, even when a batch splits a family. Reuse
     // one set per filter and discard its hashes when the last sibling arrives.
@@ -162,8 +174,8 @@ module PoolMutationAnalysis =
 
     /// Count both populations in the same evaluation pass. Keep two counts per
     /// hash so filtering never assumes that a hash uniquely determines success.
-    let evaluateProfilesWithMeasure (options: ParallelOptions) tests mutator (source: mergedSorterPool)
-                                    evaluationLength measure (childrenPerParent: int) (progress: IProgress<int64>) =
+    let evaluateProfilesWithMeasures (options: ParallelOptions) tests mutator (source: mergedSorterPool)
+                                     evaluationLength measures (childrenPerParent: int) (progress: IProgress<int64>) =
         let token = options.CancellationToken
         token.ThrowIfCancellationRequested()
         if SortableTests.getId tests <> source.TestsId then invalidArg "tests" "The snapshot requires its original SortableTests."
@@ -183,8 +195,9 @@ module PoolMutationAnalysis =
         let successfulParentHashes = HashSet<int<sequenceHash>>()
         let ownHashes = Array.zeroCreate<struct (int<sequenceHash> * bool)> parents.Length
         let scoring =
-            measure |> Option.map (fun m ->
-                SorterEvalFunctions.getFunctionForMeasure m, Array.zeroCreate<float<sorterEvalScore>> parents.Length)
+            measures |> Option.map (fun pair ->
+                let score = PoolSelectionMeasures.byPosition pair SorterEvalFunctions.getFunctionForMeasure source.GridWidth
+                (fun index -> score source.Origins[index].Position), Array.zeroCreate<float<sorterEvalScore>> parents.Length)
         let mutable successfulParents = 0
         for start, length, limit in ranges do
             for offset in 0 .. StandardSgd.evaluationBatchSize .. length - 1 do
@@ -197,7 +210,7 @@ module PoolMutationAnalysis =
                     let passed = SorterEval.getIsSorted evaluations[i]
                     ownHashes[start + offset + i] <- struct (hash, passed)
                     match scoring with
-                    | Some (score, parentScores) -> parentScores[start + offset + i] <- score evaluations[i]
+                    | Some (score, parentScores) -> parentScores[start + offset + i] <- score (start + offset + i) evaluations[i]
                     | None -> ()
                     parentHashes.Add hash |> ignore
                     if passed then
@@ -210,6 +223,14 @@ module PoolMutationAnalysis =
         let allChildren = ParentCounter(parentHashes)
         let successfulChildren = ParentCounter(successfulParentHashes)
         let improvedHashes = HashSet<int<sequenceHash>>()
+        // Siblings stay contiguous across batch boundaries. Keep just one working histogram.
+        let bins = Dictionary<struct (int<ceLength> * int<stageLength>), struct (int * int)>()
+        let finishHistogram () =
+            let histogram =
+                [| for KeyValue(struct (ces, stages), struct (total, passed)) in bins ->
+                       { CeLength = ces; StageLength = stages; Mutants = total; Successful = passed } |]
+            bins.Clear()
+            histogram
         let mutable bestMutant = None
         let mutable completed, successful, own, successfulOwn = 0L, 0L, 0L, 0L
         let n = int64 childrenPerParent
@@ -229,6 +250,9 @@ module PoolMutationAnalysis =
                     let struct (evaluation, stages) = evaluations[i]
                     let hash = SorterEval.getSequenceHash evaluation
                     let passed = SorterEval.getIsSorted evaluation
+                    let bin = struct (SorterEval.getCeLength evaluation, SorterEval.getStageLength evaluation)
+                    let struct (attempts, passes) = bins.GetValueOrDefault(bin)
+                    bins[bin] <- struct (attempts + 1, if passed then passes + 1 else passes)
                     let struct (all, successes) = counts.GetValueOrDefault(hash)
                     counts[hash] <- struct (all + 1L, if passed then successes + 1L else successes)
                     if passed then successful <- successful + 1L
@@ -241,7 +265,7 @@ module PoolMutationAnalysis =
                         // Score every passing occurrence before applying novelty and deduplication.
                         match scoring with
                         | Some (score, parentScores) ->
-                            let childScore = score evaluation
+                            let childScore = score index evaluation
                             // Keep the first minimum in mutation order, even across batch boundaries.
                             match bestMutant with
                             | Some (best, _) when best <= childScore -> ()
@@ -260,6 +284,7 @@ module PoolMutationAnalysis =
                               BestSuccessfulScore = bestMutant |> Option.map fst
                               BestMutant = bestMutant |> Option.map snd
                               All = all; SuccessfulOnly = successes
+                              LengthHistogram = finishHistogram ()
                               ImprovedSuccessful = if scoring.IsSome then Some improvedHashes.Count else None }
                         improvedHashes.Clear()
                         bestMutant <- None
@@ -283,6 +308,10 @@ module PoolMutationAnalysis =
         { All = profile parentHashes completed own false
           SuccessfulOnly = profile successfulParentHashes successful successfulOwn true
           ByParent = byParent }
+
+    let evaluateProfilesWithMeasure options tests mutator source evaluationLength measure childrenPerParent progress =
+        evaluateProfilesWithMeasures options tests mutator source evaluationLength
+            (Option.map PoolSelectionMeasures.uniform measure) childrenPerParent progress
 
     let evaluateProfiles options tests mutator source evaluationLength childrenPerParent progress =
         evaluateProfilesWithMeasure options tests mutator source evaluationLength None childrenPerParent progress

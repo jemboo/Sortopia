@@ -8,16 +8,24 @@ namespace Sortopia.WPF.ViewModels.Pages.Workspace;
 
 internal static class WorkspaceSnapshotDefaults
 {
-    internal static parameterBindingDto[] FromInvocation(runParameters invocation, string function, poolModelInfo? model = null)
+    internal static parameterBindingDto[] FromInvocation(runParameters invocation, string function, poolModelInfo? model = null, string? version = null)
     {
         var definition = function == ResultsFunctionNames.toroidalSgd
-            ? SgdFunctions.toroidalForKind(model?.Kind ?? throw new ArgumentException("The snapshot needs one nonempty model kind."))
+            ? SgdFunctions.toroidalForSavedKind(version ?? SgdFunctions.toroidal.Version,
+                model?.Kind ?? throw new ArgumentException("The snapshot needs one nonempty model kind."))
             : ResultsFunctionCatalog.require(function);
         var parameters = invocation.Parameters.ParamMap.Values
             .Where(binding => definition.RequiredParameters.Any(key => key.Name == binding.KeyName))
             .Select(binding => binding.KeyName == "DistinctSorterHashes" && binding.ValueType == parameterValueType.Boolean
                 ? ParameterBinding.fromText(binding.KeyName, parameterValueType.DistinctSorterHashes,
                     bool.Parse(binding.FormattedValue) ? "Global" : "None") : binding).ToList();
+        // Branching from a single-measure run starts both sides at its original setting.
+        if (definition.RequiredParameters.Any(key => key.Name == ParamKeys.sorterEvalLKey.Name) &&
+            invocation.Parameters.TryFind(ParamKeys.sorterEvalMeasureKey) is { } original)
+        {
+            parameters.Add(ParameterBinding.create(ParamKeys.sorterEvalLKey, original.Value));
+            parameters.Add(ParameterBinding.create(ParamKeys.sorterEvalRKey, original.Value));
+        }
         // A branch from an original MSUF_K snapshot starts with its shared mix at both levels.
         if (definition.RequiredParameters.Any(key => key.Name == "SeedOrthoRate")
             && parameters.All(binding => binding.KeyName != "SeedOrthoRate"))

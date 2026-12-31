@@ -21,6 +21,7 @@ using Sortopia.Sorting.Catalog;
 using Sortopia.Sorting.Networks;
 using Sortopia.WPF.ViewModels.Pages.FileInspector;
 using Sortopia.WPF.Views.Pages.FileInspector;
+using Sortopia.WPF.Views.Shared.Controls;
 using Xunit;
 
 namespace Sortopia.WPF.Tests;
@@ -70,7 +71,7 @@ public sealed partial class ToroidalLatticeTests
         const int count = 35;
         var measure = SorterEvalMeasure.stageBiased_UnsortedCount;
         var score = SorterEvalFunctions.getFunctionForMeasure(measure);
-        var children = new List<(int Hash, int Parent, bool Sorted, bool ParentSorted, bool Improved)>();
+        var children = new List<(int Hash, int Parent, bool Sorted, bool ParentSorted, bool Improved, Point Bin)>();
         var options = new ParallelOptions { MaxDegreeOfParallelism = 1, CancellationToken = Token };
         foreach (var pool in pools.Take(2))
         foreach (var parent in pool.Members)
@@ -89,7 +90,7 @@ public sealed partial class ToroidalLatticeTests
             parentResults.Add((parentHash, parentSorted, parentScore, best));
             foreach (var evaluation in evaluations.Skip(1))
                 children.Add((SorterEval.getSequenceHash(evaluation), parentHash, SorterEval.getIsSorted(evaluation), parentSorted,
-                    score.Invoke(evaluation) < parentScore));
+                    score.Invoke(evaluation) < parentScore, new Point(SorterEval.getStageLength(evaluation), SorterEval.getCeLength(evaluation))));
         }
         options.MaxDegreeOfParallelism = 3;
         var results = PoolMutationAnalysis.evaluateProfilesWithMeasure(options, tests, mutator, parents, length,
@@ -142,6 +143,10 @@ public sealed partial class ToroidalLatticeTests
                 Assert.Equal(new[] { index / 4, 0 }, row.Origin.Position.Value.Coords);
                 var metrics = onlySuccessful ? row.SuccessfulOnly : row.All;
                 var siblings = children.Skip(index * count).Take(count).Where(c => !onlySuccessful || c.Sorted).ToArray();
+                var bins = new ParentMutationRow(row, onlySuccessful).MutantDistribution().Counts;
+                var expectedBins = siblings.GroupBy(child => child.Bin).ToDictionary(group => group.Key, group => group.LongCount());
+                Assert.Equal(expectedBins.Count, bins.Count);
+                foreach (var (position, frequency) in expectedBins) Assert.Equal(frequency, bins[position]);
                 var distinct = siblings.Select(c => c.Hash).Distinct().ToArray();
                 Assert.Equal(siblings.Length, metrics.Mutants);
                 Assert.Equal(distinct.Length, metrics.DistinctHashes);
@@ -160,6 +165,28 @@ public sealed partial class ToroidalLatticeTests
         Assert.Throws<ArgumentException>(() => PoolMutationAnalysis.evaluate(options, tests, mutator, parents,
             mutationEvaluationLength.NewCustomCeLimit(0), count, new Progress<long>()));
         Assert.Throws<InvalidOperationException>(() => PoolMutationAnalysis.merge(snapshot, new HashSet<Guid> { PoolId(3) }, Token));
+    }
+
+    [Fact]
+    public void Regional_mutation_scores_children_and_parents_on_their_original_grid_side()
+    {
+        var fixture = NetworkFixture();
+        var source = fixture.Population;
+        var tests = FileInspection.loadPoolTests(fixture.Snapshots[0], source, Token);
+        var mutator = SgdFunctions.snapshotMutator(AnalysisSettings(), source);
+        var parents = PoolMutationAnalysis.merge(source, new HashSet<Guid> { PoolId(0), PoolId(1) }, Token);
+        var measures = new poolSelectionMeasures(sorterEvalMeasure.NewCeLength(ceLengthMeasure.create(true, false)),
+            sorterEvalMeasure.NewStageLength(stageLengthMeasure.create(true, false)));
+        var rows = PoolMutationAnalysis.evaluateProfilesWithMeasures(new ParallelOptions { CancellationToken = Token },
+            tests, mutator, parents, mutationEvaluationLength.FullLength, FSharpOption<poolSelectionMeasures>.Some(measures),
+            260, new Progress<long>()).ByParent;
+        // The same second parent occurs once on each side. Its best child only improves CE length.
+        Assert.Equal(6.0, rows[1].ParentScore.Value);
+        Assert.Equal(5.0, rows[1].BestSuccessfulScore.Value);
+        Assert.Equal(1, rows[1].ImprovedSuccessful.Value);
+        Assert.Equal(3.0, rows[5].ParentScore.Value);
+        Assert.Equal(3.0, rows[5].BestSuccessfulScore.Value);
+        Assert.Equal(0, rows[5].ImprovedSuccessful.Value);
     }
 
     [Fact]
@@ -332,7 +359,7 @@ public sealed partial class ToroidalLatticeTests
             return new ParentMutationRow(new parentMutationProfile(origin, true,
                 index == 0 ? null : FSharpOption<double>.Some(1234.567890123),
                 index == 0 ? null : FSharpOption<double>.Some(1230.456789012), null, counts, counts,
-                FSharpOption<int>.Some(1000)), false);
+                FSharpOption<int>.Some(1000), []), false);
         }).ToArray();
         table.ItemsSource = rows;
         Assert.Null(table.ItemContainerGenerator.ContainerFromIndex(rows.Length - 1));
@@ -530,7 +557,18 @@ public sealed partial class ToroidalLatticeTests
             Assert.Contains(rows, row => row.BestMutant?.Contains(Environment.NewLine) == true);
             Assert.All(rows, row => Assert.Equal(row.BestMutant?.ReplaceLineEndings(" "), row.BestMutantPreview));
             Assert.Contains(rows, row => row.BestSuccessfulScore < row.ParentScore);
-            Assert.Equal(page.Profile.Duplicates, Assert.Single(page.MutantStats, row => row.Label == "Duplicate mutants").Count);
+            Assert.DoesNotContain(Descendants(view).OfType<TextBlock>(), text =>
+                text.Text is "Within the mutant pool" or "Compared with the parent pool" or "Mutants by parent");
+            var plot = (EvolutionPlot)view.FindName("MutantHistogram");
+            var legend = (GradientLegend)view.FindName("MutantLegend");
+            Assert.True(plot.ActualWidth > 200 && plot.ActualHeight > 100);
+            Assert.True(byParent.TranslatePoint(new Point(byParent.ActualWidth, 0), view).X < plot.TranslatePoint(new Point(), view).X);
+            Assert.Same(rows[0], byParent.SelectedItem);
+            Assert.Equal(attempts, plot.Visits.Counts.Values.Sum());
+            Assert.Equal("Stage count", plot.XAxisTitle);
+            Assert.Equal("CE count", plot.YAxisTitle);
+            Assert.Equal(plot.Visits.Minimum.ToString("N0"), legend.MinimumLabel);
+            Assert.Equal(plot.Visits.Maximum.ToString("N0"), legend.MaximumLabel);
             Assert.All(rows, row => Assert.InRange(row.ImprovedSuccessful ?? -1, 0, row.NewSuccessful));
             Assert.Contains(rows, row => row.ImprovedSuccessful == 1);
             Assert.Contains(rows, row => row.NewSuccessful > 0 && row.ImprovedSuccessful == 0);
@@ -552,6 +590,13 @@ public sealed partial class ToroidalLatticeTests
             CheckParentClipboard(view, byParent);
             CheckBestMutantClick(view, byParent);
             byParent.Items.SortDescriptions.Clear();
+            var selected = rows.Last(row => row.Successful == 0);
+            Assert.NotSame(rows[0], selected);
+            byParent.SelectedItem = selected;
+            window.UpdateLayout();
+            Assert.Same(selected, page.SelectedParent);
+            Assert.Equal(selected.MutantDistribution().Counts, plot.Visits.Counts);
+            Assert.Equal(attempts, plot.Visits.Counts.Values.Sum());
             var original = page.Profile;
             var completed = page.Pending;
             filter.IsChecked = true;
@@ -561,11 +606,17 @@ public sealed partial class ToroidalLatticeTests
             Assert.Equal(original.Successful, page.Profile!.Mutants);
             Assert.InRange(page.Profile.Mutants, 1, original.Mutants - 1);
             Assert.Contains($"{original.SuccessfulParents} of 8 parents successful", page.ParentSummary);
-            Assert.All(page.ParentStats, row => Assert.Equal(original.Successful, row.Total));
-            Assert.Equal(page.Profile.NovelMutants, Assert.Single(page.ParentStats, row => row.Label == "Novel mutants").Count);
-            Assert.Equal(original.Successful, page.MutantStats[0].Total);
-            Assert.Equal(original.Mutants, page.MutantStats[2].Total);
+            var selectedFiltered = Assert.IsType<ParentMutationRow>(byParent.SelectedItem);
+            Assert.Equal(selected.MemberId, selectedFiltered.MemberId);
+            Assert.Equal(selected.PoolIndex, selectedFiltered.PoolIndex);
+            Assert.Equal(selected.Successful, plot.Visits.Counts.Values.Sum());
+            Assert.Equal(selectedFiltered.MutantDistribution().Counts, plot.Visits.Counts);
             var filtered = byParent.Items.Cast<ParentMutationRow>().ToArray();
+            byParent.SelectedItem = filtered[0];
+            window.UpdateLayout();
+            Assert.Equal(filtered[0].Successful, plot.Visits.Counts.Values.Sum());
+            Assert.NotEmpty(plot.Visits.Counts);
+            Assert.Equal(Visibility.Visible, legend.Visibility);
             Assert.Equal(rows.Select(r => r.BestMutant), filtered.Select(r => r.BestMutant));
             Assert.Equal(rows.Select(r => r.MemberId), filtered.Select(r => r.MemberId));
             Assert.Equal(rows.Select(r => r.DistinctSuccessful), filtered.Select(r => r.Included.DistinctHashes));
@@ -601,6 +652,8 @@ public sealed partial class ToroidalLatticeTests
             fields[0].Text = "0";
             Assert.False(page.HasProfile);
             Assert.Empty(page.ParentRows);
+            Assert.Null(page.SelectedParent);
+            Assert.Empty(page.MutantBins.Counts);
             run.Command.Execute(null);
             await page.Pending;
             Assert.Equal(total, page.Profile!.OwnParentMatches);
@@ -632,8 +685,10 @@ public sealed partial class ToroidalLatticeTests
             Assert.All(page.ParentRows, row => Assert.Null(row.BestMutant));
             Assert.All(page.ParentRows, row => Assert.Equal(0, row.ImprovedSuccessful));
             Assert.Contains("No mutants passed", page.DuplicateScope);
-            Assert.All(page.ParentStats, row => { Assert.Equal(0, row.Fraction); Assert.Equal("—", row.Value); });
-            Assert.Equal(0, page.MutantStats[2].Fraction);
+            window.UpdateLayout();
+            Assert.Empty(plot.Visits.Counts);
+            Assert.Equal("No successful mutants.", plot.EmptyMessage);
+            Assert.Equal(Visibility.Hidden, legend.Visibility);
             lengths.SelectedItem = "Full length";
             Assert.False(page.HasProfile);
             Assert.Equal(Visibility.Collapsed, custom.Visibility);

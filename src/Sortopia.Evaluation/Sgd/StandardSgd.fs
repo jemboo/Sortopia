@@ -165,7 +165,7 @@ module StandardSgd =
 
     /// Extend the local oldest-representative rule across the surviving population.
     /// Pool IDs break ties between copies of the same member.
-    let private globalHashFilter (token: System.Threading.CancellationToken) (capacity: int) settings (reserves: sorterPoolMember array array) =
+    let private globalHashFilter (token: System.Threading.CancellationToken) (capacity: int) settingsFor (reserves: sorterPoolMember array array) =
         // A run owns this scratch dictionary; parallel pool workers never use it.
         // Reuse its storage, but clear member references before returning a snapshot.
         let winners = Dictionary<int<sequenceHash>, struct (int * sorterPoolMember)>(capacity)
@@ -184,7 +184,7 @@ module StandardSgd =
                     // The winners keep their ranks. Reuse local selection so
                     // recovery applies if the last successful candidate lost.
                     let members = Array.append kept available
-                    let retry = prunePool true members.Length settings { pool with Members = members }
+                    let retry = prunePool true members.Length (settingsFor poolIndex) { pool with Members = members }
                     Array.truncate pool.Members.Length retry.Members
         let rec resolve (pools: sorterPool array) =
             winners.Clear()
@@ -226,7 +226,7 @@ module StandardSgd =
     let private distinctSeeds token settings pools =
         match settings.DistinctSorterHashes with
         | distinctSorterHashes.None -> pools
-        | distinctSorterHashes.Global -> globalHashFilter token (pools |> Array.sumBy (fun pool -> pool.Members.Length)) settings [||] pools
+        | distinctSorterHashes.Global -> globalHashFilter token (pools |> Array.sumBy (fun pool -> pool.Members.Length)) (fun _ -> settings) [||] pools
         // Preserve the legacy per-pool policy: initial selection owns the seeds;
         // Local hash filtering begins with the first survivor selection.
         | distinctSorterHashes.Local -> pools
@@ -378,7 +378,7 @@ module StandardSgd =
         { Configuration = initialConfiguration settings; SourceId = models.Id; TestsId = SortableTests.getId tests
           RawCeLength = rawCeLength; Seeds = seeds }
 
-    let private evolve mode (snapshotGenerations: Set<int<generation>>) (observe: sorterPoolSet -> unit) (options: ParallelOptions) settings mutator (snapshot: sorterPoolSet) tests =
+    let private evolveWithMeasures measures mode (snapshotGenerations: Set<int<generation>>) (observe: sorterPoolSet -> unit) (options: ParallelOptions) settings mutator (snapshot: sorterPoolSet) tests =
         validatePopulationSettings true settings
         let migration = match mode with Migrating value -> Some value | _ -> None
         let scan = match mode with Scanning value -> Some value | _ -> None
@@ -420,6 +420,7 @@ module StandardSgd =
             | _ -> ()
         let testsId = snapshot.TestsId
         let lattice = snapshot.Lattice
+        let settingsFor = PoolSelectionMeasures.byPool measures (fun measure -> { settings with SelectionMeasure = measure }) snapshot
         // Workers write only their own destination's reserve. The global pass
         // consumes and clears it before migration or the next generation.
         let reserves =
@@ -428,7 +429,7 @@ module StandardSgd =
         let populationCutoff = cutoffHistogram options.CancellationToken settings.SortedFractionForSizeCutoff
         let distinct =
             if settings.DistinctSorterHashes = distinctSorterHashes.Global then
-                globalHashFilter options.CancellationToken (snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length)) settings reserves
+                globalHashFilter options.CancellationToken (snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length)) settingsFor reserves
             else id
         let mapPools transform (source: sorterPool array) =
             let maximum = if options.MaxDegreeOfParallelism > 0 then options.MaxDegreeOfParallelism else Environment.ProcessorCount
@@ -499,6 +500,7 @@ module StandardSgd =
             let previousPools = pools
             let evolvePool (options: ParallelOptions) destination (pool: sorterPool) =
                 options.CancellationToken.ThrowIfCancellationRequested()
+                let settings = settingsFor destination
                 let rawCeLength = ValueOption.defaultValue pool.RawCeLength cutoff
                 let breedingPool = if neighborBreeding then previousPools[incomingIndices[destination]] else pool
                 let parents = Array.copy breedingPool.Members
@@ -584,8 +586,8 @@ module StandardSgd =
                      && (generation + 1<generation>) % migration.Interval = 0<generation> ->
                 // All exports come from the same completed local generation. No
                 // migrant can travel more than one edge during this exchange.
-                let exports = pools |> Array.map (fun pool ->
-                    pool.Members |> bestMembers (int migration.Count) settings id)
+                let exports = pools |> Array.mapi (fun source pool ->
+                    pool.Members |> bestMembers (int migration.Count) (settingsFor source) id)
                 pools <- pools |> mapPools (fun poolOptions destination pool ->
                     poolOptions.CancellationToken.ThrowIfCancellationRequested()
                     if neighbors[destination].Length = 0 then pool else
@@ -596,12 +598,15 @@ module StandardSgd =
                     let evaluated = reevaluateRetained poolOptions evaluationTests pool.RawCeLength pool.Members.Length candidates
                     // Residents precede incoming copies and have already advanced this turn.
                     if reserves.Length > 0 then reserves[destination] <- Array.take pool.Members.Length evaluated
-                    prunePool true pool.Members.Length settings { pool with Members = evaluated }) |> distinct
+                    prunePool true pool.Members.Length (settingsFor destination) { pool with Members = evaluated }) |> distinct
             | _ -> ()
             report (generation + 1<generation>)
         options.CancellationToken.ThrowIfCancellationRequested()
         if populationGenealogy then ToroidalMigration.validateCopies reported.Pools
         SorterPoolSet.validate reported
+
+    let private evolve mode generations observe options settings mutator snapshot tests =
+        evolveWithMeasures (PoolSelectionMeasures.uniform settings.SelectionMeasure) mode generations observe options settings mutator snapshot tests
 
     /// Continue from a complete population checkpoint without selecting or evaluating new seeds.
     let resumeObserved observe options settings mutator snapshot tests =
@@ -673,7 +678,7 @@ module StandardSgd =
 
     /// Fork selected whole pools into this run's generation zero. Source identities
     /// are retained as provenance; ancestry and birthdays belong to the new run.
-    let private runPools mode snapshotGenerations observe (options: ParallelOptions) settings mutator (source: sorterPoolSet) tests =
+    let private runPoolsWithMeasures measures mode snapshotGenerations observe (options: ParallelOptions) settings mutator (source: sorterPoolSet) tests =
         SorterPoolSet.validate source |> ignore
         options.CancellationToken.ThrowIfCancellationRequested()
         if source.TestsId <> SortableTests.getId tests then invalidArg "tests" "Pool-seeded evolution requires the source snapshot's exact SortableTests."
@@ -694,7 +699,20 @@ module StandardSgd =
             if not settings.TrackGenealogy then initial
             elif mode <> Independent then initial |> SorterPoolGenealogy.startPopulation mutator settings.MutationMod
             else { initial with Pools = pools |> Array.map (SorterPoolGenealogy.start 0<generation> source.TestsId mutator settings.MutationMod) }
-        evolve mode snapshotGenerations observe options settings mutator initial tests
+        evolveWithMeasures measures mode snapshotGenerations observe options settings mutator initial tests
+
+    let private runPools mode generations observe options settings mutator source tests =
+        runPoolsWithMeasures (PoolSelectionMeasures.uniform settings.SelectionMeasure) mode generations observe options settings mutator source tests
+
+    /// Uniform runs and split grids share the same seed, selection and checkpoint paths.
+    let runToroidalWithSnapshots measures mode rngType resume generations observe options settings mutator source tests =
+        let evolution =
+            match mode with
+            | toroidalMode.Standard migration -> Migrating migration
+            | toroidalMode.Scan scan -> Scanning scan
+            | toroidalMode.Diffuse seed -> Diffusing { RngType = rngType; GridDiffusionSeed = seed }
+        let run = if resume then evolveWithMeasures else runPoolsWithMeasures
+        run measures evolution generations observe options settings mutator source tests
 
     let runObservedPoolsWithSnapshots snapshotGenerations observe options settings mutator source tests =
         runPools Independent snapshotGenerations observe options settings mutator source tests

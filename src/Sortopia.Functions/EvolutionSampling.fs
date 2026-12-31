@@ -14,6 +14,12 @@ type evolutionSamplingPlan = {
 
 /// Sampling policy and output descriptions, independent of any storage backend.
 module EvolutionSampling =
+    let measures (parameters: parameterSet) =
+        let read key = FunctionParameters.required key parameters |> SorterEvalFunctions.fromCompactString
+        if parameters.TryFind(ParamKeys.sorterEvalLKey).IsSome || parameters.TryFind(ParamKeys.sorterEvalRKey).IsSome then
+            { Left = read ParamKeys.sorterEvalLKey; Right = read ParamKeys.sorterEvalRKey }
+        else PoolSelectionMeasures.uniform (read ParamKeys.sorterEvalMeasureKey)
+
     let requireControls sgd =
         sgd |> Option.defaultWith (fun () -> invalidArg "sgd" "Set SnapshotInterval and SnapshotCount on the SGD run.")
         |> SgdRun.validate
@@ -79,7 +85,8 @@ module EvolutionSampling =
 /// Observes evolution and builds scheduled payloads; all persistence goes through the database.
 type EvolutionSampler(parameters: parameterSet, plan: evolutionSamplingPlan, database: IRunDatabase, token: CancellationToken, ?resumeGeneration: int<generation>, ?tempSnapshotInterval: int<generation>) =
     let final = plan.Snapshots |> Array.map fst |> Array.max
-    let measure = FunctionParameters.required ParamKeys.sorterEvalMeasureKey parameters |> SorterEvalFunctions.fromCompactString
+    let measures = EvolutionSampling.measures parameters
+    let mutable scoreByPool = None
     let snapshots = plan.Snapshots |> Map.ofArray
     let summarySet = plan.Summaries |> Array.collect fst |> Set.ofArray
     let batches = plan.Summaries |> Array.map (fun (generations, output) -> Array.last generations, (generations, output)) |> Map.ofArray
@@ -94,12 +101,22 @@ type EvolutionSampler(parameters: parameterSet, plan: evolutionSamplingPlan, dat
             for generation, output in plan.Snapshots do if generation <= start then reuse output
             for generations, output in plan.Summaries do if Array.last generations <= start then reuse output
 
+    member _.Measures = measures
+
     member _.Observe(snapshot: sorterPoolSet) =
         token.ThrowIfCancellationRequested()
         if snapshot.Generation <> lastGeneration + 1<generation> || snapshot.Generation > final then invalidOp "Evolution observations must arrive in generation order."
         lastGeneration <- snapshot.Generation
         if snapshot.Generation > start then
-            if summarySet.Contains snapshot.Generation then pending.AddRange(EvolutionReports.summarize measure snapshot)
+            if summarySet.Contains snapshot.Generation then
+                let scoreFor =
+                    match scoreByPool with
+                    | Some lookup -> lookup
+                    | None ->
+                        let lookup = PoolSelectionMeasures.byPool measures SorterEvalFunctions.getFunctionForMeasure snapshot
+                        scoreByPool <- Some lookup
+                        lookup
+                pending.AddRange(EvolutionReports.summarizeByPool scoreFor snapshot)
             // Publish statistics before the checkpoint that makes this interval resumable.
             match batches |> Map.tryFind snapshot.Generation with
             | Some (_, output) ->

@@ -4,14 +4,10 @@ using Sortopia.Functions;
 using Sortopia.Models.Sorting;
 using Sortopia.Runs;
 using Sortopia.WPF.Commands;
+using Sortopia.WPF.Models;
+using Sortopia.WPF.ViewModels.Shared.Controls;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
-
-public sealed record MutationStatistic(string Label, long Count, long Total, string Description)
-{
-    public double Fraction => Total == 0 ? 0 : (double)Count / Total;
-    public string Value => Total == 0 ? "—" : $"{Count:N0}   ({Fraction:P1})";
-}
 
 public sealed class PoolAnalysisPageViewModel : ViewModelBase, IDisposable
 {
@@ -19,6 +15,7 @@ public sealed class PoolAnalysisPageViewModel : ViewModelBase, IDisposable
     private CancellationTokenSource? active;
     private RegionMutationSource? source;
     private mutationProfiles? profiles;
+    private ParentMutationRow? selectedParent;
     private bool successfulOnly;
     private string childCount = "", error = "", status = "";
     private string evaluationLength = SgdCutoff, customCeLimit = "";
@@ -42,9 +39,6 @@ public sealed class PoolAnalysisPageViewModel : ViewModelBase, IDisposable
         }
     }
     public string MutationSummary { get; private set; } = "";
-    public string ScoreHint => source?.Measure is null
-        ? "Scores and Beat parent are unavailable because the snapshot has no usable scoring measure."
-        : "Scores use the source run’s measure at the selected evaluation length.";
     public PoolMutationRateGroup[] Rates { get; private set; } = [];
     public IReadOnlyList<string> EvaluationLengths { get; } = [SgdCutoff, FullLength, CustomLimit];
     public string EvaluationLength
@@ -89,15 +83,31 @@ public sealed class PoolAnalysisPageViewModel : ViewModelBase, IDisposable
     public mutationProfile? Profile => SuccessfulOnly ? profiles?.SuccessfulOnly : profiles?.All;
     public string DuplicateScope => Profile switch
     {
-        null => "Applies to duplicate statistics only.",
+        null => "Applies to duplicate statistics and the mutant histogram.",
         { Mutants: 0 } => "No mutants passed at this evaluation length.",
         { SuccessfulParents: 0 } when SuccessfulOnly => "No parents passed. All successful mutant hashes are new.",
-        var result => $"Included in duplicate statistics  ·  Parents {(SuccessfulOnly ? result.SuccessfulParents : source?.Parents.Pool.Members.Length):N0}  ·  Mutants {result.Mutants:N0}"
+        var result => $"Included  ·  Parents {(SuccessfulOnly ? result.SuccessfulParents : source?.Parents.Pool.Members.Length):N0}  ·  Mutants {result.Mutants:N0}"
     };
     public bool HasProfile => Profile is not null;
-    public MutationStatistic[] MutantStats { get; private set; } = [];
-    public MutationStatistic[] ParentStats { get; private set; } = [];
     public ParentMutationRow[] ParentRows { get; private set; } = [];
+    public ParentMutationRow? SelectedParent
+    {
+        get => selectedParent;
+        set
+        {
+            if (!SetProperty(ref selectedParent, value)) return;
+            MutantBins = value?.MutantDistribution() ?? EvolutionVisits.Empty;
+            LegendScale.SetRange(MutantBins.Minimum, MutantBins.Maximum, integers: true, log: true);
+            OnPropertyChanged(nameof(MutantBins));
+            OnPropertyChanged(nameof(HistogramSummary));
+            OnPropertyChanged(nameof(HistogramEmptyMessage));
+        }
+    }
+    public EvolutionVisits MutantBins { get; private set; } = EvolutionVisits.Empty;
+    public LegendColorScale LegendScale { get; } = new(true);
+    public string HistogramSummary => SelectedParent is { } row
+        ? $"{row.ShortId}  ·  {row.Included.Mutants:N0} {(SuccessfulOnly ? "successful mutants" : "mutants")}" : "";
+    public string HistogramEmptyMessage => SelectedParent is null ? "Select a parent." : "No successful mutants.";
     public RelayCommand RunCommand { get; }
     public RelayCommand CancelCommand { get; }
     public RelayCommand RestoreCommand { get; }
@@ -148,7 +158,7 @@ public sealed class PoolAnalysisPageViewModel : ViewModelBase, IDisposable
             source = loaded;
             CustomCeLimit = Math.Max(1, parents.MaxSgdCeLimit).ToString();
             ChildrenPerParent = (settings.TryFind(ParamKeys.sorterChildCountKey)?.Value ?? 1).ToString();
-            foreach (var property in new[] { nameof(HasSource), nameof(Rates), nameof(ParentSummary), nameof(MutationSummary), nameof(ScoreHint) })
+            foreach (var property in new[] { nameof(HasSource), nameof(Rates), nameof(ParentSummary), nameof(MutationSummary) })
                 OnPropertyChanged(property);
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { Status = "Loading cancelled. Return to the grid to try again."; }
@@ -213,8 +223,8 @@ public sealed class PoolAnalysisPageViewModel : ViewModelBase, IDisposable
             });
             var result = await Task.Run(() =>
             {
-                var analysis = PoolMutationAnalysis.evaluateProfilesWithMeasure(options, input.Tests, mutator, input.Parents,
-                    length, input.Measure, count, report);
+                var analysis = PoolMutationAnalysis.evaluateProfilesWithMeasures(options, input.Tests, mutator, input.Parents,
+                    length, input.Measures, count, report);
                 request.Token.ThrowIfCancellationRequested();
                 Array.Sort(analysis.ByParent, ParentMutationRow.Compare);
                 return analysis;
@@ -239,22 +249,14 @@ public sealed class PoolAnalysisPageViewModel : ViewModelBase, IDisposable
 
     private void RefreshStatistics()
     {
-        var result = Profile;
+        // The filter changes counts but keeps the same parent order, even if the table is sorted.
+        var selectedIndex = SelectedParent is null ? 0 : Array.IndexOf(ParentRows, SelectedParent);
         ParentRows = profiles is null ? [] : Array.ConvertAll(profiles.ByParent, parent => new ParentMutationRow(parent, SuccessfulOnly));
-        MutantStats = result is null ? [] : [
-            new("Distinct hashes", result.DistinctHashes, result.Mutants, "One representative per mutant sequence hash."),
-            new("Duplicate mutants", result.Duplicates, result.Mutants, "All occurrences after the first of each hash across the included mutants."),
-            new("Overall success", result.Successful, profiles!.All.Mutants, "Mutants that passed all tests, as a percentage of all attempts.")];
-        ParentStats = result is null ? [] : [
-            new("Match own parent", result.OwnParentMatches, result.Mutants, "Includes hashes also found in other parents."),
-            new("Other parent only", result.OtherParentMatches, result.Mutants, "Matches a different parent. Matches to the mutant’s own parent are counted above."),
-            new("Novel mutants", result.NovelMutants, result.Mutants, "No included parent has the mutant's hash.")];
         OnPropertyChanged(nameof(Profile));
         OnPropertyChanged(nameof(DuplicateScope));
         OnPropertyChanged(nameof(ParentSummary));
-        OnPropertyChanged(nameof(MutantStats));
-        OnPropertyChanged(nameof(ParentStats));
         OnPropertyChanged(nameof(ParentRows));
+        SelectedParent = ParentRows.ElementAtOrDefault(Math.Max(0, selectedIndex));
     }
 
     private void NotifyCommands()

@@ -127,7 +127,7 @@ module FileResultsHost =
 
     let planForRun projectId (config: resultsConfig) parameters inputs reporting sgd =
         let ordinary = plan projectId config parameters inputs
-        if not (ResultsFunctionCatalog.require config.FunctionName).SupportsEvolutionReporting then
+        if not (ResultsFunctionCatalog.requireVersion config.FunctionName config.FunctionVersion).SupportsEvolutionReporting then
             if Option.isSome reporting || Option.isSome sgd then
                 invalidArg "reporting" "The selected results function does not support evolution reporting."
             ordinary
@@ -173,7 +173,7 @@ module FileResultsHost =
     let internal createWithValidation evaluationParallelism folder projectId (config: resultsConfig) parameters (outputs: storedOutput list)
                                       (prepared: Map<storedDataReference, sortopiaStorageData>) reporting sgd (validation: OutputValidationCache) (token: CancellationToken) =
         if evaluationParallelism < 1 then invalidArg "evaluationParallelism" "Evaluation parallelism must be positive."
-        let definition = ResultsFunctionCatalog.require config.FunctionName
+        let definition = ResultsFunctionCatalog.requireVersion config.FunctionName config.FunctionVersion
         // Setup can produce more types than results consumes; freeze only those needed.
         let inputs = outputs |> List.map _.Reference |> List.filter (fun reference -> List.contains reference.DataType definition.SourceDataTypes)
         let plan = planForRun projectId config parameters inputs reporting sgd
@@ -210,7 +210,9 @@ module FileResultsHost =
         let indexSummary =
             if not ((string config.FunctionName).StartsWith("sorter-sgd.toroidal", StringComparison.Ordinal)) then None
             else
-                let measure = FunctionParameters.required ParamKeys.sorterEvalMeasureKey parameters
+                // A single measure is used only to recover missing scores from legacy summaries.
+                // Split runs persist each pool's actual scores, just as the viewer expects.
+                let measure = parameters.TryFind ParamKeys.sorterEvalMeasureKey |> Option.toObj
                 let index = GridHistoryIndex(GridHistoryIndex.DefaultFolder, measure,
                                              Func<_,_,_>(GridHistoryStorage.summaryChecksum))
                 Some (fun (reference, summary) -> index.IndexPublished(fileStore.GetPath reference, summary, token))

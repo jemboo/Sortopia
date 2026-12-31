@@ -214,6 +214,19 @@ source encoding, activation, channel count and pool count. Empty pools are
 allowed. The population must contain at least one member and all members
 must agree on encoding, activation and channel count.
 
+Set `SorterEval_L` and `SorterEval_R` independently for the two halves of
+the grid. Columns with zero-based X below `floor(width / 2)` use the left
+measure. The other columns use the right measure, including the center
+column on odd-width grids. Both default to the same stage-biased measure
+that filters unsorted candidates.
+
+Each pool uses its own measure to rank parents and survivors and to report
+scores. Standard migration selects exports using the sending pool's measure.
+Migrants and incoming Scan or Diffuse children compete using the receiving
+pool's measure. The CE cutoff and global hash checks still span the entire
+lattice. Regional mutation analysis uses the original parent's side for
+both the parent and its mutants.
+
 Each of the six encodings works with all four activation policies and both
 index and [ranked ordering](models.md#ranked-ordering). Ranked sources add
 `RankerMutationRate` to the evolution defaults and available sweep keys.
@@ -321,7 +334,7 @@ the migration count defaults to 1 member per occupied neighboring pool.
 Setting either value to zero disables migration while local evolution continues.
 When both are positive, migration follows local evolution at each multiple of
 the interval. Each pool exports up to `migrationCount` of its best members,
-ranked by `SorterEvalMeasure` with member ID breaking ties.
+ranked by the sending pool's measure with member ID breaking ties.
 Neighbors are one step along a single axis with wraparound.
 Empty sites, diagonals, self-neighbors, and duplicate directions are excluded.
 This works for any supported lattice dimension, including unequal axis lengths.
@@ -368,7 +381,12 @@ Their saved per-pool statistics drive the **Pool lattice heat map** in the
 summary viewer: minimum or average CE length, stage length, or score. Related
 summary batches are combined by exact query and input identities, apart from
 sampled-generation keys. Select a saved generation or use previous/next,
-play/pause, and speed controls to traverse the saved sequence. **Color mapping**
+play/pause, and speed controls to traverse the saved sequence. The Grid viewer
+sets the heat-map colors from the latest saved generation with values for
+the chosen statistic. The histogram uses all pools in the first and last
+saved snapshots for its axes and colors. Both scales stay fixed during playback.
+
+In general file inspection, **Color mapping**
 defaults to **12-step cycle**, a spectral palette from red through violet, with
 magenta closing the cycle back to red. Whole-number statistics repeat every twelve units
 (for example, 42 and 54 share a color), including negative scores. The integer

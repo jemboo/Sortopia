@@ -366,6 +366,7 @@ public sealed partial class ToroidalLatticeTests
                 Assert.True(clear.IsEnabled);
                 Assert.Equal("Selected region", movie.SelectedPool.Label);
                 Assert.Equal(8 * 10 * 4, movie.Visits.Counts.Values.Sum());
+                Assert.Equal(("8", "12"), (histogramLegend.MinimumLabel, histogramLegend.MaximumLabel));
                 Assert.Equal(new Rect(8, 42, 7, 11), plot.AllBufferBounds);
                 Assert.Same(movie.Visits, plot.Visits);
                 CapturePreview("SORTOPIA_GRID_REGION_SCREENSHOT");
@@ -425,8 +426,9 @@ public sealed partial class ToroidalLatticeTests
                 mapModel.SelectPoolCommand.Execute(mapModel.At(1, 1));
                 Assert.Equal(17, movie.SelectedPool.Index);
                 page.UpdateLayout();
-                Assert.Equal(("4", "4"), (histogramLegend.MinimumLabel, histogramLegend.MaximumLabel));
-                AssertLegendTicks(histogramLegend);
+                Assert.Equal(("8", "12"), (histogramLegend.MinimumLabel, histogramLegend.MaximumLabel));
+                AssertLegendTicks(histogramLegend, ("9", Math.Log(9d / 8) / Math.Log(1.5)),
+                    ("10", Math.Log(10d / 8) / Math.Log(1.5)), ("11", Math.Log(11d / 8) / Math.Log(1.5)));
                 Assert.Equal(new Rect(8, 42, 7, 11), plot.AllBufferBounds);
                 Assert.Equal(new Rect(9, 47, 0, 0), plot.Visits.Bounds);
                 CapturePreview("SORTOPIA_GRID_POOL_SCREENSHOT");
@@ -493,8 +495,8 @@ public sealed partial class ToroidalLatticeTests
                 Assert.DoesNotContain(descendants, item => item is DataGrid or TreeView or Expander);
                 Assert.DoesNotContain(descendants.OfType<TextBlock>(), text => text.Text == "Producing run");
                 Assert.DoesNotContain(descendants.OfType<Button>(), button => button.Command == model.BrowseCommand);
-                Assert.Equal(1, mapModel.LegendScale.MaximumSaturation);
-                Assert.Equal(1, plot.MaximumSaturation);
+                Assert.Equal(.65, mapModel.LegendScale.MaximumSaturation, 6);
+                Assert.Equal(.8, plot.MaximumSaturation, 6);
                 AssertGridResizingAndZoom(page, model);
                 Assert.Empty(errors.Messages);
             }
@@ -913,9 +915,8 @@ public sealed partial class ToroidalLatticeTests
             view.Measure(new Size(600, 400));
             view.Arrange(new Rect(0, 0, 600, 400));
             view.UpdateLayout();
-            var min = generation == 0 ? 10d : 10.25;
-            Assert.Equal((min.ToString("F2"), (min + 1).ToString("F2")), (legend.MinimumLabel, legend.MaximumLabel));
-            AssertDecimalTicks(legend, min, min + 1);
+            Assert.Equal((10.25.ToString("F2"), 11.25.ToString("F2")), (legend.MinimumLabel, legend.MaximumLabel));
+            AssertDecimalTicks(legend, 10.25, 11.25);
             Assert.Contains(VisibleTickLabels(legend), label => !double.IsInteger(double.Parse(label.Text)));
         }
     });
@@ -933,17 +934,17 @@ public sealed partial class ToroidalLatticeTests
         var high = DragLegendThumb(legend, "MaximumSaturationSlider", .75);
         var low = DragMinimumCutoff(legend, .25);
         Assert.Same(original, model.Cells);
-        Assert.Contains("15", Assert.IsType<string>(low.Tag));
-        Assert.Contains("25", Assert.IsType<string>(high.Tag));
+        Assert.Contains("35", Assert.IsType<string>(low.Tag));
+        Assert.Contains("45", Assert.IsType<string>(high.Tag));
         Assert.Equal(Colors.Blue, model.ColorFor(10).Fill.Color);
-        Assert.Equal(Colors.Blue, model.ColorFor(15).Fill.Color);
-        Assert.NotEqual(Colors.Blue, model.ColorFor(15.001).Fill.Color);
-        Assert.Equal(Colors.Cyan, model.ColorFor(17.5).Fill.Color);
-        Assert.Equal(Colors.Lime, model.ColorFor(20).Fill.Color);
-        Assert.Equal(Colors.Yellow, model.ColorFor(22.5).Fill.Color);
-        Assert.NotEqual(Colors.Red, model.ColorFor(24.999).Fill.Color);
-        Assert.Equal(Colors.Red, model.ColorFor(25).Fill.Color);
-        Assert.Equal(Colors.Red, model.ColorFor(30).Fill.Color);
+        Assert.Equal(Colors.Blue, model.ColorFor(35).Fill.Color);
+        Assert.NotEqual(Colors.Blue, model.ColorFor(35.001).Fill.Color);
+        Assert.Equal(Colors.Cyan, model.ColorFor(37.5).Fill.Color);
+        Assert.Equal(Colors.Lime, model.ColorFor(40).Fill.Color);
+        Assert.Equal(Colors.Yellow, model.ColorFor(42.5).Fill.Color);
+        Assert.NotEqual(Colors.Red, model.ColorFor(44.999).Fill.Color);
+        Assert.Equal(Colors.Red, model.ColorFor(45).Fill.Color);
+        Assert.Equal(Colors.Red, model.ColorFor(50).Fill.Color);
         var stops = model.LegendScale.Gradient.GradientStops;
         Assert.Equal((0d, Colors.Blue), (stops[0].Offset, stops[0].Color));
         Assert.Equal((.25, Colors.Blue), (stops[1].Offset, stops[1].Color));
@@ -956,7 +957,7 @@ public sealed partial class ToroidalLatticeTests
         Assert.Equal(1, high.Value);
         model.SelectedGeneration = 20;
         view.UpdateLayout();
-        Assert.Contains("30", Assert.IsType<string>(low.Tag));
+        Assert.Contains("35", Assert.IsType<string>(low.Tag));
         Assert.Contains("50", Assert.IsType<string>(high.Tag));
     });
 
@@ -988,7 +989,7 @@ public sealed partial class ToroidalLatticeTests
     [Fact]
     public void Grid_legend_drag_changes_the_rendered_colors_and_double_click_restores_it() => Sta(() =>
     {
-        using var model = ToroidalLatticeViewModel.FromHistory(PoolSummaryFrames.Create(Summary(0, 20)), gridLegend: new(true));
+        using var model = ToroidalLatticeViewModel.FromHistory(PoolSummaryFrames.Create(Summary(0, 10)), gridLegend: new(true));
         var view = new ToroidalLatticeView { DataContext = model, ShowDetails = false, ShowPlaybackControls = false };
         view.Measure(new Size(600, 400));
         view.Arrange(new Rect(0, 0, 600, 400));
@@ -1002,26 +1003,24 @@ public sealed partial class ToroidalLatticeTests
         Assert.Same(cells, model.Cells);
         Assert.Equal(.25, model.LegendScale.MinimumSaturation, 6);
         Assert.Same(SpectralPalette.Shades[0], model.ColorFor(10).Fill);
-        Assert.Same(SpectralPalette.Shades[85], model.ColorFor(20).Fill);
-        Assert.Same(SpectralPalette.Shades[^1], model.ColorFor(30).Fill);
+        Assert.Same(SpectralPalette.Shades[0], model.ColorFor(20).Fill);
+        Assert.Same(SpectralPalette.Shades[85], model.ColorFor(30).Fill);
         Assert.Contains(HistogramShapes(VisualTreeHelper.GetDrawing(diagram)), shape =>
-            shape.Brush is SolidColorBrush fill && fill.Color == model.ColorFor(20).Fill.Color);
+            shape.Brush is SolidColorBrush fill && fill.Color == model.ColorFor(30).Fill.Color);
         model.AdvanceFrame();
-        Assert.Same(SpectralPalette.Shades[128], model.ColorFor(40).Fill);
-        Assert.Equal(0, slider.Value, 6);
-        DragMinimumCutoff(legend, .25);
-        Assert.Same(SpectralPalette.Shades[85], model.ColorFor(40).Fill);
+        Assert.Equal(.25, slider.Value, 6);
+        Assert.Same(SpectralPalette.Shades[85], model.ColorFor(30).Fill);
         slider.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
             { RoutedEvent = Control.PreviewMouseDoubleClickEvent });
         view.UpdateLayout();
         Assert.Equal(0, slider.Value, 6);
         Assert.Equal(0, model.LegendScale.MinimumSaturation);
         Assert.Same(SpectralPalette.Gradient, model.LegendScale.Gradient);
-        Assert.Same(SpectralPalette.Shades[128], model.ColorFor(40).Fill);
+        Assert.Same(SpectralPalette.Shades[128], model.ColorFor(30).Fill);
     });
 
     [Fact]
-    public void Grid_gradient_tracks_the_displayed_generation_including_constant_and_empty_frames() => Sta(() =>
+    public void Grid_gradient_uses_the_last_populated_frame_including_constant_values() => Sta(() =>
     {
         var summary = Summary(0, 20);
         using var model = ToroidalLatticeViewModel.FromHistory(PoolSummaryFrames.Create(summary), gridLegend: new(true));
@@ -1034,16 +1033,18 @@ public sealed partial class ToroidalLatticeTests
             view.UpdateLayout();
         }
         Layout();
-        Assert.Equal(("10", "30"), (legend.MinimumLabel, legend.MaximumLabel));
-        AssertLegendTicks(legend, Enumerable.Range(1, 9).Select(i => ((10 + 2 * i).ToString(), i / 10d)).ToArray());
-        Assert.Same(SpectralPalette.Shades[^1], model.ColorFor(30).Fill);
+        Assert.Equal(("30", "50"), (legend.MinimumLabel, legend.MaximumLabel));
+        var ticks = VisibleTickLabels(legend).Select(label => (label.Text, (int.Parse(label.Text) - 30) / 20d)).ToArray();
+        Assert.True(ticks.Length > 3);
+        AssertLegendTicks(legend, ticks);
+        Assert.Same(SpectralPalette.Shades[0], model.ColorFor(10).Fill);
+        Assert.Same(SpectralPalette.Shades[128], model.ColorFor(40).Fill);
         model.PlayPauseCommand.Execute(null);
         model.AdvanceFrame();
         Layout();
         Assert.Equal(20, model.SelectedGeneration);
         Assert.Equal(("30", "50"), (legend.MinimumLabel, legend.MaximumLabel));
-        AssertLegendTicks(legend, Enumerable.Range(1, 9).Select(i => ((30 + 2 * i).ToString(), i / 10d)).ToArray());
-        Assert.Same(SpectralPalette.Shades[0], model.ColorFor(30).Fill);
+        AssertLegendTicks(legend, ticks);
         Assert.Same(SpectralPalette.Shades[128], model.ColorFor(40).Fill);
         foreach (var row in summary.Rows.Where(row => row.Generation == 20)) row.MinimumCeLength = 17;
         model.UpdateSummary(summary);
@@ -1054,10 +1055,15 @@ public sealed partial class ToroidalLatticeTests
         foreach (var row in summary.Rows.Where(row => row.Generation == 20)) { row.SuccessfulCount = 0; row.SuccessFraction = 0; }
         model.UpdateSummary(summary);
         Layout();
+        Assert.Equal(Visibility.Visible, legend.Visibility);
+        Assert.Equal(("10", "30"), (legend.MinimumLabel, legend.MaximumLabel));
+        foreach (var row in summary.Rows) { row.SuccessfulCount = 0; row.SuccessFraction = 0; }
+        model.UpdateSummary(summary);
+        Layout();
         Assert.Equal(Visibility.Collapsed, legend.Visibility);
         Assert.Contains(Descendants(view).OfType<TextBlock>(), text =>
             text.Text == "No successful sorter values available" && text.ActualHeight > 0);
-        model.SelectedGeneration = 0;
+        model.UpdateSummary(Summary(0));
         Layout();
         Assert.Equal(Visibility.Visible, legend.Visibility);
         Assert.Equal(("10", "30"), (legend.MinimumLabel, legend.MaximumLabel));

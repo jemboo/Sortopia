@@ -78,9 +78,8 @@ public sealed partial class ToroidalLatticeTests
     });
 
     [Fact]
-    public void Grid_movie_play_captures_each_adjusted_generation_through_the_final_frame() => GridDispatcher(async () =>
+    public void Grid_movie_play_captures_each_generation_with_the_same_color_scale() => GridDispatcher(async () =>
     {
-        // Only the current frame's cutoffs place the middle group at green.
         var summary = MovingCutoffSummary();
         using var model = new FileInspectorPageViewModel(() => { }, _ => null);
         await model.OpenFileAsync(temporary.FullName, Save(Store(), summary));
@@ -105,7 +104,7 @@ public sealed partial class ToroidalLatticeTests
             grid.AdvanceFrame();
             await model.PendingGridCapture;
             Assert.Equal(5, grid.SelectedGeneration);
-            Assert.Equal(.225, grid.LegendScale.MaximumSaturation, 6);
+            Assert.Equal(.975, grid.LegendScale.MaximumSaturation, 6);
             grid.AdvanceFrame();
             Assert.False(grid.IsPlaying);
             Assert.Equal(.775, grid.LegendScale.MinimumSaturation, 6);
@@ -114,15 +113,18 @@ public sealed partial class ToroidalLatticeTests
             Assert.Equal(new[] { "000001_grid_g0.png", "000002_grid_g5.png", "000003_grid_g10.png" },
                 files.Select(Path.GetFileName));
             Assert.True(File.Exists(Path.Combine(page.MovieDirectory!, "Grid.mp4")));
-            foreach (var file in files)
+            foreach (var (file, value) in files.Zip(new[] { 30, 15, 45 }))
             {
                 using var input = File.OpenRead(file);
                 var image = BitmapFrame.Create(input, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
                 var pixels = new int[image.PixelWidth * image.PixelHeight];
                 image.CopyPixels(pixels, image.PixelWidth * 4, 0);
-                Assert.True(pixels.Count(pixel => (pixel & 0xFFFFFF) == 0x00FF00) > 500, file);
-                Assert.True(pixels.Count(pixel => (pixel & 0xFFFFFF) == 0x0000FF) > 500, file);
-                Assert.True(pixels.Count(pixel => (pixel & 0xFFFFFF) == 0xFF0000) > 500, file);
+                var color = grid.ColorFor(value).Fill.Color;
+                var rgb = color.R << 16 | color.G << 8 | color.B;
+                Assert.True(pixels.Count(pixel => (pixel & 0xFFFFFF) == rgb) > 500, file);
+                // Earlier values below the last generation's blue cutoff stay saturated.
+                Assert.True(pixels.Count(pixel => (pixel & 0xFFFFFF) == 0x0000FF) > 250, file);
+                Assert.True(pixels.Count(pixel => (pixel & 0xFFFFFF) == 0xFF0000) > 250, file);
             }
         }
         finally { page.DataContext = null; window.Close(); }

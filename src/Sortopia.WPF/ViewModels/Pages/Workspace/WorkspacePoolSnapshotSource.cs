@@ -241,7 +241,7 @@ public sealed partial class WorkspaceConfigurationViewModel
         if (!CanEditDefaults || !ShowPoolSnapshotSource) throw new InvalidOperationException("This project's source settings are locked.");
         // Resolve and validate before changing either inputs or defaults. Keep deliberately configured sweeps.
         var defaults = copyEvolutionParameters
-            ? WorkspaceSnapshotDefaults.FromInvocation(source.Invocation, ResultsFunctionName, source.Model?.Value)
+            ? WorkspaceSnapshotDefaults.FromInvocation(source.Invocation, ResultsFunctionName, source.Model?.Value, ResultsFunctionVersion)
                 .Where(value => !EffectiveOutputKeys.Contains(value.keyName, StringComparer.Ordinal)).ToArray()
             : [];
         Quietly(() =>

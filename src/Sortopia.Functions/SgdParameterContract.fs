@@ -58,6 +58,8 @@ module internal SgdParameterContract =
             ""
         with error -> error.Message
 
+    let private defaultMeasure = SorterEvalMeasure.toCompactString SorterEvalMeasure.stageBiasedFilterUnsorted
+
     let private defaults (context: parameterDefaultContext) =
         let positive (key: paramKey<int>) =
             context.Current |> List.tryPick (fun binding ->
@@ -78,7 +80,8 @@ module internal SgdParameterContract =
             ParameterBinding.create ParamKeys.distinctSorterHashesKey distinctSorterHashes.None
             ParameterBinding.create ParamKeys.trackGenealogyKey true
             ParameterBinding.create ParamKeys.initialSorterSelectionKey InitialSorterSelection.defaultValue
-            ParameterBinding.create ParamKeys.sorterEvalMeasureKey (SorterEvalMeasure.toCompactString SorterEvalMeasure.stageBiasedFilterUnsorted)
+            for key in [ParamKeys.sorterEvalMeasureKey; ParamKeys.sorterEvalLKey; ParamKeys.sorterEvalRKey] do
+                ParameterBinding.create key defaultMeasure
             ParameterBinding.create ParamKeys.mutatorVariantKey "V1"
             ParameterBinding.create ParamKeys.seedModificationRateKey 0.
             ParameterBinding.create ParamKeys.modificationRateKey 0.
@@ -104,7 +107,7 @@ module internal SgdParameterContract =
             "Number of distinct source models selected for generation zero. Must be at least SorterPoolCount and at most SorterPoolCount * SorterCountPerPool. Smaller populations are distributed round-robin across pools."
             (fun value -> value >= 1)
         ParameterRules.create ParamKeys.parentSorterFractionKey []
-            "Fraction of SorterCountPerPool admitted as parent candidates, ranked by SorterEvalMeasure. The count is floor(ParentSorterFraction * SorterCountPerPool), capped by the available parents. Must be finite and between 0 and 1; 0 admits only children and 1 admits all existing parents. Every member produces children; parent candidates are not guaranteed to survive."
+            "Fraction of SorterCountPerPool admitted as parent candidates, ranked by the pool's evaluation measure. The count is floor(ParentSorterFraction * SorterCountPerPool), capped by the available parents. Enter a value from 0 (only children) to 1 (all existing parents). Every member produces children. Parent candidates still compete for survival."
             (fun value -> Double.IsFinite value && value >= 0.0 && value <= 1.0)
         for key in [ParamKeys.seedModificationRateKey; ParamKeys.modificationRateKey] do
             ParameterRules.create key [] "Must be finite and between 0 and 1." (fun n -> Double.IsFinite n && n >= 0. && n <= 1.)
@@ -264,6 +267,22 @@ module internal SgdParameterContract =
         | activationKind.BoundedInteger | activationKind.IndependentBoolean -> encoding @ [activationRate]
         | activationKind.PathThreshold -> encoding @ [minimum]
 
+    // The version 1 contract and the encoding-specific aliases keep SorterEvalMeasure.
+    let sourceParameters split kind =
+        let keys = kind |> Option.map parametersFor |> Option.defaultValue allToroidalParameters
+        if not split then keys else
+        keys |> List.collect (fun key ->
+            if key.Name = ParamKeys.sorterEvalMeasureKey.Name then
+                [ParamKey.describe ParamKeys.sorterEvalLKey; ParamKey.describe ParamKeys.sorterEvalRKey]
+            else [key])
+
+    let private splitSupport (support: functionParameterSupport) =
+        let rules = Map.ofList [
+            for key, side in [ParamKeys.sorterEvalLKey, "left"; ParamKeys.sorterEvalRKey, "right"] do
+                ParameterRules.create key [] $"Score parents, children and migrants in the {side} half of the grid. The right half includes any center column."
+                    (fun value -> SorterEvalFunctions.fromCompactString value |> ignore; true) ]
+        { support with EditorRules = ParameterRules.combine [Map.remove ParamKeys.sorterEvalMeasureKey.Name support.EditorRules; rules] }
+
     let private mutationDefaults _ =
         [ParameterBinding.create ParamKeys.mutationRateKey 1.
          ParameterBinding.create ParamKeys.insertionRateKey 0.
@@ -293,7 +312,7 @@ module internal SgdParameterContract =
             $"Supply a finite positive sum of weights for every combination of {names}."
         else ""
 
-    let sourceSupport (kind: sorterModelKind option) =
+    let sourceSupport split (kind: sorterModelKind option) =
         let encoding = kind |> Option.map _.Encoding
         let original =
             match encoding with
@@ -326,6 +345,8 @@ module internal SgdParameterContract =
             { original with Defaults = ParameterDefaults.combine [original.Defaults; mutationDefaults]
                             CombinationError = validate
                             EditorRules = ParameterRules.combine [original.EditorRules; mutationRules; rules] }
-        match kind with
-        | Some k when k.Activation <> activationKind.PathThreshold -> configured
-        | _ -> withMutantPaths configured
+        let support =
+            match kind with
+            | Some k when k.Activation <> activationKind.PathThreshold -> configured
+            | _ -> withMutantPaths configured
+        if split then splitSupport support else support

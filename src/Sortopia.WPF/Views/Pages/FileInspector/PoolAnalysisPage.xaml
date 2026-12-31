@@ -1,6 +1,7 @@
 <UserControl x:Class="Sortopia.WPF.Views.Pages.FileInspector.PoolAnalysisPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="clr-namespace:Sortopia.WPF.Views.Shared.Controls"
     AutomationProperties.Name="SorterPool mutation analysis" Foreground="{DynamicResource Workspace.TextPrimary}">
     <UserControl.Resources>
         <ResourceDictionary>
@@ -28,24 +29,9 @@
                 <Setter Property="Foreground" Value="{StaticResource Workspace.TextSecondary}" />
                 <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
-            <DataTemplate x:Key="Statistic">
-                <Grid Margin="0,9,0,0" ToolTip="{Binding Description}">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="134" /><ColumnDefinition /><ColumnDefinition Width="Auto" MinWidth="116" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="{Binding Label}" />
-                    <Grid Grid.Column="1" Height="6" Margin="0,0,12,0">
-                        <Border CornerRadius="3" Background="{StaticResource Workspace.StrokeSubtle}" />
-                        <Border CornerRadius="3" Background="{StaticResource Workspace.Accent}">
-                            <Border.RenderTransform><ScaleTransform ScaleX="{Binding Fraction}" /></Border.RenderTransform>
-                        </Border>
-                    </Grid>
-                    <TextBlock Grid.Column="2" Text="{Binding Value}" HorizontalAlignment="Right" FontWeight="SemiBold" />
-                </Grid>
-            </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
-    <DockPanel Margin="18,14" MaxWidth="1260" TextElement.FontSize="13">
+    <DockPanel Margin="18,14" TextElement.FontSize="13">
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
             <Button x:Name="BackButton" DockPanel.Dock="Right" Content="← _Back to grid" Margin="12,0,0,0"
                     Command="{Binding BackCommand}" Style="{StaticResource PageReturnButtonStyle}" />
@@ -55,14 +41,19 @@
             </StackPanel>
         </DockPanel>
         <ScrollViewer x:Name="Body" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
-            <StackPanel MinWidth="730" Width="{Binding ViewportWidth, ElementName=Body}">
+            <Grid MinWidth="730" MinHeight="660" Width="{Binding ViewportWidth, ElementName=Body}" Height="{Binding ViewportHeight, ElementName=Body}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
                 <TextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="{StaticResource Workspace.Warning}">
                     <TextBlock.Style><Style TargetType="TextBlock">
                         <Setter Property="Margin" Value="0,0,0,8" />
                         <Style.Triggers><DataTrigger Binding="{Binding Error}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
                     </Style></TextBlock.Style>
                 </TextBlock>
-                <Border Style="{StaticResource Section}">
+                <Border Grid.Row="1" Style="{StaticResource Section}">
                     <StackPanel>
                         <StackPanel Visibility="{Binding HasSource, Converter={StaticResource Visible}}">
                             <TextBlock Text="{Binding ParentSummary}" FontWeight="SemiBold" Foreground="{StaticResource Workspace.Accent}" />
@@ -125,57 +116,33 @@
                             <CheckBox x:Name="SuccessfulOnlyFilter" Content="Successful parents and mutants only"
                                 IsChecked="{Binding SuccessfulOnly}" VerticalAlignment="Center" VerticalContentAlignment="Center"
                                 Foreground="{StaticResource Workspace.TextPrimary}"
-                                ToolTip="Filter duplicate statistics using the selected evaluation length. A successful mutant counts even if its parent failed." />
+                                ToolTip="Filter duplicate statistics and the histogram using the selected evaluation length. A successful mutant counts even if its parent failed." />
                             <TextBlock Text="{Binding DuplicateScope}" Style="{StaticResource Detail}" Margin="16,0,0,0" TextWrapping="Wrap" />
                         </DockPanel>
                     </StackPanel>
                 </Border>
-                <StackPanel Visibility="{Binding HasProfile, Converter={StaticResource Visible}}">
-                    <Grid Margin="0,12">
-                        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="12" /><ColumnDefinition /></Grid.ColumnDefinitions>
-                        <Border Style="{StaticResource Section}">
-                            <StackPanel>
-                                <TextBlock Text="Within the mutant pool" Style="{StaticResource Heading}" />
-                                <ItemsControl ItemsSource="{Binding MutantStats}" ItemTemplate="{StaticResource Statistic}" />
-                                <TextBlock Style="{StaticResource Detail}" Margin="0,9,0,0" TextWrapping="Wrap">
-                                    Shared hashes <Run Text="{Binding Profile.SharedHashes, Mode=OneWay, StringFormat=N0}" />   ·
-                                    New hashes <Run Text="{Binding Profile.NovelHashes, Mode=OneWay, StringFormat=N0}" />
-                                </TextBlock>
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="2" Style="{StaticResource Section}">
-                            <StackPanel>
-                                <TextBlock Text="Compared with the parent pool" Style="{StaticResource Heading}" />
-                                <ItemsControl ItemsSource="{Binding ParentStats}" ItemTemplate="{StaticResource Statistic}" />
-                                <TextBlock Style="{StaticResource Detail}" Margin="0,9,0,0" TextWrapping="Wrap">
-                                    Mutants matching parents <Run Text="{Binding Profile.ParentMatches, Mode=OneWay, StringFormat=N0}" />
-                                </TextBlock>
-                            </StackPanel>
-                        </Border>
-                    </Grid>
-                    <Border Style="{StaticResource Section}">
-                        <StackPanel>
-                            <DockPanel>
+                <Grid Grid.Row="2" Margin="0,12,0,0" Visibility="{Binding HasProfile, Converter={StaticResource Visible}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*" MinWidth="400" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="*" MinWidth="280" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Section}" Padding="10">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top">
                                 <Button x:Name="CopyParentsButton" DockPanel.Dock="Right" Content="Copy CSV" Margin="12,0,0,0"
                                         IsEnabled="{Binding HasProfile}" Click="CopyParentsClicked"
                                         ToolTip="Copy all rows and visible columns in table order, with full member IDs, for pasting into Excel." />
-                                <TextBlock Text="Mutants by parent" Style="{StaticResource Heading}" VerticalAlignment="Center" />
                                 <TextBlock x:Name="CopyParentsStatus" Style="{StaticResource Detail}" HorizontalAlignment="Right"
                                            AutomationProperties.LiveSetting="Polite" />
                             </DockPanel>
-                            <TextBlock Style="{StaticResource Detail}" Margin="0,4,0,0" TextWrapping="Wrap">
-                                <Bold>Distinct successful</Bold> counts each passing hash once per parent.
-                                <Bold>New successful</Bold> excludes hashes found in any successful parent.
-                                <LineBreak /><Bold>Best successful score</Bold> is the lowest score among all passing mutants of that parent. A dash means no score is available.
-                                <LineBreak /><Bold>Beat parent</Bold> counts new successful hashes that score strictly lower than their parent.
-                                <Run Text="{Binding ScoreHint, Mode=OneWay}" />
-                            </TextBlock>
                             <DataGrid x:Name="ParentTable" Margin="0,10,0,0" ItemsSource="{Binding ParentRows, NotifyOnTargetUpdated=True}"
+                                SelectedItem="{Binding SelectedParent, Mode=TwoWay}" SelectionMode="Single" SelectionUnit="FullRow"
                                 TargetUpdated="OnParentRowsUpdated"
                                 AutomationProperties.Name="Mutant duplicate statistics by parent" AutoGenerateColumns="False"
                                 CanUserAddRows="False" CanUserSortColumns="True" IsReadOnly="True" HeadersVisibility="Column"
                                 EnableRowVirtualization="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                                GridLinesVisibility="Horizontal" MaxHeight="336" FrozenColumnCount="3"
+                                GridLinesVisibility="Horizontal" FrozenColumnCount="3"
                                 MinColumnWidth="54" ColumnWidth="*" ColumnHeaderHeight="48" ColumnHeaderStyle="{StaticResource AnalysisColumnHeader}">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Pool" Binding="{Binding PoolIndex}" Width="58" MinWidth="58"
@@ -250,14 +217,46 @@
                                     </DataGridTextColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <TextBlock Style="{StaticResource Detail}" Margin="0,6,0,0" TextWrapping="Wrap"
-                                Text="Click a Best mutant cell to copy the full CE sequence, one stage per line. Hover to preview it." />
-                        </StackPanel>
+                        </DockPanel>
                     </Border>
-                </StackPanel>
-                <TextBlock Style="{StaticResource Detail}" Margin="2,10,0,0" TextWrapping="Wrap"
-                    Text="Duplicate checks use the same sequence hash as SGD. Each occurrence after the first counts as a duplicate. Duplicate percentages use the included mutants. Overall success always uses all attempts." />
-            </StackPanel>
+                    <GridSplitter Grid.Column="1" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                                  HorizontalAlignment="Stretch" AutomationProperties.Name="Resize parent table and histogram" />
+                    <Border Grid.Column="2" Style="{StaticResource Section}" Padding="10">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                                <ComboBox DockPanel.Dock="Right" Margin="6,0,0,0" MinWidth="80"
+                                          ItemsSource="{x:Static controls:PlotViewport.ZoomLevels}" DisplayMemberPath="Label"
+                                          SelectedItem="{Binding SelectedZoom, ElementName=MutantViewport}"
+                                          AutomationProperties.Name="Mutant histogram zoom" />
+                                <TextBlock Text="{Binding HistogramSummary}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                           TextWrapping="Wrap" ToolTip="{Binding SelectedParent.MemberId}" AutomationProperties.LiveSetting="Polite" />
+                            </DockPanel>
+                            <controls:GradientLegend x:Name="MutantLegend" DockPanel.Dock="Bottom" Margin="0,8,0,0"
+                                    MinimumLabel="{Binding MutantBins.Minimum, StringFormat=N0}" MaximumLabel="{Binding MutantBins.Maximum, StringFormat=N0}"
+                                    AutomationProperties.Name="Mutants per bin" ToolTip="Mutants per bin on a logarithmic scale">
+                                <controls:GradientLegend.Style>
+                                    <Style TargetType="controls:GradientLegend">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding MutantBins.Maximum}" Value="0">
+                                                <Setter Property="Visibility" Value="Hidden" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:GradientLegend.Style>
+                            </controls:GradientLegend>
+                            <Border Background="{StaticResource Workspace.SurfaceRaised}" BorderBrush="{StaticResource Workspace.StrokeSubtle}"
+                                    BorderThickness="1" CornerRadius="6" Padding="4">
+                                <controls:PlotViewport x:Name="MutantViewport">
+                                    <controls:EvolutionPlot x:Name="MutantHistogram" Visits="{Binding MutantBins, NotifyOnTargetUpdated=True}"
+                                        XAxisTitle="Stage count" YAxisTitle="CE count" ShowCurrent="False" FitToBins="True" UseGridPalette="True"
+                                        MinimumSaturation="{Binding LegendScale.MinimumSaturation}" MaximumSaturation="{Binding LegendScale.MaximumSaturation}"
+                                        EmptyMessage="{Binding HistogramEmptyMessage}" AutomationProperties.Name="Selected parent's mutant distribution" />
+                                </controls:PlotViewport>
+                            </Border>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Grid>
         </ScrollViewer>
     </DockPanel>
 </UserControl>

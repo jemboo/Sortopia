@@ -16,6 +16,7 @@ internal sealed class GridSelectionSynchronization : IDisposable
         this.lattice = lattice;
         this.histogram = histogram;
         histogram.Pause();
+        histogram.SetLatticePlaying(lattice.IsPlaying);
         lattice.PropertyChanged += LatticeChanged;
         histogram.PropertyChanged += HistogramChanged;
         Synchronize();
@@ -43,6 +44,8 @@ internal sealed class GridSelectionSynchronization : IDisposable
 
     private void LatticeChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(ToroidalLatticeViewModel.IsPlaying))
+            histogram.SetLatticePlaying(lattice.IsPlaying);
         // Rebuilding the cells already synchronizes the new frame before the generation notification.
         if (args.PropertyName is nameof(ToroidalLatticeViewModel.SelectedCell) or nameof(ToroidalLatticeViewModel.SelectedRegion) ||
             args.PropertyName == nameof(ToroidalLatticeViewModel.SelectedGeneration) && lattice.SelectedGeneration != histogram.SelectedGeneration)
@@ -70,6 +73,7 @@ internal sealed class GridSelectionSynchronization : IDisposable
         disposed = true;
         lattice.PropertyChanged -= LatticeChanged;
         histogram.PropertyChanged -= HistogramChanged;
+        histogram.SetLatticePlaying(false);
         lattice.HighlightedPoolIds = null;
         histogram.ClearLatticePoolRestriction();
     }

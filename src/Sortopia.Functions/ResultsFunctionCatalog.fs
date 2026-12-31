@@ -45,6 +45,7 @@ module ResultsFunctionCatalog =
 
     // Older contracts are for frozen project and run files only. Keep them out of the editor catalog.
     let private previous = Map.ofList [
+        ResultsFunctionNames.toroidalSgd, SgdFunctions.legacyToroidal
         ResultsFunctionNames.standardMsufKSimpleSgd, SgdFunctions.legacyStandardMsufK
         ResultsFunctionNames.fromPoolsMsufKSimpleSgd, SgdFunctions.legacyFromPoolsMsufK
         ResultsFunctionNames.toroidalMsufKSimpleSgd, SgdFunctions.legacyToroidalMsufK

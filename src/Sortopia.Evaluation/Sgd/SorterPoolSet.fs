@@ -141,6 +141,35 @@ type sorterPoolSet = {
     Lattice: sorterPoolLattice option
 }
 
+/// The first coordinate is the horizontal axis in the Grid viewer.
+type poolSelectionMeasures = { Left: sorterEvalMeasure; Right: sorterEvalMeasure }
+
+module PoolSelectionMeasures =
+    let uniform measure = { Left = measure; Right = measure }
+
+    let byPosition measures project width =
+        let left = project measures.Left
+        if measures.Left = measures.Right then fun (_: latticePoint option) -> left
+        else
+            let right = project measures.Right
+            let split = width / 2
+            function
+            | Some (point: latticePoint) when width > 0 ->
+                if int point.Coords[0] < split then left else right
+            | _ -> invalidArg "source" "Different left and right measures require lattice coordinates."
+
+    /// Pool order is stable during evolution but need not follow coordinate order.
+    /// Build the lookup once, outside the generation and candidate loops.
+    let byPool measures project (snapshot: sorterPoolSet) =
+        if measures.Left = measures.Right then
+            let value = project measures.Left
+            fun (_: int) -> value
+        else
+            let lattice = snapshot.Lattice |> Option.defaultWith (fun () -> invalidArg "source" "Split scoring requires a lattice.")
+            let select = byPosition measures project (int lattice.Lengths[0])
+            let values = snapshot.Pools |> Array.map (fun pool -> select (Some lattice.Positions[pool.Id]))
+            fun index -> values[index]
+
 module SorterPoolHistory =
     let empty = { RootId = UMX.tag Guid.Empty; Steps = [] }
     let root memberId = { RootId = memberId; Steps = [] }

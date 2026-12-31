@@ -97,6 +97,18 @@ public sealed partial class ResultsExecutionSetupQueriesTests
                 Assert.Contains("AllActive", project.ToroidalSourceHint);
                 Assert.Contains("Channels · 8", project.ToroidalSourceHint);
                 var keys = project.PhaseContract(false).RequiredKeys;
+                Assert.DoesNotContain("SorterEvalMeasure", keys);
+                var model = PoolModelMetadata.preview(RunOutputFiles.snapshotPath(evolution.Folder!, item, 2), TestContext.Current.CancellationToken);
+                var copied = WorkspaceSnapshotDefaults.FromInvocation(item, ResultsFunctionNames.toroidalSgd, model);
+                foreach (var name in new[] { "SorterEval_L", "SorterEval_R" })
+                {
+                    Assert.Contains(name, keys);
+                    var measure = copied.Single(value => value.keyName == name).value;
+                    Assert.Equal(item.Parameters.TryFind(ParamKeys.sorterEvalMeasureKey).Value, measure);
+                    var editor = new WorkspaceTypedValue(measure, () => parameterValueType.Text, key: () => name);
+                    Assert.True(editor.IsMeasure);
+                    Assert.Empty(editor.Error);
+                }
                 Assert.Contains("SeedModificationRate", keys);
                 Assert.Contains("SelfSymRate", keys);
                 Assert.DoesNotContain("ActivatorMutationRate", keys);

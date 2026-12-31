@@ -25,7 +25,10 @@ public sealed class EvolutionPlot : FrameworkElement
     public static readonly DependencyProperty EmptyMessageProperty = DependencyProperty.Register(
         nameof(EmptyMessage), typeof(string), typeof(EvolutionPlot), new FrameworkPropertyMetadata("Generated sorters and evaluated children appear here.", FrameworkPropertyMetadataOptions.AffectsRender));
     public string EmptyMessage { get => (string)GetValue(EmptyMessageProperty); set => SetValue(EmptyMessageProperty, value); }
-    // Zero uses the current frame's range; a positive value fixes a 1..maximum scale across movie frames.
+    // A positive maximum fixes the color scale across movie frames.
+    public static readonly DependencyProperty FrequencyMinimumProperty = DependencyProperty.Register(
+        nameof(FrequencyMinimum), typeof(long), typeof(EvolutionPlot), new FrameworkPropertyMetadata(1L, FrameworkPropertyMetadataOptions.AffectsRender));
+    public long FrequencyMinimum { get => (long)GetValue(FrequencyMinimumProperty); set => SetValue(FrequencyMinimumProperty, value); }
     public static readonly DependencyProperty FrequencyMaximumProperty = DependencyProperty.Register(
         nameof(FrequencyMaximum), typeof(long), typeof(EvolutionPlot), new FrameworkPropertyMetadata(0L, FrameworkPropertyMetadataOptions.AffectsRender));
     public long FrequencyMaximum { get => (long)GetValue(FrequencyMaximumProperty); set => SetValue(FrequencyMaximumProperty, value); }
@@ -87,7 +90,7 @@ public sealed class EvolutionPlot : FrameworkElement
         if (!bounds.Contains(mouse)) return null;
         var point = new Point(Math.Floor(domain.Left + (mouse.X - bounds.Left) / unit + 0.5),
             Math.Floor(domain.Top + (bounds.Bottom - mouse.Y) / unit + 0.5));
-        if (FitToBins && !Visits.Bounds.Contains(point)) return null;
+        if (FitToBins && (!DataBounds.Contains(point) || !Visits.Bounds.Contains(point))) return null;
         if (Visits.Counts.ContainsKey(point) || BestPosition == point || BestKnownNetworks.Any(network => network.Position == point)) return point;
         bool HitsMarker(Point p) => Math.Abs(mouse.X - (bounds.Left + (p.X - domain.Left) * unit)) <= MarkerSize / 2
             && Math.Abs(mouse.Y - (bounds.Bottom - (p.Y - domain.Top) * unit)) <= MarkerSize / 2;
@@ -241,7 +244,7 @@ public sealed class EvolutionPlot : FrameworkElement
             dc.DrawRectangle(fill, outline, new Rect(X(position.X) - size / 2, Y(position.Y) - size / 2, size, size));
         }
         dc.PushClip(new RectangleGeometry(bounds));
-        var minimum = FrequencyMaximum > 0 ? 1 : Math.Max(1, visits.Minimum);
+        var minimum = Math.Max(1, FrequencyMaximum > 0 ? FrequencyMinimum : visits.Minimum);
         var maximum = FrequencyMaximum > 0 ? FrequencyMaximum : Math.Max(1, visits.Maximum);
         var logMinimum = Math.Log(minimum);
         var logRange = Math.Log(maximum) - logMinimum;
@@ -252,7 +255,8 @@ public sealed class EvolutionPlot : FrameworkElement
         var minimumShade = maximum == 1 && !UseLightBlueMinimum && !UseGridPalette ? lastShade : 0;
         foreach (var (position, count) in visits.Counts)
         {
-            var shade = count == minimum ? minimumShade : lastShade;
+            if (FitToBins && !ticks.Contains(position)) continue;
+            var shade = count <= minimum ? minimumShade : lastShade;
             if (count > minimum && count < maximum)
                 shade = SpectralPalette.ShadeIndex((Math.Log(count) - logMinimum) / logRange, low, high);
             dc.DrawRectangle(palette[shade], null, new Rect(X(position.X - 0.5), Y(position.Y + 0.5), unit, unit));
@@ -265,7 +269,7 @@ public sealed class EvolutionPlot : FrameworkElement
         foreach (var variant in knownNetworks)
             DrawMarker(variant.Position, null, new Pen(variant.VariantBrush, 1.5) { DashStyle = DashStyles.Dash });
         // Outline the displayed network without replacing visit, current, or best colors.
-        if (SelectedPosition is { } selected && (!FitToBins || visits.Bounds.Contains(selected)))
+        if (SelectedPosition is { } selected && (!FitToBins || ticks.Contains(selected) && visits.Bounds.Contains(selected)))
         {
             DrawMarker(selected, null, new Pen(Brushes.Black, 3));
             DrawMarker(selected, null, new Pen(Brushes.White, 1.5));

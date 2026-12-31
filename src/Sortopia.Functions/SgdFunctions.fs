@@ -59,7 +59,7 @@ module SgdFunctions =
         host.Outputs.Planned |> List.collect _.Dependencies |> List.distinct |> List.filter (fun reference -> reference.DataType = dataType)
         |> function [reference] -> reference | _ -> invalidOp $"Expected exactly one frozen {dataType} input."
 
-    let private readSettings fromPools (host: runHost) : standardSgdSettings =
+    let private readSettings fromPools measure (host: runHost) : standardSgdSettings =
         let parameters = host.Parameters
         { PoolCount = required ParamKeys.sorterPoolCountKey parameters |> UMX.tag
           SortersPerPool = required ParamKeys.sorterCountPerPoolKey parameters |> UMX.tag
@@ -75,7 +75,7 @@ module SgdFunctions =
           PrioritizeNewMutants = required ParamKeys.prioritizeNewMutantsKey parameters |> UMX.tag
           DistinctSorterHashes = required ParamKeys.distinctSorterHashesKey parameters
           TrackGenealogy = required ParamKeys.trackGenealogyKey parameters
-          SelectionMeasure = required ParamKeys.sorterEvalMeasureKey parameters |> SorterEvalFunctions.fromCompactString }
+          SelectionMeasure = measure }
 
     let private loadTests (host: runHost) =
         let reference = host.Database.Find testsType
@@ -159,7 +159,7 @@ module SgdFunctions =
     let private prepareFor (family: sorterModelKind option) sourceMode (host: runHost) =
         let sourceMode = resolveSource sourceMode host.Parameters
         let fromPools = sourceMode <> ModelSource
-        let configuration = readSettings fromPools host
+        let configuration = readSettings fromPools (EvolutionSampling.measures host.Parameters).Left host
         let sourceReference = if fromPools then inputReference host poolType else host.Database.Find modelsType
         let released =
             if host.ResumeSnapshot.IsSome then
@@ -235,11 +235,12 @@ module SgdFunctions =
             if family.IsRanked then sorterModelMutator.withRanker mutator (required ParamKeys.rankerMutationRateKey parameters)
             else mutator
 
-    let validateToroidalParameters kind parameters =
-        let keys = SgdParameterContract.parametersFor kind
+    let validateToroidalParameters kind (parameters: parameterSet) =
+        let split = parameters.TryFind(ParamKeys.sorterEvalMeasureKey).IsNone
+        let keys = SgdParameterContract.sourceParameters split (Some kind)
         let error = FunctionParameters.validationError keys parameters
         if error <> "" then invalidArg "parameters" $"The source is {SorterModelKind.toString kind}. {error}"
-        FunctionParameterSupport.inputError (SgdParameterContract.sourceSupport (Some kind))
+        FunctionParameterSupport.inputError (SgdParameterContract.sourceSupport split (Some kind))
             (parameters.ParamMap |> Map.toList |> List.map snd) [] |> FunctionValidation.require
 
     let private evolve (family: sorterModelKind option) sourceMode (host: runHost) (sampler: EvolutionSampler) (plan: evolutionSamplingPlan) =
@@ -249,9 +250,8 @@ module SgdFunctions =
             match sourceMode with
             | ToroidalPoolSource | ToroidalScanSource | ToroidalDiffuseSource -> Some (ToroidalModeParameters.read host.Parameters)
             | _ -> None
-        let diffuse seed = { RngType = required ParamKeys.rngTypeKey host.Parameters |> RngType.fromString; GridDiffusionSeed = seed }
         let tests = loadTests host
-        let configuration = readSettings fromPools host
+        let configuration = readSettings fromPools sampler.Measures.Left host
         let mutatorFor kind =
             if family.IsNone then validateToroidalParameters kind host.Parameters
             createMutator kind (SortableTests.getChannelCount tests) host.Parameters
@@ -262,22 +262,21 @@ module SgdFunctions =
             if Set.contains snapshot.Generation snapshotGenerations || int snapshot.Generation % SgdRun.tempInterval (EvolutionSampling.requireControls host.Sgd) = 0 then
                 host.GenerationProgress |> Option.iter (fun report -> report (int snapshot.Generation))
         let options = EvaluationScheduling.options host.EvaluationParallelism host.EvaluationBudget host.CancellationToken
+        let toroidal mode resume configuration mutator source =
+            let rng = required ParamKeys.rngTypeKey host.Parameters |> RngType.fromString
+            StandardSgd.runToroidalWithSnapshots sampler.Measures mode rng resume snapshotGenerations observe options configuration mutator source tests
         match host.ResumeSnapshot with
         | Some snapshot ->
             let mutator = mutatorFor (family |> Option.defaultWith (fun () -> SorterPoolSet.getModelKind snapshot))
             let configuration = if fromPools then { configuration with InitialSorterModelCount = snapshot.Pools |> Array.sumBy (fun pool -> pool.Members.Length) |> UMX.tag } else configuration
             match mode with
-            | Some (toroidalMode.Standard migration) -> StandardSgd.resumeObservedMigratingWithSnapshots migration snapshotGenerations observe options configuration mutator snapshot tests
-            | Some (toroidalMode.Scan scan) -> StandardSgd.resumeObservedScanningWithSnapshots scan snapshotGenerations observe options configuration mutator snapshot tests
-            | Some (toroidalMode.Diffuse seed) -> StandardSgd.resumeObservedDiffusingWithSnapshots (diffuse seed) snapshotGenerations observe options configuration mutator snapshot tests
+            | Some mode -> toroidal mode true configuration mutator snapshot
             | None -> StandardSgd.resumeObservedWithSnapshots snapshotGenerations observe options configuration mutator snapshot tests
         | None when fromPools ->
             let source, kind = initialPools family (usesLattice sourceMode) host configuration tests
             let mutator = mutatorFor kind
             match mode with
-            | Some (toroidalMode.Standard migration) -> StandardSgd.runObservedMigratingPoolsWithSnapshots migration snapshotGenerations observe options configuration mutator source tests
-            | Some (toroidalMode.Scan scan) -> StandardSgd.runObservedScanningPoolsWithSnapshots scan snapshotGenerations observe options configuration mutator source tests
-            | Some (toroidalMode.Diffuse seed) -> StandardSgd.runObservedDiffusingPoolsWithSnapshots (diffuse seed) snapshotGenerations observe options configuration mutator source tests
+            | Some mode -> toroidal mode false configuration mutator source
             | None -> StandardSgd.runObservedPoolsWithSnapshots snapshotGenerations observe options configuration mutator source tests
         | None ->
             let kind = Option.get family
@@ -431,18 +430,19 @@ module SgdFunctions =
     let legacyFromPoolsMsufK = poolDefinition msufKKind "2" SgdParameterContract.requiredParameters SgdParameterContract.msufKSupport
     let legacyToroidalMsufK = toroidalDefinition msufKKind "2" SgdParameterContract.requiredParameters SgdParameterContract.msufKSupport
 
-    let private sourceToroidal kind =
-        let parameters, deferred =
-            match kind with
-            | Some selected -> SgdParameterContract.parametersFor selected, Set.empty
-            | None -> SgdParameterContract.allToroidalParameters, SgdParameterContract.sourceSpecificKeys
-        FunctionDefinition.resultsWithSourceKeys deferred "1" parameters
+    let private sourceToroidal split kind =
+        let parameters = SgdParameterContract.sourceParameters split kind
+        let deferred = if kind.IsSome then Set.empty else SgdParameterContract.sourceSpecificKeys
+        FunctionDefinition.resultsWithSourceKeys deferred (if split then "2" else "1") parameters
             [{ DataType = poolType; ParameterKeys = parameters |> List.map _.Name; Dependencies = [poolType; testsType] }]
-            (SgdParameterContract.sourceSupport kind) (executeFor None UnifiedToroidalSource)
+            (SgdParameterContract.sourceSupport split kind) (executeFor None UnifiedToroidalSource)
         |> fun definition -> { definition with Prepare = prepareFor None UnifiedToroidalSource; SupportsEvolutionReporting = true }
         |> FunctionDefinition.describe ("Evolve the complete toroidal lattice using its source encoding and activation. " +
             "Choose Standard, Scan or Diffuse with ToroidalMode. Select one source model kind and its matching SortableTests. " +
+            (if split then "SorterEval_L scores the left half and SorterEval_R scores the right half, including any center column. " else "") +
             "Mutation settings apply only to new children." + evolutionDescription)
 
-    let toroidal = sourceToroidal None
-    let toroidalForKind kind = sourceToroidal (Some kind)
+    let legacyToroidal = sourceToroidal false None
+    let toroidal = sourceToroidal true None
+    let toroidalForKind kind = sourceToroidal true (Some kind)
+    let toroidalForSavedKind version kind = sourceToroidal (version <> legacyToroidal.Version) (Some kind)

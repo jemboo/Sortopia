@@ -48,9 +48,10 @@
         <Border Grid.Row="3" Background="{StaticResource Workspace.SurfaceRaised}" BorderBrush="{StaticResource Workspace.StrokeSubtle}" BorderThickness="1" CornerRadius="6" Padding="4">
             <controls:PlotViewport x:Name="PlotViewport">
              <controls:EvolutionPlot x:Name="HistogramPlot" HorizontalAlignment="Stretch"
-                    UseLightBlueMinimum="True" FitToBins="{Binding ScalePerGeneration}" UseGridPalette="{Binding LegendScale.IsAdjustable}"
+                    UseLightBlueMinimum="True" FitToBins="{Binding LegendScale.IsAdjustable}" UseGridPalette="{Binding LegendScale.IsAdjustable}"
                     MinimumSaturation="{Binding LegendScale.MinimumSaturation}" MaximumSaturation="{Binding LegendScale.MaximumSaturation}"
-                    Visits="{Binding Visits, NotifyOnTargetUpdated=True}" AllBufferBounds="{Binding AllBounds}" FrequencyMaximum="{Binding FixedFrequencyMaximum}"
+                    Visits="{Binding Visits, NotifyOnTargetUpdated=True}" AllBufferBounds="{Binding AllBounds}"
+                    FrequencyMinimum="{Binding FrequencyMinimum}" FrequencyMaximum="{Binding FrequencyMaximum}"
                     XAxisTitle="Stage count" YAxisTitle="CE count" EmptyMessage="{Binding EmptyMessage}"
                     ShowCurrent="False" SelectedPosition="{Binding SelectedPosition}" SelectPointCommand="{Binding SelectBinCommand}"
                     AutomationProperties.Name="Stage count by CE count histogram" />
@@ -60,6 +61,9 @@
         <controls:GradientLegend x:Name="ColorLegend" Grid.Row="5" MinimumLabel="{Binding FrequencyMinimumLabel}" MaximumLabel="{Binding FrequencyMaximumLabel}"
                                  AutomationProperties.Name="Sorters per bin color legend">
             <controls:GradientLegend.Style><Style TargetType="controls:GradientLegend"><Style.Triggers>
+                <DataTrigger Binding="{Binding LegendScale.IsAdjustable}" Value="True">
+                    <Setter Property="ToolTip" Value="Bin counts across all pools in the first and last saved snapshots" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding ShowDetails, ElementName=Root}" Value="False"><Setter Property="Margin" Value="0,8,0,0" /></DataTrigger>
                 <DataTrigger Binding="{Binding FrequencyMaximum}" Value="0"><Setter Property="Visibility" Value="Hidden" /></DataTrigger>
             </Style.Triggers></Style></controls:GradientLegend.Style>

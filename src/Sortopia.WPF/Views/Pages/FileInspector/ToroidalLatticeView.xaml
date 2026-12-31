@@ -67,7 +67,7 @@
   </Border>
   <StackPanel Grid.Row="4" Margin="0,8,0,0">
    <controls:GradientLegend x:Name="ColorLegend" MinimumLabel="{Binding MinimumLabel}" MaximumLabel="{Binding MaximumLabel}"
-                            AutomationProperties.Name="Grid color legend" ToolTip="Successful sorters in the selected generation">
+                            AutomationProperties.Name="Grid color legend" ToolTip="Successful sorters across all pools in the latest saved generation with values for this statistic">
     <controls:GradientLegend.Style>
      <Style TargetType="controls:GradientLegend">
       <Setter Property="Visibility" Value="Collapsed" />

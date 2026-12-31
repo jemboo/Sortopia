@@ -1,5 +1,7 @@
+using System.Windows;
 using Sortopia.Evaluation.Sgd;
 using Sortopia.Sorting.Catalog;
+using Sortopia.WPF.Models;
 
 namespace Sortopia.WPF.ViewModels.Pages.FileInspector;
 
@@ -22,6 +24,12 @@ public sealed class ParentMutationRow(parentMutationProfile parent, bool success
     public int NewSuccessful => parent.SuccessfulOnly.NovelHashes;
     public int? ImprovedSuccessful => parent.ImprovedSuccessful?.Value;
     public parentMutationCounts Included => successfulOnly ? parent.SuccessfulOnly : parent.All;
+
+    // Materialize plot coordinates only for the selected row.
+    internal EvolutionVisits MutantDistribution() => EvolutionVisits.FromCounts(
+        parent.LengthHistogram.Where(bin => !successfulOnly || bin.Successful > 0)
+            .Select(bin => KeyValuePair.Create(new Point(bin.StageLength, bin.CeLength),
+                (long)(successfulOnly ? bin.Successful : bin.Mutants))));
 
     // Sort once on the analysis worker. The ranking is independent of the display filter.
     internal static int Compare(parentMutationProfile left, parentMutationProfile right)

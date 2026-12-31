@@ -18,6 +18,85 @@ namespace Sortopia.WPF.Tests;
 public sealed partial class ToroidalLatticeTests
 {
     [Fact]
+    public void Empty_endpoints_use_the_latest_populated_grid_and_both_populated_histogram_endpoints()
+    {
+        var summary = Summary(0, 5, 10, 15, 20);
+        foreach (var row in summary.Rows)
+        {
+            var count = row.Generation switch { 5 => 2, 10 => 20, 15 => 4, _ => 0 };
+            row.SuccessfulCount = count;
+            row.SuccessFraction = count / 32d;
+            row.MinimumCeLength = count + 40;
+            row.SuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some(
+                count == 0 ? [] : [new(count + 40, 7, count)]);
+            row.UnsuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some([new(60, 9, 32 - count)]);
+        }
+        var history = PoolSummaryFrames.Create(summary, Token);
+        var frame = history.LastMetricFrame(0);
+        var metric = frame.Ranges[0];
+        var (bounds, counts) = history.EndpointHistogram(true);
+        Assert.Equal(15, frame.Generation);
+        Assert.Equal((44d, 44d), (metric.Minimum, metric.Maximum));
+        Assert.Equal(new Rect(7, 42, 0, 2), bounds);
+        Assert.Equal((6d, 12d), (counts.Minimum, counts.Maximum));
+        Assert.Equal(2, counts.SampleCount);
+    }
+
+    [Fact]
+    public void Grid_ignores_middle_extremes_and_defers_new_endpoint_scales_until_playback_stops() => Sta(() =>
+    {
+        PoolSummaryFrames History(params int[] generations)
+        {
+            var summary = Summary(generations);
+            foreach (var row in summary.Rows)
+            {
+                var (ce, stage, count) = row.Generation switch
+                {
+                    0 => (48, 9, 2),
+                    5 => (90, 20, 10),
+                    10 => (40, 10, 4),
+                    _ => (57, 11, 8)
+                };
+                row.MinimumCeLength = ce;
+                row.MemberCount = row.SuccessfulCount = count;
+                row.SuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some([new(ce, stage, count)]);
+                row.UnsuccessfulLengthHistogram = FSharpOption<sorterLengthHistogramBin[]>.Some([]);
+            }
+            return PoolSummaryFrames.Create(summary);
+        }
+        var history = History(0, 5, 10);
+        using var grid = ToroidalLatticeViewModel.FromHistory(history, new(true));
+        using var movie = SorterBinMovieViewModel.FromHistory(history, new(true));
+        using var sync = new GridSelectionSynchronization(grid, movie);
+        void CheckScale()
+        {
+            Assert.Equal((40d, 40d), (grid.Minimum, grid.Maximum));
+            Assert.Equal((6L, 12L), (movie.FrequencyMinimum, movie.FrequencyMaximum));
+            Assert.Equal(new Rect(9, 40, 1, 8), movie.AllBounds);
+        }
+        CheckScale();
+        grid.PlayPauseCommand.Execute(null);
+        grid.AdvanceFrame();
+        Assert.Equal(5, grid.SelectedGeneration);
+        Assert.Equal(Colors.Red, grid.ColorFor(grid.At(0, 0)!.Value!.Value).Fill.Color);
+        Assert.Equal(30, movie.Visits.Counts[new Point(20, 90)]);
+        CheckScale();
+        grid.SelectRegion(new Int32Rect(0, 0, 1, 1));
+        Assert.Equal(10, movie.Visits.Counts[new Point(20, 90)]);
+        CheckScale();
+        var extended = History(0, 5, 10, 20);
+        sync.BeginUpdate();
+        movie.UpdateHistory(extended);
+        grid.UpdateHistory(extended);
+        sync.EndUpdate();
+        CheckScale();
+        grid.Pause();
+        Assert.Equal((57d, 57d), (grid.Minimum, grid.Maximum));
+        Assert.Equal((6L, 24L), (movie.FrequencyMinimum, movie.FrequencyMaximum));
+        Assert.Equal(new Rect(9, 48, 2, 9), movie.AllBounds);
+    });
+
+    [Fact]
     public void Grid_saturates_five_percent_of_displayed_pools_and_occupied_squares_independently() => Sta(() =>
     {
         var lattice = SorterPoolLattice.create([12, 10], MapModule.OfSeq(Enumerable.Range(0, 120)
@@ -68,10 +147,10 @@ public sealed partial class ToroidalLatticeTests
             .. Enumerable.Repeat(1d, next), .. Enumerable.Repeat(1e15, high)];
         var scale = new LegendColorScale(true);
         scale.SetRange(0, 1e15, integers: true);
-        scale.AdjustForGeneration(0, PoolMetricRange.Read(values.Select(x => (double?)x)));
+        scale.AdjustForEndpoints((0, 0), PoolMetricRange.Read(values.Select(x => (double?)x)));
         Assert.Equal(expected, values.Count(x => LatticePalette.GradientColor(
             scale.Range.PositionOf(x), scale.MinimumSaturation, scale.MaximumSaturation).Fill.Color == Colors.Red));
-        scale.AdjustForGeneration(1, PoolMetricRange.Read(values.Select(x => (double?)(1e15 - x))));
+        scale.AdjustForEndpoints((1, 1), PoolMetricRange.Read(values.Select(x => (double?)(1e15 - x))));
         Assert.Equal(expected, values.Count(x => LatticePalette.GradientColor(
             scale.Range.PositionOf(1e15 - x), scale.MinimumSaturation, scale.MaximumSaturation).Fill.Color == Colors.Blue));
     });
@@ -99,7 +178,7 @@ public sealed partial class ToroidalLatticeTests
     }
 
     [Fact]
-    public void Grid_legends_recalculate_both_cutoffs_with_unchanged_endpoints() => Sta(() =>
+    public void Grid_fits_the_last_snapshot_and_histogram_fits_both_endpoints_before_playback() => Sta(() =>
     {
         var history = PoolSummaryFrames.Create(MovingCutoffSummary());
         using var grid = ToroidalLatticeViewModel.FromHistory(history, new(true));
@@ -125,31 +204,32 @@ public sealed partial class ToroidalLatticeTests
             Assert.Equal(low, ((Slider)legend.FindName("MinimumSaturationSlider")).Value, 6);
             Assert.Equal(high, ((Slider)legend.FindName("MaximumSaturationSlider")).Value, 6);
         }
-        Check(gridLegend, 0, 1);
-        Check(histogramLegend, 0, 1);
+        Check(gridLegend, .775, .975);
+        Check(histogramLegend, .1, 1);
+        Assert.Equal(Colors.Lime, grid.ColorFor(45).Fill.Color);
         grid.PlayPauseCommand.Execute(null);
         grid.AdvanceFrame();
         Layout();
         Assert.Equal(5, movie.SelectedGeneration);
         Assert.Equal((10d, 50d), (grid.Minimum, grid.Maximum));
         Assert.Equal((1L, 1024L), (movie.FrequencyMinimum, movie.FrequencyMaximum));
-        Check(gridLegend, .025, .225);
-        Check(histogramLegend, .6, .8);
-        Assert.Equal(Colors.Lime, grid.ColorFor(15).Fill.Color);
-        Assert.Equal(.6, plot.MinimumSaturation, 6);
-        Assert.Equal(.8, plot.MaximumSaturation, 6);
+        Check(gridLegend, .775, .975);
+        Check(histogramLegend, .1, 1);
+        Assert.Equal(Colors.Blue, grid.ColorFor(15).Fill.Color);
+        Assert.Equal(Colors.Lime, grid.ColorFor(45).Fill.Color);
+        Assert.Equal(.1, plot.MinimumSaturation, 6);
+        Assert.Equal(1, plot.MaximumSaturation, 6);
 
         DragMinimumCutoff(gridLegend, .1);
         DragLegendThumb(histogramLegend, "MaximumSaturationSlider", .9);
         grid.UpdateHistory(history);
         movie.UpdateHistory(history);
-        Check(gridLegend, .1, .225);
-        Check(histogramLegend, .6, .9);
+        Check(gridLegend, .1, .975);
+        Check(histogramLegend, .1, .9);
         movie.SelectedGeneration = 10;
         Layout();
-        Check(gridLegend, .775, .975);
-        Check(histogramLegend, .1, .5);
-        Assert.Equal(Colors.Lime, grid.ColorFor(45).Fill.Color);
+        Check(gridLegend, .1, .975);
+        Check(histogramLegend, .1, .9);
     });
 
     [Fact]
@@ -161,7 +241,8 @@ public sealed partial class ToroidalLatticeTests
         {
             var range = PoolMetricRange.Read(values.Select(v => (double?)v));
             scale.SetRange(range.Minimum, range.Maximum, integers: false);
-            scale.AdjustForGeneration(generation++, range);
+            scale.AdjustForEndpoints((generation, generation), range);
+            generation++;
             Assert.True(scale.MinimumSaturation < scale.MaximumSaturation);
         }
         Fit(Enumerable.Range(0, 10000).Select(i => (double)i * i).ToArray());

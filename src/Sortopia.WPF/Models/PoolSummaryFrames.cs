@@ -180,6 +180,36 @@ internal sealed class PoolSummaryFrames
     internal IReadOnlyDictionary<Guid, int> Indices { get; }
     internal Rect Bounds { get; }
     internal PoolMetricRange[] Ranges { get; }
+    internal (int First, int Last) Endpoints => (Generations[0], Generations[^1]);
+
+    // The index retains the metric distributions even when the pool rows have been evicted.
+    internal PoolSummaryFrame LastMetricFrame(int index) =>
+        Frames.LastOrDefault(frame => frame.Ranges[index].HasValues) ?? Frames[^1];
+
+    // Look inward only if neither endpoint has data for the chosen histogram population.
+    private (PoolSummaryFrame First, PoolSummaryFrame Last) ScaleFrames(Func<PoolSummaryFrame, bool> hasData)
+    {
+        var first = Frames[0];
+        var last = Frames[^1];
+        if (Frames.Length <= 2 || hasData(first) || hasData(last)) return (first, last);
+        return (Frames.FirstOrDefault(hasData) ?? first, Frames.LastOrDefault(hasData) ?? last);
+    }
+
+    internal (Rect Bounds, PoolMetricRange Counts) EndpointHistogram(bool successful)
+    {
+        PoolHistogramFrame AllPools(PoolSummaryFrame frame) => frame.Select(null, successful);
+        // Incomplete older summaries still index the coordinates of the recorded pools.
+        Rect AxisBounds(PoolSummaryFrame frame) => AllPools(frame) is { MissingPools: 0 } histogram
+            ? histogram.Visits.Bounds : frame.Bounds;
+
+        var (first, last) = ScaleFrames(frame => !AllPools(frame).Visits.Counts.IsEmpty);
+        var bounds = Rect.Union(AxisBounds(first), AxisBounds(last));
+        // Count each occupied square once per snapshot, without adding matching bins together.
+        var counts = AllPools(first).Visits.Counts.Values;
+        if (first != last) counts = counts.Concat(AllPools(last).Visits.Counts.Values);
+        return (bounds, PoolMetricRange.Read(counts.Select(count => (double?)count)));
+    }
+
     internal long FrequencyLimit(int? pool, bool successful)
     {
         if (pool is null) return Frames.Select(frame => successful ? frame.Successful : frame.Unsuccessful)

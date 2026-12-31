@@ -27,6 +27,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     private int selectedFrameIndex;
     private Point? selectedPosition;
     private bool isPlaying, disposed, updatingSummary;
+    private bool latticePlaying, scaleUpdatePending;
     private DispatcherTimer? timer;
     internal static TimeSpan PlaybackInterval => TimeSpan.FromMilliseconds(400);
 
@@ -34,7 +35,6 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     internal static SorterBinMovieViewModel FromHistory(PoolSummaryFrames summary, LegendColorScale? gridLegend = null) => new(summary, gridLegend);
     private SorterBinMovieViewModel(PoolSummaryFrames summary, LegendColorScale? gridLegend = null)
     {
-        ScalePerGeneration = gridLegend is not null;
         LegendScale = gridLegend ?? new(false);
         SetSummaryData(summary);
         selectedPool = PoolOptions[0];
@@ -55,23 +55,10 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     public IReadOnlyList<string> HistogramKinds { get; } = ["Successful", "Unsuccessful"];
     public IReadOnlyList<int> Generations { get; private set; } = [];
     public IReadOnlyList<HistogramPoolOption> PoolOptions { get; private set; } = [];
-    public bool ScalePerGeneration { get; }
     public LegendColorScale LegendScale { get; }
-    public Rect AllBounds
-    {
-        get
-        {
-            if (!ScalePerGeneration) return history.Bounds;
-            // The per-generation aggregate is already cached, even when one pool is selected.
-            var allPools = history.Frames[SelectedFrameIndex].Select(null, frameSelection.Successful);
-            // Older summaries may have a histogram for this pool but no complete aggregate.
-            return allPools.MissingPools == 0 ? allPools.Visits.Bounds : Visits.Bounds;
-        }
-    }
-    // Zero lets EvolutionPlot use the same occupied bins as the legend.
-    public long FixedFrequencyMaximum { get; private set; }
-    public long FrequencyMinimum => ScalePerGeneration ? Visits.Minimum : 1;
-    public long FrequencyMaximum => ScalePerGeneration ? Visits.Maximum : FixedFrequencyMaximum;
+    public Rect AllBounds { get; private set; }
+    public long FrequencyMinimum { get; private set; } = 1;
+    public long FrequencyMaximum { get; private set; }
     public string FrequencyMinimumLabel => FrequencyMinimum.ToString("N0");
     public string FrequencyMaximumLabel => FrequencyMaximum.ToString("N0");
     public int LastFrameIndex => Generations.Count - 1;
@@ -97,7 +84,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
             var regionChanged = selectedPool == SelectedRegion || value == SelectedRegion;
             if (!SetProperty(ref selectedPool, value)) return;
             Pause();
-            RebuildFrames(clearBin: !regionChanged);
+            RebuildFrames(clearBin: !regionChanged, poolChanged: true);
         }
     }
     internal void SetLatticeSelection(int? index, string? label, bool selectCurrent, IReadOnlySet<Guid>? region)
@@ -186,7 +173,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         : $"Generation {SelectedGeneration:N0} · {SelectedFrameIndex + 1:N0} of {Generations.Count:N0} saved frames · {Current.PoolCount:N0} pools · {Current.Members:N0} {SelectedHistogram.ToLowerInvariant()} sorters · {Visits.Counts.Count:N0} occupied bins";
     public string SelectionText => SelectedPosition is { } point
         ? $"Stage count {point.X:N0} · CE count {point.Y:N0} · {Visits.Counts.GetValueOrDefault(point):N0} sorters"
-        : ScalePerGeneration ? "Select a bin to see its count. Axes cover all pools in this generation."
+        : LegendScale.IsAdjustable ? "Select a bin to see its count. Axes and colors use all pools in the first and last snapshots."
         : "Select a bin to see its count. Axes stay fixed across generations and populations.";
 
     private void SetSummaryData(PoolSummaryFrames summary)
@@ -220,7 +207,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
             selectedFrameIndex = Math.Max(0, Array.FindLastIndex(history.Generations, value => value <= generation));
             RebuildFrames(notify: false);
             foreach (var name in new[] { nameof(Generations), nameof(PoolOptions), nameof(SelectedPool),
-                nameof(LastFrameIndex), nameof(HasMultipleGenerations), nameof(FixedFrequencyMaximum) })
+                nameof(LastFrameIndex), nameof(HasMultipleGenerations) })
                 OnPropertyChanged(name);
             NotifyFrame(clearBin: false);
             if (IsPlaying && !PlayPauseCommand.CanExecute(null)) Pause();
@@ -231,17 +218,49 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     private PoolHistogramFrame SelectedFrame() =>
         history.Frames[selectedFrameIndex].Select(frameSelection.Pool, frameSelection.Successful, RegionPoolIds);
 
-    private void RebuildFrames(bool notify = true, bool clearBin = true)
+    private void RebuildFrames(bool notify = true, bool clearBin = true, bool poolChanged = false)
     {
         var successful = SelectedHistogram == "Successful";
         frameSelection = (SelectedPool.Index, successful);
         current = SelectedFrame();
         var maximum = history.FrequencyLimit(SelectedPool.Index, successful);
         hasHistograms = maximum >= 0;
-        FixedFrequencyMaximum = ScalePerGeneration ? 0 : Math.Max(1, maximum);
+        if (!LegendScale.IsAdjustable)
+        {
+            AllBounds = history.Bounds;
+            FrequencyMaximum = Math.Max(1, maximum);
+            NotifyScale();
+        }
+        else if (!poolChanged)
+        {
+            if (updatingSummary && (IsPlaying || latticePlaying)) scaleUpdatePending = true;
+            else UpdateGridScale();
+        }
         if (!notify) return;
-        OnPropertyChanged(nameof(FixedFrequencyMaximum));
         NotifyFrame(clearBin);
+    }
+
+    private void UpdateGridScale()
+    {
+        scaleUpdatePending = false;
+        var (bounds, counts) = history.EndpointHistogram(frameSelection.Successful);
+        AllBounds = bounds;
+        FrequencyMinimum = (long)counts.Minimum;
+        FrequencyMaximum = (long)counts.Maximum;
+        LegendScale.SetRange(FrequencyMinimum, FrequencyMaximum, integers: true, log: true);
+        LegendScale.AdjustForEndpoints(history.Endpoints, counts);
+        NotifyScale();
+    }
+    private void NotifyScale()
+    {
+        foreach (var name in new[] { nameof(AllBounds), nameof(FrequencyMinimum), nameof(FrequencyMaximum),
+            nameof(FrequencyMinimumLabel), nameof(FrequencyMaximumLabel) })
+            OnPropertyChanged(name);
+    }
+    internal void SetLatticePlaying(bool playing)
+    {
+        latticePlaying = playing;
+        if (scaleUpdatePending && !playing && !IsPlaying) UpdateGridScale();
     }
     internal void SetFrame(int index)
     {
@@ -258,18 +277,12 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
     }
     private void NotifyHistogram(bool frameChanged = false)
     {
-        if (ScalePerGeneration)
-        {
-            LegendScale.SetRange(FrequencyMinimum, FrequencyMaximum, integers: true, log: true);
-            LegendScale.AdjustForGeneration(SelectedGeneration, Visits);
-        }
         if (frameChanged)
         {
             OnPropertyChanged(nameof(SelectedFrameIndex));
             OnPropertyChanged(nameof(SelectedGeneration));
         }
-        foreach (var name in new[] { nameof(AllBounds), nameof(Visits),
-            nameof(FrequencyMinimum), nameof(FrequencyMaximum), nameof(FrequencyMinimumLabel), nameof(FrequencyMaximumLabel),
+        foreach (var name in new[] { nameof(Visits),
             nameof(Status), nameof(EmptyMessage), nameof(SelectedPosition), nameof(SelectionText) })
             OnPropertyChanged(name);
         NotifyCommands();
@@ -305,6 +318,7 @@ public sealed class SorterBinMovieViewModel : ViewModelBase, IDisposable
         timer?.Stop();
         if (!isPlaying) return;
         isPlaying = false;
+        if (scaleUpdatePending && !latticePlaying) UpdateGridScale();
         OnPropertyChanged(nameof(IsPlaying)); OnPropertyChanged(nameof(PlayPauseLabel));
     }
     public void Dispose()

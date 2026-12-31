@@ -23,7 +23,7 @@ public sealed partial class WorkspaceConfigurationViewModel
     {
         poolModelKey = (project, snapshot);
         poolModel = model;
-        poolDefinition = model is null ? null : SgdFunctions.toroidalForKind(model.Kind);
+        poolDefinition = model is null ? null : SgdFunctions.toroidalForSavedKind(ResultsFunctionVersion, model.Kind);
         poolModelError = "";
     }
 

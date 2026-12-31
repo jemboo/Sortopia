@@ -35,7 +35,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     private Guid? selectedPool;
     private IReadOnlySet<Guid>? highlightedPoolIds;
     private double playbackSpeed = 1;
-    private bool isPlaying, disposed, updating;
+    private bool isPlaying, disposed, updating, scaleUpdatePending;
     private DispatcherTimer? timer;
     private double[] bandEdges = [];
     private double legendMaximum;
@@ -48,7 +48,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         this.summary = summary;
         UsesGradient = gridLegend is not null;
         LegendScale = gridLegend ?? new(false);
-        selectedColorScale = UsesGradient ? ColorScales[2] : ColorScales[0];
+        selectedColorScale = ColorScales[0];
         PreviousCommand = new RelayCommand(() => SelectedFrameIndex--, () => !disposed && SelectedFrameIndex > 0);
         NextCommand = new RelayCommand(() => SelectedFrameIndex++, () => !disposed && SelectedFrameIndex < LastFrameIndex);
         PlayPauseCommand = new RelayCommand(TogglePlayback, () => !disposed && HasMultipleGenerations);
@@ -113,7 +113,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         get => selectedColorScale;
         set { if (!disposed && !updating && ColorScales.Contains(value) && SetProperty(ref selectedColorScale, value)) UpdateScale(); }
     }
-    private bool ScalePerGeneration => SelectedColorScale == ColorScales[2];
+    private bool ScalePerGeneration => !UsesGradient && SelectedColorScale == ColorScales[2];
     public int SelectedFrameIndex
     {
         get => selectedFrameIndex;
@@ -145,7 +145,9 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
         summary = value;
         Generations = value.Generations;
         if (selectedGeneration is { } generation) selectedFrameIndex = Math.Max(0, Array.FindLastIndex(value.Generations, value => value <= generation));
-        UpdateScale();
+        // New batches can arrive during playback. Keep the original colors until it stops.
+        if (UsesGradient && IsPlaying) scaleUpdatePending = true;
+        else UpdateScale();
         RebuildCells();
     }
     public void UpdateSummary(sorterPoolSummarySet value) => UpdateHistory(PoolSummaryFrames.Create(value));
@@ -168,18 +170,20 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
 
     private void UpdateScale()
     {
-        var range = ScalePerGeneration ? FrameRange : summary.Ranges[selectedMetricIndex];
+        var legendFrame = UsesGradient ? summary.LastMetricFrame(selectedMetricIndex) : null;
+        var range = legendFrame?.Ranges[selectedMetricIndex]
+            ?? (ScalePerGeneration ? FrameRange : summary.Ranges[selectedMetricIndex]);
         Minimum = range.Minimum;
         Maximum = range.Maximum;
         // Unit steps must be representable; very large scores use range bands.
         UsesIntegerCycle = UsesCyclicColors && range.HasValues && range.Integer;
         UsesFractionalCycle = UsesCyclicColors && range.HasValues && !range.WholeNumbers;
         legendMaximum = UsesFractionalCycle ? range.CycleMaximum : Maximum;
-        if (UsesGradient)
+        if (legendFrame is not null)
         {
             legendFormat = SelectedMetric.LegendFormat ?? (range.WholeNumbers ? "0" : "F2");
             LegendScale.SetRange(Minimum, Maximum, integers: legendFormat == "0");
-            LegendScale.AdjustForGeneration(SelectedGeneration, range);
+            LegendScale.AdjustForEndpoints((legendFrame.Generation, legendFrame.Generation), range);
         }
         else if (UsesIntegerCycle)
         {
@@ -235,7 +239,7 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     public LatticeColor ColorFor(double value)
     {
         if (UsesGradient) return LatticePalette.GradientColor(
-            Maximum == Minimum ? 0 : Normalize(value), LegendScale.MinimumSaturation, LegendScale.MaximumSaturation);
+            value <= Minimum ? 0 : value >= Maximum ? 1 : Normalize(value), LegendScale.MinimumSaturation, LegendScale.MaximumSaturation);
         if (UsesIntegerCycle) return LatticePalette.Colors[LatticePalette.IntegerIndex(value)];
         if (Minimum == legendMaximum) return LatticePalette.Colors[LatticePalette.Count / 2];
         if (UsesFractionalCycle && (value < Minimum || value >= legendMaximum))
@@ -357,7 +361,9 @@ public sealed class ToroidalLatticeViewModel : ViewModelBase, IDisposable
     {
         timer?.Stop();
         if (!isPlaying) return;
-        isPlaying = false; NotifyFrame();
+        isPlaying = false;
+        if (scaleUpdatePending) { scaleUpdatePending = false; UpdateScale(); }
+        NotifyFrame();
     }
     public void Dispose() { Pause(); disposed = true; Navigation = null; if (timer is not null) timer.Tick -= OnTick; timer = null; }
 }
